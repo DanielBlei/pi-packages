@@ -3,7 +3,7 @@
 # One npm workspace per published package. The root is private and never
 # published: it exists for one lockfile, one `npm ci`, and `npm publish -w`.
 
-PI    := pi-keeper pi-session-topic pi-shell-highlight
+PI    := pi-subagents-cache-warm pi-keeper pi-session-topic pi-shell-highlight
 TSC   := $(CURDIR)/node_modules/.bin/tsc
 
 .DEFAULT_GOAL := help

@@ -9,6 +9,7 @@ Small extensions for [pi](https://www.npmjs.com/package/@earendil-works/pi-codin
 | Package | What it does | Install |
 |---|---|---|
 | [pi-keeper](pi-keeper) | Permission modes (`default`, `auto`, `plan`) and per-project allow, ask and deny rules that decide every tool call (the main package) | `pi install npm:pi-keeper` |
+| [pi-subagents-cache-warm](pi-subagents-cache-warm) | Keeps the prompt cache warm while async pi-subagents run, by steering pi's built-in warmer; a companion to pi-subagents | `pi install npm:pi-subagents-cache-warm` |
 | [pi-session-topic](pi-session-topic) | One-line session titles, so `/resume` shows a topic; standalone | `pi install npm:pi-session-topic` |
 | [pi-shell-highlight](pi-shell-highlight) | Shell command highlighting for permission dialogs; pi-keeper uses it when loaded | `pi install npm:pi-shell-highlight` |
 
