@@ -97,6 +97,8 @@ interface Window {
 	missing: number
 	/** Smart saving stopped warming; cleared by the next real turn. */
 	costly: boolean
+	/** The model the forced warms were sent for: a later `/model` must not take their failure. */
+	model?: string
 }
 
 function emptyWindow(): Window {
@@ -206,7 +208,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	}
 
 	const markUnconfirmed = (ctx: ExtensionContext | undefined, why: string) => {
-		const key = currentKey(ctx)
+		const key = window.model ?? currentKey(ctx)
 		if (!key || unconfirmed.has(key)) return
 		unconfirmed.add(key)
 		notify(ctx, `pi-subagents-cache-warm: ${why} on ${key}; no more forced warms for it this session.`, "warning")
@@ -395,7 +397,10 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		lastCtx = ctx
 		lastMissCost = event.missCost
 		checkWarms(ctx, true, true)
-		const active = config.mode === "subagents" && tracker ? await tracker.active() : (tracker?.cached() ?? { count: 0 })
+		const asked = tracker
+		const active = config.mode === "subagents" && asked ? await asked.active() : (asked?.cached() ?? { count: 0 })
+		// The session changed while pi-subagents answered: this decision belongs to the old one.
+		if (asked !== tracker) return undefined
 		const decision = decide({
 			mode: config.mode,
 			idle: ctx.isIdle(),
@@ -428,6 +433,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		window.forced = true
 		window.forcing = true
 		window.pendingCheck = true
+		window.model = currentKey(ctx)
 		armTimers(ctx)
 		refreshStatusLine(ctx)
 		return { action: "warm" as const }

@@ -22,7 +22,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, opendirSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
@@ -1692,7 +1692,7 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 	if (root === undefined) return plain("has no command after its prefixes");
 	if (root === "command") return args[0] === "-v" || args[0] === "-V" ? undefined : plain("`command` runs another command");
 	if (SHELL_SYNTAX_WORDS.has(root)) return plain("uses a shell loop, conditional or function, which can't be checked");
-	if (scratchWriteOk(root, args, argGlobs, scratch, dir)) return undefined;
+	if (!viaXargs && scratchWriteOk(root, args, argGlobs, scratch, dir)) return undefined;
 	if (isShellSyntaxCheck(basename(root), args, argGlobs)) return undefined;
 	// exec flags first: a remembered prefix (`tar`, `rsync`) must not cover them
 	const execName = basename(root);
@@ -1842,8 +1842,8 @@ function scratchWriteOk(root: string, args: string[], globs: boolean[], scratch:
 		const own = ownScratch(scratch);
 		for (const path of landed.paths) {
 			if (!isInsideScratch(path, scratch) || isSecretFile(path) || (landed.recursive && treeHasLinks(path) !== undefined)) return false;
-			// `mv` onto something in a shared dir replaces it, which only creating commands may count on
-			if (root === "mv" && lstatOk(path) && (own === undefined || !isInsideScratch(path, own))) return false;
+			// `mv` takes a file away and may replace one: only creating commands count in a shared dir
+			if (root === "mv" && (own === undefined || !isInsideScratch(path, own))) return false;
 		}
 	}
 	return written.every((o, k) => {
@@ -1872,20 +1872,22 @@ function treeHasLinks(dir: string): "links" | "unchecked" | undefined {
 	const queue = [dir];
 	let seen = 0;
 	while (queue.length > 0) {
-		let entries;
 		const next = queue.pop() as string;
+		let open;
 		try {
-			entries = readdirSync(next, { withFileTypes: true });
+			// entry by entry: a huge directory is not read whole just to hit the limit
+			open = opendirSync(next);
+			for (let entry = open.readSync(); entry !== null; entry = open.readSync()) {
+				if (++seen > LANDING_WALK_LIMIT) return "unchecked";
+				const path = join(next, entry.name);
+				if (entry.isSymbolicLink() || (!entry.isDirectory() && hasSecondName(path))) return "links";
+				if (entry.isDirectory()) queue.push(path);
+			}
 		} catch (error) {
 			const code = (error as NodeJS.ErrnoException).code;
-			if (code === "ENOENT" || code === "ENOTDIR") continue;
-			return "unchecked";
-		}
-		for (const entry of entries) {
-			if (++seen > LANDING_WALK_LIMIT) return "unchecked";
-			const path = join(next, entry.name);
-			if (entry.isSymbolicLink() || (!entry.isDirectory() && hasSecondName(path))) return "links";
-			if (entry.isDirectory()) queue.push(path);
+			if (code !== "ENOENT" && code !== "ENOTDIR") return "unchecked";
+		} finally {
+			open?.closeSync();
 		}
 	}
 	return undefined;
@@ -3067,6 +3069,15 @@ function hidesBracketMember(command: string, depth = 0): boolean {
  * does; `GLOBIGNORE` turns dotglob on), so any unquoted glob may then match a secret.
  */
 function widensGlobs(command: string): boolean {
+	if (!namesWideGlobs(command)) return false;
+	// what `echo` or `printf` prints sets nothing, unless a shell reads it or `printf -v` assigns it
+	if (PIPE_TO_SHELL.test(command) || /[`(]/.test(command)) return true;
+	const units = scanUnits(command);
+	const printed = (unit: string[]): boolean => (unit[0] === "echo" || unit[0] === "printf") && !unit.some((word) => word.startsWith("-v"));
+	return !units.some(printed) || units.some((unit) => !printed(unit) && namesWideGlobs(unit.join(" ")));
+}
+
+function namesWideGlobs(command: string): boolean {
 	// quotes and backslashes don't change what the shell runs (`dot""glob`), so they are dropped first
 	const plain = command.replace(/\\\n/g, "").replace(/['"\\]/g, "");
 	return (
@@ -3776,7 +3787,7 @@ function secretFilesUnder(root: string, ctx: PathContext, scan: SearchScan): { s
 	const secrets: string[] = [];
 	const sctx = { cwd: ctx.cwd, agentDir: ctx.agentDir };
 	const fileOk = (name: string): boolean =>
-		(scan.includes.length === 0 || scan.includes.some((g) => globMatches(g, name))) && !scan.excludes.some((g) => globMatches(g, name));
+		(scan.includes.length === 0 || scan.includes.some((g) => globMatches(g, name))) && !scan.excludes.some((g) => surelyMatches(g, name));
 	let entries = 0;
 	let limit = false;
 	const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
@@ -3792,7 +3803,7 @@ function secretFilesUnder(root: string, ctx: PathContext, scan: SearchScan): { s
 			if (++entries > SEARCH_SCAN_ENTRIES) return { secrets, limit: true };
 			const full = join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (SEARCH_SKIP_DIRS.has(entry.name) || scan.excludeDirs.some((g) => globMatches(g, entry.name))) continue;
+				if (SEARCH_SKIP_DIRS.has(entry.name) || scan.excludeDirs.some((g) => surelyMatches(g, entry.name))) continue;
 				if (depth + 1 > SEARCH_SCAN_DEPTH) limit = true;
 				else stack.push({ dir: full, depth: depth + 1 });
 			} else if (entry.isFile() && fileOk(entry.name) && isSecretFile(full, sctx)) secrets.push(full);
@@ -4564,6 +4575,18 @@ function bracketAt(glob: string, start: number): { source: string; end: number }
 	}
 	if (glob[i] !== "]") return undefined;
 	return { source: any ? "." : `[${negated ? "^" : ""}${members}]`, end: i };
+}
+
+/** `glob` matches `name` for certain: for exclusions, where a wider reading would skip a file the search reads. */
+function surelyMatches(glob: string, name: string): boolean {
+	for (let i = 0; i < glob.length; i++) {
+		if (glob[i] !== "[") continue;
+		const bracket = bracketAt(glob, i);
+		if (bracket === undefined) continue;
+		if (bracket.source === ".") return false;
+		i = bracket.end;
+	}
+	return globToRegExp(glob)?.test(name) ?? false;
 }
 
 function globToRegExp(glob: string, capped = true): RegExp | null {

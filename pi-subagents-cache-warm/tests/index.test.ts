@@ -380,6 +380,29 @@ test("a failed wake-up turn reports nothing; the retry gets the summary", async 
 	assert.equal(h.messages().filter((m) => m.startsWith("Cache kept warm: 1 warm")).length, 1, h.messages().join("\n"))
 })
 
+test("a failed warm counts against the model it was sent for, not one selected since", async () => {
+	const h = new Harness()
+	answerStatus(h.bus, () => [{ id: "r1", state: "running" }])
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	await h.decision()
+	h.warmEntry(0)
+	h.model = { provider: "anthropic", id: "other", promptCache: { short: 300 } }
+	assert.deepEqual(await h.decision(), { action: "warm" })
+	assert.match(h.notices.find((n) => n.type === "warning")?.message ?? "", /on anthropic\/claude-test/)
+})
+
+test("a session replaced while pi-subagents answers gets no forcing from the old decision", async () => {
+	const h = new Harness()
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	h.bus.emit("subagent:async-started", { id: "r1", sessionId: "s1" })
+	const pending = h.decision()
+	await h.fire("session_start")
+	assert.equal(await pending, undefined)
+	assert.equal(h.status, undefined)
+})
+
 test("parseArgs", () => {
 	assert.deepEqual(parseArgs("smart off"), { smartSaving: false })
 	assert.match(parseArgs("smart maybe") as string, /smart takes on or off/)

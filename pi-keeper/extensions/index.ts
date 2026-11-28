@@ -1754,10 +1754,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const grantDirs = decision.rule?.match === "outsideCwdRead" ? readGrantDirsOf(call, pathContext(ctx, subject)) : undefined;
 		// a curl/wget GET to a host not yet allowed: offer the host (only when that is all the ask is about)
 		const fetchMatch = decision.rule?.match === undefined || decision.rule.match === "unapprovedBash";
-		const grantHosts = call.toolName === "bash" && fetchMatch ? fetchGrantHosts(commandOf(call.input), subject.cwd, scratchOf(pathContext(ctx, subject)), pathContext(ctx, subject).fetchHosts) : [];
+		const hostContext = call.toolName === "bash" && fetchMatch ? pathContext(ctx, subject) : undefined;
+		const grantHosts = hostContext ? fetchGrantHosts(commandOf(call.input), subject.cwd, scratchOf(hostContext), hostContext.fetchHosts) : [];
 		const hostGrant = grantHosts.length > 0 ? grantHosts : undefined;
 		// a cd into another git repository (CD_GIT_REASON): offer its repo roots; only where a plain bash ask or the default fallback reaches
-		const gitRoots = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(pathContext(ctx, subject)), pathContext(ctx, subject).gitRepos) : undefined;
+		const gitContext = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? pathContext(ctx, subject) : undefined;
+		const gitRoots = gitContext ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(gitContext), gitContext.gitRepos) : undefined;
 		// a `for` loop over a glob that only the loop-glob grant keeps from running: offer the grant when a dry run with it would allow
 		const loopGlobsOffer = offerLoopGlobs(call, decision, ctx, subject);
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
@@ -2090,7 +2092,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (call.toolName !== "bash" || (decision.rule?.match !== "rememberedBash" && decision.rule?.match !== "projectAllowBash")) return undefined;
 		const sources = coverSources(ctx);
-		const used = coveringPatterns(commandOf(call.input), sources, ctx.cwd, scratchOf(pathContext(ctx)), pathContext(ctx).fetchHosts, pathContext(ctx).gitRepos);
+		const context = pathContext(ctx);
+		const used = coveringPatterns(commandOf(call.input), sources, ctx.cwd, scratchOf(context), context.fetchHosts, context.gitRepos);
 		const groups = sources.map((source) => ({ source, list: used.filter((u) => u.label === source.label) })).filter((g) => g.list.length > 0);
 		if (groups.length === 0) return undefined;
 		return sanitizeForTerminal(groups.map((g) => `${g.source.badge}: ${g.list.map((u) => patternString(u.tokens, u.exact)).join(", ")}`).join(" \u00b7 "));

@@ -5,6 +5,7 @@
  */
 import { after, describe, it, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
@@ -97,7 +98,9 @@ const CALLS = {
 } as const;
 
 type Name = keyof typeof CALLS;
-const LISTINGS: Name[] = ["reported deck command", "count .py files by directory", "list all JSON files"];
+// every listing is inline python, which asks where python3 is missing
+const hasPython = spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0;
+const LISTINGS: Name[] = hasPython ? ["reported deck command", "count .py files by directory", "list all JSON files"] : [];
 const WRITES: Name[] = ["mkdir in a pi-keeper dir", "redirect into a pi-keeper dir", "write tool into a pi-keeper dir"];
 const GUARDED: Name[] = ["write through a symlink in it", "`..` out of it", "secret file inside it", "secret read from python"];
 

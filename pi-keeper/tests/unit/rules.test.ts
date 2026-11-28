@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
 import { createScratchDir, isRememberablePrefix, isSharedScratchPath } from "../../extensions/utils.ts";
 import type { ProjectPermissions } from "../../extensions/project-rules.ts";
-import { coveringPatterns, evaluate, launchNestedCalls, launchNestedHazards, lockApprovedInput, patternString, type Action, type EvalContext } from "../../extensions/rules.ts";
+import { bashWhy, coveringPatterns, evaluate, launchNestedCalls, launchNestedHazards, lockApprovedInput, patternString, type Action, type EvalContext } from "../../extensions/rules.ts";
 
 const CWD = "/home/user/project";
 const AGENT_DIR = `${homedir()}/.pi/agent`;
@@ -1112,7 +1112,14 @@ test("scratch cannot be left through `..` after a link, a dangling link, or a li
 			`git -C ${scratch} clone https://x/y r && echo x > ${scratch}/r/link/f`,
 			`cp -a src ${scratch}/w && tar -xf a.tar -C ${scratch}/w`,
 			`cp -a src ${scratch}/w && unzip a.zip -d ${scratch}/w`,
+			`cp -a src ${scratch}/w && cd . > ${scratch}/w/f`,
+			`cp -a -T src ${scratch}/a && echo x > ${scratch}/a/f`,
+			`cp -a -- -t ${scratch}/w && echo x > ${scratch}/w/f`,
+			`echo /etc/passwd | xargs touch ${scratch}/t`,
 		];
+		mkdirSync(join(scratch, "a"));
+		const why = bashWhy(`cp -a src ${scratch}/w && echo x > ${scratch}/w/f`, { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, scratchDir: scratch }, []);
+		assert.match(why[0] ?? "", /may write through a link/);
 		for (const command of escapes) {
 			assert.equal(at("default", "bash", bash(command)), "ask", command);
 			assert.notEqual(at("plan", "bash", bash(command)), "allow", command);
@@ -1345,5 +1352,26 @@ test("a hard link in the own scratch dir is not a scratch file", () => {
 		for (const mode of ["default", "plan"] as const) assert.equal(judge(mode, "bash", bash(`echo x >> ${own}/hl`)), "ask", mode);
 	} finally {
 		cleanup();
+	}
+});
+
+test("mv stays in the session's own scratch dir; a tree too large to check says so", () => {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-rules-mv-")));
+	const other = mkdtempSync("/tmp/pi-keeper-mv-");
+	try {
+		const cwd = join(base, "proj");
+		mkdirSync(join(cwd, "src"), { recursive: true });
+		const own = realpathSync(createScratchDir(base));
+		const ctx = { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: true };
+		const at = (command: string): Action => evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
+		assert.equal(at(`mv ${own}/a ${own}/b`), "allow");
+		assert.equal(at(`mv ${own}/a ${other}/b`), "ask");
+		const big = join(own, "big", "src");
+		mkdirSync(big, { recursive: true });
+		for (let k = 0; k <= 2000; k++) writeFileSync(join(big, `f${k}`), "");
+		assert.match(bashWhy(`cp -r src ${own}/big`, ctx, []).join("\n"), /too large or unreadable to check/);
+	} finally {
+		rmSync(base, { recursive: true, force: true });
+		rmSync(other, { recursive: true, force: true });
 	}
 });

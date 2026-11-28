@@ -49,3 +49,8 @@ test("no-lifetime fix names the model and the tier", () => {
 	assert.match(formatNoLifetime("openrouter/anthropic/claude-x", "long"), /"openrouter": \{ "modelOverrides": \{ "anthropic\/claude-x": \{ "promptCache": \{ "long": 3600 \}/)
 	assert.match(text, /PI_CACHE_RETENTION=long/)
 })
+
+test("the long tier is not offered as the fix for a missing long lifetime", () => {
+	assert.match(formatNoLifetime("openai/gpt-test", "short"), /PI_CACHE_RETENTION=long/)
+	assert.doesNotMatch(formatNoLifetime("openai/gpt-test", "long"), /PI_CACHE_RETENTION/)
+})

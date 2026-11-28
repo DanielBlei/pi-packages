@@ -404,7 +404,7 @@ test("recursive name listing runs like find: unasked inside the project, in defa
 		`python3 -c 'import os\nfor r, d, f in os.walk("data"): print(r, len(f))'`,
 		`python3 -c 'from pathlib import Path; print([p.name for p in Path("src").glob("**/*") if p.is_file()])'`,
 	];
-	const havePython = spawnSync("python", ["--version"], { stdio: "ignore" }).status === 0;
+	const havePython = spawnSync("python", ["-c", "import sys; sys.exit(sys.version_info[0] != 3)"], { stdio: "ignore" }).status === 0;
 	for (const command of allowed) {
 		if (!havePython && command.includes("\npython -c")) continue;
 		for (const mode of ["default", "auto", "plan"] as const) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}`);
