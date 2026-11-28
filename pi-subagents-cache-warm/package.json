@@ -1,0 +1,56 @@
+{
+	"name": "pi-subagents-cache-warm",
+	"version": "0.1.0",
+	"description": "pi-subagents companion: keeps the main pi agent's prompt cache warm while async pi-subagents run, by steering pi's built-in cache warmer.",
+	"license": "Apache-2.0",
+	"author": "Daniel Blei",
+	"bugs": {
+		"url": "https://github.com/DanielBlei/pi-packages/issues"
+	},
+	"type": "module",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/DanielBlei/pi-packages.git",
+		"directory": "pi-subagents-cache-warm"
+	},
+	"homepage": "https://github.com/DanielBlei/pi-packages/tree/main/pi-subagents-cache-warm#readme",
+	"keywords": [
+		"pi-package",
+		"pi",
+		"pi-extension",
+		"pi-coding-agent",
+		"prompt-cache",
+		"cache-warming",
+		"subagents",
+		"pi-subagents"
+	],
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"scripts": {
+		"test": "node --test \"tests/**/*.test.ts\"",
+		"typecheck": "tsc --noEmit",
+		"prepublishOnly": "npm run typecheck && npm test"
+	},
+	"pi": {
+		"extensions": [
+			"./extensions/index.ts"
+		]
+	},
+	"files": [
+		"extensions",
+		"README.md",
+		"CHANGELOG.md",
+		"NOTICE"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"devDependencies": {
+		"pi-subagents": "0.90.0"
+	}
+}
