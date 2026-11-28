@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { accessSync, constants, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { isKeeperTempPath } from "./utils.ts";
 
 export interface PythonEffects {
 	/** Literal paths the script reads, exactly as the script names them. */
@@ -25,6 +26,8 @@ export interface PythonEffects {
 	writes: string[];
 	/** Glob patterns the script may read: paths built from a loop variable over a listing. Omitted when empty. */
 	patterns?: string[];
+	/** Literal roots the script walks recursively, only to name what is in them. Omitted when empty. */
+	trees?: string[];
 }
 
 export type PythonVerdict =
@@ -34,8 +37,10 @@ export type PythonVerdict =
 export interface AnalyzeOptions {
 	/** Directory the script will run in (python puts it first on sys.path). */
 	runDir: string;
-	/** Scratch dir. Writes are allowed only into it. */
+	/** Scratch dir. Writes are allowed only into it, and into shared temp dirs when `shared`. */
 	scratch?: string;
+	/** A literal write under any `<temp>/pi-keeper-*` dir passes too; the rules then judge the path itself. */
+	shared?: boolean;
 	env: Readonly<Record<string, string | undefined>>;
 	/** Interpreter name or path. Default `python3`, resolved through `env.PATH`. */
 	python?: string;
@@ -80,6 +85,8 @@ export const PYTHON_PROBLEMS = {
 	writeOutsideScratch: (path: string) => `${P}writing ${path} is not inside the scratch directory`,
 	writeHandle: (name: string) => `${P}${name} needs a handle opened for writing into the scratch directory`,
 	recursion: (name: string) => `${P}${name} walks directories recursively`,
+	walkShape: (_detail = "") => `${P}os.walk is analyzed only as \`for root, dirs, files in os.walk(...)\``,
+	walkDirs: (name: string) => `${P}${name} steers os.walk: it may be read or filtered, not added to or passed on`,
 	withNotOpen: (_detail = "") => `${P}with accepts only open(...) here`,
 	importFailed: (detail: string) => `${P}importing an allowed module failed in the analyzer: ${detail}`,
 	shadow: (entry: string) => `${P}${entry} in the run directory would shadow a python module`,
@@ -130,8 +137,9 @@ def fail(code, detail=""):
 SCRATCH = sys.argv[1] if len(sys.argv) > 1 else ""
 RUNDIR = sys.argv[2] if len(sys.argv) > 2 else ""
 ALLOW_WHILE = len(sys.argv) > 3 and sys.argv[3] == "1"
+SHARED = [b for b in (sys.argv[4] if len(sys.argv) > 4 else "").split("\n") if b]
 
-MODULES = set("json csv re sys os os.path pathlib collections itertools functools operator statistics math datetime time string textwrap glob fnmatch difflib pprint typing dataclasses decimal fractions enum heapq bisect hashlib base64 unicodedata".split())
+MODULES = set("json csv re sys os os.path pathlib collections itertools functools operator statistics math datetime time string textwrap glob fnmatch difflib pprint typing dataclasses decimal fractions enum heapq bisect hashlib base64 unicodedata ast tomllib".split())
 
 T = {}
 def add(mod, names, kind="pure"):
@@ -149,7 +157,8 @@ add("sys", "stdout stderr", "stream")
 add("sys", "exit")
 add("os", "sep linesep", "value")
 add("os", "listdir", "list")
-add("os.path", "join basename dirname splitext split normpath isabs")
+add("os", "walk", "walk")
+add("os.path", "join basename dirname splitext split normpath isabs relpath")
 add("os.path", "sep", "value")
 add("os.path", "exists isfile isdir getsize", "read")
 add("pathlib", "Path", "path")
@@ -181,9 +190,12 @@ add("bisect", "bisect bisect_left bisect_right insort insort_left insort_right")
 add("hashlib", "md5 sha1 sha224 sha256 sha384 sha512 sha3_256 blake2b blake2s new")
 add("base64", "b64encode b64decode urlsafe_b64encode urlsafe_b64decode b16encode b16decode b32encode b32decode")
 add("unicodedata", "normalize category name numeric")
+add("ast", "parse walk iter_child_nodes dump unparse literal_eval get_docstring")
+add("ast", "AST Module Expr Assign AnnAssign AugAssign FunctionDef AsyncFunctionDef ClassDef Import ImportFrom Call Name Attribute Constant For AsyncFor While If With AsyncWith Return Raise Try Assert Delete Global Nonlocal Pass Break Continue List Tuple Dict Set Subscript Slice Lambda ListComp DictComp SetComp GeneratorExp BoolOp BinOp UnaryOp Compare IfExp NamedExpr JoinedStr FormattedValue Starred Await Yield YieldFrom Match ExceptHandler keyword arg arguments alias Load Store", "value")
+add("tomllib", "load loads TOMLDecodeError")
 
-EFFECT_KINDS = set(["read", "list", "glob", "path", "dump", "writer", "pprint"])
-RECURSIVE_Q = set(["os.walk", "os.fwalk"])
+EFFECT_KINDS = set(["read", "list", "walk", "glob", "path", "dump", "writer", "pprint"])
+RECURSIVE_Q = set(["os.fwalk"])
 UNBOUNDED_Q = set(["itertools.count", "itertools.cycle", "itertools.repeat"])
 FORMAT_METHODS = set(["format", "format_map"])
 
@@ -195,12 +207,15 @@ READ_MODES = set(["r", "rb", "rt"])
 WRITE_MODES = set(["w", "wb", "wt", "a", "x"])
 
 DATA_ATTRS = set("name stem suffix suffixes parent parts real imag pattern string lastindex days seconds year month day hour minute second microsecond fieldnames line_num numerator denominator closed".split())
+# what a parsed node holds; allowed only in a script that imports ast
+AST_ATTRS = set("body orelse lineno end_lineno col_offset end_col_offset args arg id func value targets target names module level asname bases keywords decorator_list returns annotation attr elts keys values test iter handlers finalbody posonlyargs kwonlyargs vararg kwarg defaults".split())
 PURE_METHODS = set("""split rsplit splitlines strip lstrip rstrip join replace startswith endswith find rfind index rindex count lower upper title capitalize casefold swapcase center ljust rjust zfill isdigit isalpha isalnum isspace isupper islower isnumeric isdecimal isidentifier istitle partition rpartition encode decode format format_map expandtabs translate removeprefix removesuffix
 append extend insert pop popitem sort reverse get items keys values update setdefault add discard union intersection difference symmetric_difference issubset issuperset isdisjoint copy fromkeys intersection_update difference_update
 most_common elements subtract total popleft appendleft extendleft rotate
 read readline readlines close flush seek tell
 match search fullmatch findall finditer sub subn group groups groupdict start end span expand
-hexdigest digest isoformat strftime date time timestamp total_seconds weekday isoweekday quantize bit_length is_integer as_integer_ratio""".split())
+hexdigest digest isoformat strftime date time timestamp total_seconds weekday isoweekday quantize bit_length is_integer as_integer_ratio
+as_posix relative_to is_relative_to""".split())
 SPECIAL_ARGS = set(["replace", "copy"])
 PATH_METHODS = set(["read_text", "read_bytes", "exists", "is_file", "is_dir", "iterdir", "glob"])
 STREAM_WRITE = set(["write", "writelines"])
@@ -233,6 +248,7 @@ def analyze(src):
     LISTS = []
     WRITES = []
     PATTERNS = []
+    TREES = []
     WHILE_SEEN = [False]
     PAT_OK = re.compile(r"^[A-Za-z0-9_\-./*?\[\]]+$")
 
@@ -274,6 +290,15 @@ def analyze(src):
                 fail("deviceRoot", p[:80])
             if p not in PATTERNS:
                 PATTERNS.append(p)
+
+    # Recursive listings only name what they find. Nothing they yield can be folded to a literal, so it
+    # never reaches a call that takes a path. A directory part in a pattern could step through a symlink.
+    def tree_root(v):
+        no_dotdot(v)
+        record(TREES, v)
+    def tree_name(pattern):
+        if "/" in pattern or pattern in ("", ".."):
+            fail("badPattern", pattern[:80])
 
     # identifiers: no double underscore anywhere
     for n in ast.walk(tree):
@@ -551,13 +576,20 @@ def analyze(src):
             return n.id in CSV_WRITERS
         return isinstance(n, ast.Call) and qual_of(n.func) in ("csv.writer", "csv.DictWriter")
 
+    def in_shared(p):
+        for base in SHARED:
+            if p.startswith(base + "/"):
+                name = p[len(base) + 1:].split("/")[0]
+                if name.startswith("pi-keeper-") and not name.startswith("pi-keeper-pyan-"):
+                    return True
+        return False
     def check_scratch(v):
-        if not SCRATCH or not SCRATCH.startswith("/"):
-            fail("writeOutsideScratch", v)
         if not v.startswith("/") or ".." in v.split("/"):
             fail("writeOutsideScratch", v)
-        s = SCRATCH.rstrip("/")
-        if not posixpath.normpath(v).startswith(s + "/"):
+        p = posixpath.normpath(v)
+        if SCRATCH.startswith("/") and p.startswith(SCRATCH.rstrip("/") + "/"):
+            return
+        if not in_shared(p):
             fail("writeOutsideScratch", v)
 
     def visit_all(node):
@@ -636,6 +668,15 @@ def analyze(src):
                     fail("pathNotLiteral", q)
                 no_dotdot(v[1])
                 record(LISTS, v[1])
+        elif kind == "walk":
+            if id(node) not in WALK_CALLS:
+                fail("walkShape")
+            if kws or len(args) != 1:
+                fail("badArgs", q)
+            v = fold(args[0])
+            if v is None or v[0] not in ("s", "p"):
+                fail("pathNotLiteral", q)
+            tree_root(v[1])
         elif kind == "glob":
             for k in kws:
                 if k.arg != "recursive":
@@ -684,8 +725,22 @@ def analyze(src):
         elif attr in CSV_WRITE:
             if not is_csv_writer(recv):
                 fail("writeHandle", attr)
-        elif attr in ("rglob", "walk"):
+        elif attr == "walk":
             fail("recursion", attr)
+        elif attr == "rglob":
+            v = fold(recv)
+            if v is None or v[0] != "p":
+                fail("pathNotLiteral", attr)
+            if len(args) != 1 or kws:
+                fail("badArgs", attr)
+            pv = fold(args[0])
+            if pv is None or pv[0] != "s":
+                fail("pathNotLiteral", attr)
+            tree_name(pv[1])
+            tree_root(v[1])
+        elif attr in ("is_file", "is_dir", "exists") and isinstance(recv, ast.Name) and recv.id in TREE_NAMES:
+            if args or kws:
+                fail("badArgs", attr)
         elif attr in PATH_METHODS:
             if any(isinstance(a, ast.Starred) for a in args):
                 fail("splat", attr)
@@ -712,10 +767,16 @@ def analyze(src):
                 if pv is None or pv[0] != "s":
                     fail("pathNotLiteral", attr)
                 if "**" in pv[1]:
-                    fail("recursion", pv[1])
-                no_dotdot(v[1])
-                no_dotdot(pv[1])
-                record(LISTS, posixpath.join(v[1], pv[1]))
+                    parts = pv[1].split("/")
+                    if len(parts) > 2 or parts[0] != "**":
+                        fail("recursion", pv[1])
+                    if len(parts) == 2:
+                        tree_name(parts[1])
+                    tree_root(v[1])
+                else:
+                    no_dotdot(v[1])
+                    no_dotdot(pv[1])
+                    record(LISTS, posixpath.join(v[1], pv[1]))
             elif attr == "iterdir":
                 if args or kws:
                     fail("badArgs", attr)
@@ -733,6 +794,9 @@ def analyze(src):
                     fail("badArgs", attr)
                 record(READS, v[1])
         elif attr == "replace":
+            # str.replace takes two values, Path.replace one: starred arguments would hide which this is
+            if any(isinstance(a, ast.Starred) for a in args):
+                fail("splat", attr)
             if len(args) < 2:
                 fail("unknownMethod", attr)
         elif attr == "copy":
@@ -827,10 +891,83 @@ def analyze(src):
         a = node.attr
         if a in FORMAT_METHODS:
             fail("formatString", "." + a + " used as a value")
-        if a in DATA_ATTRS or (a in PURE_METHODS and a not in SPECIAL_ARGS):
+        if a in DATA_ATTRS or ("ast" in ROOTS and a in AST_ATTRS) or (a in PURE_METHODS and a not in SPECIAL_ARGS):
             visit(node.value)
             return
         fail("unknownAttribute", a)
+
+    # names every binding of which is a loop or comprehension over a recursive listing
+    def is_tree_source(it):
+        if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "sorted" and len(it.args) == 1:
+            it = it.args[0]
+        if not isinstance(it, ast.Call) or not isinstance(it.func, ast.Attribute) or qual_of(it.func) is not None:
+            return False
+        if it.func.attr == "rglob":
+            return True
+        return it.func.attr == "glob" and len(it.args) == 1 and is_str_const(it.args[0]) and it.args[0].value.startswith("**")
+    tree_binds = {}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name) and is_tree_source(n.iter):
+            tree_binds[n.target.id] = tree_binds.get(n.target.id, 0) + 1
+    TREE_NAMES = set(k for k, c in tree_binds.items() if BINDS.get(k) == c)
+
+    # os.walk goes wherever its second value (dirs) says, absolute paths included. So it is analyzed only as
+    # the iterable of a loop that unpacks three names, and dirs may only be read, reordered or filtered.
+    PARENT = {}
+    for n in ast.walk(tree):
+        for c in ast.iter_child_nodes(n):
+            PARENT[id(c)] = n
+    WALK_CALLS = set()
+    WALK_DIRS = set()
+    WALK_TARGETS = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.iter, ast.Call) and qual_of(n.iter.func) == "os.walk":
+            t = n.target
+            if isinstance(t, ast.Tuple) and len(t.elts) == 3 and all(isinstance(e, ast.Name) for e in t.elts):
+                WALK_CALLS.add(id(n.iter))
+                WALK_DIRS.add(t.elts[1].id)
+                WALK_TARGETS.add(id(t.elts[1]))
+    READERS = set(["print", "len", "sorted", "list", "set", "tuple", "any", "all", "enumerate", "reversed", "sum", "min", "max"])
+    def is_name(n, name):
+        return isinstance(n, ast.Name) and n.id == name
+    def filters(value, name):
+        # [d for d in dirs if ...] or sorted(dirs): nothing that was not already there
+        if isinstance(value, ast.ListComp) and len(value.generators) == 1:
+            g = value.generators[0]
+            return isinstance(g.target, ast.Name) and is_name(g.iter, name) and is_name(value.elt, g.target.id)
+        return isinstance(value, ast.Call) and is_name(value.func, "sorted") and len(value.args) == 1 and is_name(value.args[0], name)
+    def reads_only(n):
+        p = PARENT.get(id(n))
+        if isinstance(p, ast.Call) and any(a is n for a in p.args):
+            f = p.func
+            if isinstance(f, ast.Name):
+                # beside another argument max, min and sum can hand back the list itself
+                return f.id in READERS and (f.id == "print" or len(p.args) == 1)
+            return isinstance(f, ast.Attribute) and f.attr == "join" and is_str_const(f.value)
+        if isinstance(p, (ast.For, ast.comprehension)):
+            return p.iter is n or any(c is n for c in getattr(p, "ifs", []))
+        if isinstance(p, (ast.Compare, ast.FormattedValue)):
+            return True
+        if isinstance(p, ast.UnaryOp) and isinstance(p.op, ast.Not):
+            return True
+        if isinstance(p, (ast.If, ast.While, ast.IfExp)):
+            return p.test is n
+        if isinstance(p, ast.Attribute):
+            call = PARENT.get(id(p))
+            return p.attr in ("sort", "reverse", "pop", "count", "index") and isinstance(call, ast.Call) and call.func is p
+        if isinstance(p, ast.Subscript) and p.value is n:
+            if isinstance(p.ctx, ast.Load):
+                return True
+            s = p.slice
+            full = isinstance(s, ast.Slice) and s.lower is None and s.upper is None and s.step is None
+            a = PARENT.get(id(p))
+            return full and isinstance(a, ast.Assign) and len(a.targets) == 1 and a.targets[0] is p and filters(a.value, n.id)
+        return False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id in WALK_DIRS:
+            ok = reads_only(n) if isinstance(n.ctx, ast.Load) else id(n) in WALK_TARGETS
+            if not ok:
+                fail("walkDirs", n.id)
 
     # literal-list and listing loops: the loop variable folds once per value, or stands for "a match"
     ITER_NAMES = set()
@@ -997,7 +1134,7 @@ def analyze(src):
         fail("importFailed", type(e).__name__)
     for name in list(sys.modules):
         CLOSURE.add(name.split(".")[0])
-    return {"ok": True, "closure": sorted(CLOSURE), "reads": READS, "lists": LISTS, "writes": WRITES, "patterns": PATTERNS, "whileSeen": WHILE_SEEN[0], "imports": sorted(ROOTS)}
+    return {"ok": True, "closure": sorted(CLOSURE), "reads": READS, "lists": LISTS, "writes": WRITES, "patterns": PATTERNS, "trees": TREES, "whileSeen": WHILE_SEEN[0], "imports": sorted(ROOTS)}
 
 def main():
     src = sys.stdin.buffer.read()
@@ -1024,6 +1161,7 @@ interface RawOk {
 	lists: string[];
 	writes: string[];
 	patterns: string[];
+	trees: string[];
 	whileSeen: boolean;
 	imports: string[];
 	closure: string[];
@@ -1122,7 +1260,7 @@ function inside(child: string, parent: string): boolean {
 	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-function runAnalyzer(script: string, interpreter: string, scratch: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean): Raw {
+function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean): Raw {
 	// Neutral, empty cwd: the analyzer imports allowed modules and must never see the run dir.
 	let neutral: string;
 	try {
@@ -1132,7 +1270,7 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, runDi
 	}
 	let result;
 	try {
-		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0"], {
+		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases], {
 			input: script,
 			timeout: timeoutMs,
 			env: { PATH: pathEnv, LC_ALL: "C" },
@@ -1175,11 +1313,12 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, runDi
 		isStringArray(o.lists) &&
 		isStringArray(o.writes) &&
 		isStringArray(o.patterns) &&
+		isStringArray(o.trees) &&
 		typeof o.whileSeen === "boolean" &&
 		isStringArray(o.imports) &&
 		isStringArray(o.closure)
 	) {
-		return { ok: true, reads: o.reads, lists: o.lists, writes: o.writes, patterns: o.patterns, whileSeen: o.whileSeen, imports: o.imports, closure: o.closure };
+		return { ok: true, reads: o.reads, lists: o.lists, writes: o.writes, patterns: o.patterns, trees: o.trees, whileSeen: o.whileSeen, imports: o.imports, closure: o.closure };
 	}
 	return { ok: false, problem: PYTHON_PROBLEMS.badOutput() };
 }
@@ -1211,7 +1350,8 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	}
 	const runDir = resolve(options.runDir);
 	const scratch = options.scratch ? resolve(options.scratch) : "";
-	if (scratch && (inside(runDir, scratch) || inside(realOr(runDir), realOr(scratch)))) {
+	// nothing may run from, or be imported from, a dir agents write unasked
+	if ((scratch && (inside(runDir, scratch) || inside(realOr(runDir), realOr(scratch)))) || isKeeperTempPath(runDir)) {
 		return { ok: false, problem: PYTHON_PROBLEMS.scratchRun() };
 	}
 	const pathEnv = options.env.PATH ?? "";
@@ -1224,16 +1364,17 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	const inTree = (dir: string) => !!dir && (inside(interpreter, dir) || inside(realInterpreter, dir) || inside(realInterpreter, realOr(dir)));
 	// Plain python3 through PATH keeps its old behaviour, shims included; every other name is stricter.
 	const shim = wanted !== "python3" && [interpreter, realInterpreter].some((p) => p.split("/").includes("shims"));
-	if (inTree(runDir) || inTree(scratch) || shim) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
+	if (inTree(runDir) || inTree(scratch) || shim || isKeeperTempPath(interpreter) || isKeeperTempPath(realInterpreter)) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
 	const timeoutMs = options.timeoutMs ?? 2000;
 	const version = interpreterVersion(interpreter, pathEnv, Math.max(timeoutMs, 2000));
 	if (typeof version !== "string") return { ok: false, problem: version.problem };
 
 	const allowWhile = options.allowWhile === true;
-	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, runDir, allowWhile ? "while" : ""].join("\0");
+	const sharedBases = options.shared === true ? [...new Set(["/tmp", tmpdir(), realOr("/tmp"), realOr(tmpdir())])].join("\n") : "";
+	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, sharedBases, runDir, allowWhile ? "while" : ""].join("\0");
 	let raw = cache.get(key);
 	if (!raw) {
-		raw = runAnalyzer(script, interpreter, scratch, runDir, pathEnv, timeoutMs, allowWhile);
+		raw = runAnalyzer(script, interpreter, scratch, sharedBases, runDir, pathEnv, timeoutMs, allowWhile);
 		if (cache.size >= CACHE_LIMIT) cache.clear();
 		cache.set(key, raw);
 	}
@@ -1246,5 +1387,6 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	if (raw.whileSeen) return { ok: false, problem: PYTHON_PROBLEMS.whileNeedsGrant() };
 	const effects: PythonEffects = { reads: [...raw.reads], lists: [...raw.lists], writes: [...raw.writes] };
 	if (raw.patterns.length > 0) effects.patterns = [...raw.patterns];
+	if (raw.trees.length > 0) effects.trees = [...raw.trees];
 	return { ok: true, effects, imports: [...raw.imports] };
 }

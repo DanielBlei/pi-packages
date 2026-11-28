@@ -4,11 +4,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { createScratchDir, isRememberablePrefix } from "../../extensions/utils.ts";
+import { createScratchDir, isRememberablePrefix, isSharedScratchPath } from "../../extensions/utils.ts";
 import type { ProjectPermissions } from "../../extensions/project-rules.ts";
 import { coveringPatterns, evaluate, launchNestedCalls, launchNestedHazards, lockApprovedInput, patternString, type Action, type EvalContext } from "../../extensions/rules.ts";
 
@@ -1072,4 +1072,278 @@ test("a remembered runner word never covers what it launches; exact rules still 
 	// exact rules name one command token for token: unaffected
 	const ctx: EvalContext = { cwd: CWD, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], rememberedExact: [["exec", "python3", "x"]] };
 	assert.equal(evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: bash("exec python3 x") }, ctx).action, "allow");
+});
+
+test("scratch cannot be left through `..` after a link, a dangling link, or a link made by the same command", () => {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-rules-escape-")));
+	try {
+		const cwd = join(base, "proj");
+		mkdirSync(join(cwd, "src"), { recursive: true });
+		const scratch = realpathSync(createScratchDir(base));
+		symlinkSync("/usr/share", join(scratch, "link"));
+		symlinkSync("/nonexistent-outside/f", join(scratch, "dangle"));
+		const at = (mode: ModeName, tool: string, input: unknown): Action =>
+			evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: scratch }).action;
+		const escapes = [
+			`echo x > ${scratch}/link/../f`,
+			`mkdir -p ${scratch}/link/../newdir`,
+			`echo x | tee ${scratch}/link/../t`,
+			`cp a ${scratch}/link/../c`,
+			`cd ${scratch}/link/.. && echo x > f`,
+			`echo x > ${scratch}/dangle`,
+			`cp a ${scratch}/dangle`,
+			`cp -a src ${scratch}/x && echo x > ${scratch}/x`,
+			`cp -r src ${scratch}/d && echo x > ${scratch}/d/inner`,
+			`git clone https://x/y ${scratch}/r && echo x > ${scratch}/r/f`,
+			`mv src ${scratch}/m && echo x | tee ${scratch}/m/y`,
+			`cp -a src ${scratch}/y && cd ${scratch}/y && echo x > f`,
+			`cp -a src ${scratch}/z && python3 -c 'open("${scratch}/z/f", "w").write("x")'`,
+			`timeout 5 cp -a src ${scratch}/w && echo x > ${scratch}/w/f`,
+			`nice cp -a src ${scratch}/w && echo x > ${scratch}/w/f`,
+			`time cp -a src ${scratch}/w && echo x > ${scratch}/w/f`,
+			`rtk proxy cp -a src ${scratch}/w && echo x > ${scratch}/w/f`,
+			`! cp -a src ${scratch}/w; echo x > ${scratch}/w/f`,
+			`{ cp -a src ${scratch}/w; echo x > ${scratch}/w/f; }`,
+			`/usr/bin/env cp -a src ${scratch}/w && echo x > ${scratch}/w/f`,
+			`bash -c 'cp -a src ${scratch}/w && echo x > ${scratch}/w/f'`,
+			`cp -a src ${scratch}/w && bash -c 'echo x > ${scratch}/w/f'`,
+			`git clone --depth 1 https://x/y ${scratch}/r && echo x > ${scratch}/r/link/f`,
+			`git clone -b main https://x/y ${scratch}/r && echo x > ${scratch}/r/link/f`,
+			`git -C ${scratch} clone https://x/y r && echo x > ${scratch}/r/link/f`,
+			`cp -a src ${scratch}/w && tar -xf a.tar -C ${scratch}/w`,
+			`cp -a src ${scratch}/w && unzip a.zip -d ${scratch}/w`,
+		];
+		for (const command of escapes) {
+			assert.equal(at("default", "bash", bash(command)), "ask", command);
+			assert.notEqual(at("plan", "bash", bash(command)), "allow", command);
+		}
+		for (const command of [`echo x > ${scratch}/link/../f`, `echo x > ${scratch}/dangle`, `rm -rf ${scratch}/link/../x`, `cp -a src ${scratch}/x && echo x > ${scratch}/x`]) {
+			assert.equal(at("auto", "bash", bash(command)), "ask", command);
+		}
+		assert.equal(at("default", "write", file(`${scratch}/dangle`)), "ask");
+		assert.equal(at("plan", "write", file(`${scratch}/dangle`)), "deny");
+		for (const command of [
+			`mkdir -p ${scratch}/a && cp -r src ${scratch}/a`,
+			`git clone https://x/y ${scratch}/ref && ls ${scratch}/ref`,
+			`cp src/a ${scratch}/b && echo x > ${scratch}/b`,
+			`cp -a src ${scratch}/k && echo x > ${scratch}/other`,
+		]) {
+			for (const mode of ["default", "auto", "plan"] as const) assert.equal(at(mode, "bash", bash(command)), "allow", `${mode}: ${command}`);
+		}
+	} finally {
+		rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test("any trusted /tmp/pi-keeper-* dir is writable in default and auto, not in plan; nothing else changes", () => {
+	const shared = mkdtempSync(join(tmpdir(), "pi-keeper-other-"));
+	const fresh = `${shared}-new`;
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-rules-shared-")));
+	try {
+		const cwd = join(base, "proj");
+		mkdirSync(join(cwd, "src"), { recursive: true });
+		const own = realpathSync(createScratchDir(base));
+		const open = join(shared, "open");
+		mkdirSync(open);
+		symlinkSync("/usr/share", join(shared, "link"));
+		symlinkSync("/nonexistent-outside/f", join(shared, "dangle"));
+		writeFileSync(join(cwd, "victim"), "x\n");
+		linkSync(join(cwd, "victim"), join(shared, "hard"));
+		const at = (mode: ModeName, tool: string, input: unknown, extra: Partial<EvalContext> = {}): Action => {
+			const ctx: EvalContext = { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: mode !== "plan", ...extra };
+			return evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, ctx).action;
+		};
+		const writes: [string, unknown][] = [
+			["write", file(`${shared}/notes.md`)],
+			["edit", file(`${shared}/a/b.md`)],
+			["write", file(`${fresh}/notes.md`)],
+			["bash", bash(`mkdir -p ${fresh}/sub`)],
+			["bash", bash(`mkdir -p ${shared}/sub && touch ${shared}/sub/f`)],
+			["bash", bash(`echo x > ${shared}/out.txt`)],
+			["bash", bash(`cat > ${shared}/n.md <<'EOF'\nhello\nEOF`)],
+			["bash", bash(`cp src/a ${shared}/a`)],
+			["bash", bash(`echo x | tee ${shared}/t`)],
+			["bash", bash(`git clone https://x/y ${shared}/ref`)],
+			["bash", bash(`python3 -c 'open("${shared}/o", "w").write("x")'`)],
+		];
+		for (const [tool, input] of writes) {
+			const label = `${tool} ${JSON.stringify(input)}`;
+			assert.equal(at("default", tool, input), "allow", `default ${label}`);
+			assert.equal(at("auto", tool, input), "allow", `auto ${label}`);
+			// plan mode is what it was: only the session's own scratch dir
+			assert.notEqual(at("plan", tool, input), "allow", `plan ${label}`);
+			// a background child is judged by the parent, which has no scratch dir for it
+			assert.equal(at("default", tool, input, { scratchDir: undefined }), "allow", `child default ${label}`);
+		}
+		const guarded: [string, unknown][] = [
+			["write", file(`${shared}/../pdf-outside.md`)],
+			["write", file(`${shared}/link/x`)],
+			["write", file(`${shared}/dangle`)],
+			["write", file(`${shared}/hard`)],
+			["write", file(`${shared}/.env`)],
+			["write", file(join(tmpdir(), "pk-not-keeper", "x"))],
+			["bash", bash(`echo x > ${shared}/link/f`)],
+			["bash", bash(`echo x > ${shared}/link/../f`)],
+			["bash", bash(`echo x > ${shared}/dangle`)],
+			["bash", bash(`echo x > ${shared}/hard`)],
+			["bash", bash(`echo x > ${shared}/../f`)],
+			["bash", bash(`ln -s /usr/share ${shared}/n && echo x > ${shared}/n/f`)],
+			["bash", bash(`rm ${shared}/out.txt`)],
+			["bash", bash(`rm -rf ${shared}`)],
+			["bash", bash(`mv ${shared}/out.txt ${own}/out.txt`)],
+			["bash", bash(`cat ${shared}/.env`)],
+		];
+		for (const [tool, input] of guarded) assert.notEqual(at("default", tool, input), "allow", `default ${tool} ${JSON.stringify(input)}`);
+		for (const command of [`echo x > ${shared}/link/f`, `echo x > ${shared}/dangle`, `rm ${shared}/out.txt`, `rm -rf ${shared}`, `mv ${shared}/out.txt ${own}/out.txt`, `mkdir -p /tmp/pk-not-keeper`]) {
+			assert.equal(at("auto", "bash", bash(command)), "ask", `auto ${command}`);
+		}
+		chmodSync(shared, 0o770);
+		assert.equal(at("default", "write", file(`${shared}/notes.md`)), "ask", "a group-writable dir is not trusted");
+		chmodSync(shared, 0o700);
+		// a project deny rule still wins
+		const project: ProjectPermissions = { allow: { prefixes: [], exact: [] }, ask: [], deny: [{ text: "touch *", tokens: ["touch"], exact: false }], readDirs: [], fetchHosts: [] };
+		assert.equal(at("default", "bash", bash(`touch ${shared}/f`), { project }), "deny");
+	} finally {
+		for (const dir of [shared, fresh, base]) rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a shared temp dir must be the user's own real directory", () => {
+	const dir = (over: Partial<{ uid: number; mode: number; link: boolean; nlink: number; isDir: boolean }> = {}) => ({
+		uid: over.uid ?? 1000,
+		mode: over.mode ?? 0o40700,
+		nlink: over.nlink ?? 1,
+		isSymbolicLink: () => over.link ?? false,
+		isDirectory: () => over.isDir ?? true,
+	});
+	const missing = () => {
+		throw Object.assign(new Error("missing"), { code: "ENOENT" });
+	};
+	const trusted = (path: string, entries: Record<string, ReturnType<typeof dir>>, uid: number | null = 1000) =>
+		isSharedScratchPath(path, { bases: ["/tmp"], uid: uid ?? undefined, lstat: (p) => entries[p] ?? missing() });
+	assert.equal(trusted("/tmp/pi-keeper-x/f", { "/tmp/pi-keeper-x": dir() }), true);
+	assert.equal(trusted("/tmp/pi-keeper-x", {}), true, "not made yet");
+	assert.equal(trusted("/tmp/pi-keeper-x/f", { "/tmp/pi-keeper-x": dir({ uid: 1001 }) }), false, "another user's dir");
+	assert.equal(trusted("/tmp/pi-keeper-x/f", { "/tmp/pi-keeper-x": dir({ mode: 0o40777 }) }), false, "world writable");
+	assert.equal(trusted("/tmp/pi-keeper-x/f", { "/tmp/pi-keeper-x": dir({ link: true }) }), false, "a linked root");
+	assert.equal(trusted("/tmp/pi-keeper-x", { "/tmp/pi-keeper-x": dir({ isDir: false }) }), false, "the root is a file");
+	assert.equal(trusted("/tmp/pi-keeper-x/f", { "/tmp/pi-keeper-x": dir() }, null), false, "no uid");
+	assert.equal(trusted("/tmp/pi-keeper-pyan-x/f", {}), false, "the analyzer's own dir");
+	assert.equal(trusted("/tmp/other/f", {}), false);
+	assert.equal(trusted("/tmp/pi-keeper-x/../other", {}), false);
+});
+
+/** A project, an own scratch dir and a trusted shared dir, with `judge` returning the verdict of a call. */
+function tempWorld() {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-rules-review-")));
+	const shared = realpathSync(mkdtempSync(join(tmpdir(), "pi-keeper-review-")));
+	const cwd = join(base, "proj");
+	mkdirSync(join(cwd, "src"), { recursive: true });
+	writeFileSync(join(cwd, "src", "a"), "x\n");
+	const own = realpathSync(createScratchDir(base));
+	const judge = (mode: ModeName, tool: string, input: unknown, extra: Partial<EvalContext> = {}): Action =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: mode !== "plan", ...extra }).action;
+	const cleanup = () => {
+		for (const dir of [base, shared]) rmSync(dir, { recursive: true, force: true });
+	};
+	return { base, shared, cwd, own, judge, cleanup };
+}
+
+test("protected names stay protected in a shared temp dir, and a project that lives in one is not shared", () => {
+	const { shared, judge, cleanup } = tempWorld();
+	try {
+		const repo = join(shared, "repo");
+		mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+		for (const path of [`${repo}/.git/config`, `${repo}/.git/hooks/post-checkout`, `${repo}/.pi/settings.local.json`, `${shared}/.bashrc`]) {
+			assert.equal(judge("default", "write", file(path)), "ask", path);
+			assert.equal(judge("auto", "write", file(path)), "ask", path);
+			assert.equal(judge("default", "bash", bash(`echo x > ${path}`)), "ask", path);
+		}
+		// a session whose project is in a temp dir shares none of them
+		assert.equal(judge("default", "write", file(`${repo}/src.ts`), { cwd: repo }), "ask");
+		assert.equal(judge("default", "write", file(`${shared}/notes.md`), { cwd: repo }), "ask");
+		// `cd` into a shared dir is not free: git, or a tool that runs git, would read config found there
+		assert.equal(judge("default", "bash", bash(`cd ${repo} && gh pr status`)), "ask");
+	} finally {
+		cleanup();
+	}
+});
+
+test("copying into a directory is judged on where each file lands", () => {
+	const { base, shared, own, cwd, judge, cleanup } = tempWorld();
+	try {
+		const outside = join(base, "outside-file");
+		writeFileSync(outside, "x\n");
+		for (const dir of [own, shared]) {
+			mkdirSync(join(dir, "r", "sub", "deep"), { recursive: true });
+			writeFileSync(join(dir, "r", "payload"), "p\n");
+			symlinkSync(outside, join(dir, "r", "sub", "payload"));
+			symlinkSync(outside, join(dir, "r", "a"));
+			symlinkSync(outside, join(dir, "r", "sub", "deep", "link"));
+			for (const command of [`cp ${dir}/r/payload ${dir}/r/sub/`, `cp ${dir}/r/payload ${dir}/r/sub`, `cp src/a ${dir}/r`, `cp src/* ${dir}/r/`, `cp -r ${dir}/r/sub ${dir}/r/`, `cp -r src/. ${dir}/r`]) {
+				assert.equal(judge("default", "bash", bash(command)), "ask", command);
+				assert.equal(judge("auto", "bash", bash(command)), "ask", command);
+				if (dir === own) assert.notEqual(judge("plan", "bash", bash(command)), "allow", command);
+			}
+			mkdirSync(join(dir, "clean"), { recursive: true });
+			for (const command of [`cp src/a ${dir}/clean/`, `cp -r src ${dir}/clean/`, `cp src/a ${dir}/clean/new`]) {
+				assert.equal(judge("default", "bash", bash(command)), "allow", command);
+				assert.equal(judge("auto", "bash", bash(command)), "allow", command);
+			}
+		}
+		// the same planted link inside the project
+		mkdirSync(join(cwd, "into"));
+		symlinkSync(outside, join(cwd, "into", "a"));
+		assert.equal(judge("auto", "bash", bash("cp src/a into/")), "ask");
+	} finally {
+		cleanup();
+	}
+});
+
+test("only creating commands count a shared temp dir", () => {
+	const { shared, own, judge, cleanup } = tempWorld();
+	try {
+		writeFileSync(join(shared, "deck.json"), "{}\n");
+		mkdirSync(join(shared, "sub"));
+		mkdirSync(join(own, "osub"));
+		for (const command of [`rsync -a --delete src/ ${shared}/`, `ln -f src/a ${shared}/deck.json`, `cp --remove-destination src/a ${shared}/deck.json`, `mv -T ${own}/osub ${shared}/sub`]) {
+			assert.equal(judge("auto", "bash", bash(command)), "ask", command);
+			assert.equal(judge("default", "bash", bash(command), { remembered: [["rsync"], ["ln"]] }), "ask", command);
+		}
+	} finally {
+		cleanup();
+	}
+});
+
+test("archive and sync tools, and `-t`, also count as making links before a write", () => {
+	const { shared, own, judge, cleanup } = tempWorld();
+	try {
+		for (const dir of [own, shared]) {
+			for (const command of [
+				`tar -xf x.tar -C ${dir} && echo x > ${dir}/l/f`,
+				`unzip -o x.zip -d ${dir} && echo x > ${dir}/l/f`,
+				`rsync -a src/ ${dir}/r && echo x > ${dir}/r/link/f`,
+				`cp -t ${dir} -r src && echo x > ${dir}/src/link/f`,
+				`cp --target-directory=${dir} -r src && echo x > ${dir}/src/link/f`,
+			]) {
+				const remembered = [["tar"], ["unzip"], ["rsync"]];
+				assert.equal(judge("auto", "bash", bash(command)), "ask", command);
+				assert.equal(judge("default", "bash", bash(command), { remembered }), "ask", command);
+				assert.notEqual(judge("plan", "bash", bash(command), { remembered }), "allow", command);
+			}
+		}
+		assert.equal(judge("default", "bash", bash(`cp -r src ${own}/ && echo x > ${own}/notes.md`)), "allow");
+	} finally {
+		cleanup();
+	}
+});
+
+test("a hard link in the own scratch dir is not a scratch file", () => {
+	const { cwd, own, judge, cleanup } = tempWorld();
+	try {
+		linkSync(join(cwd, "src", "a"), join(own, "hl"));
+		for (const mode of ["default", "plan"] as const) assert.equal(judge(mode, "bash", bash(`echo x >> ${own}/hl`)), "ask", mode);
+	} finally {
+		cleanup();
+	}
 });

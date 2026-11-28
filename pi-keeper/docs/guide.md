@@ -27,6 +27,7 @@ resume.
 | Reads outside the project (the temp dir, agent dir, plan file, scratch dir and granted dirs never ask) | asks once | asks once | asks once |
 | Secret files, including searches over them and uploads | asks | asks | asks |
 | File edits and writes in the project | asks | runs (protected paths ask) | blocked (plan file and scratch dir run) |
+| Writes and `mkdir` under a [`/tmp/pi-keeper-*` dir](#pi-keeper-temp-dirs) | runs | runs | own scratch dir only |
 | Read-only bash (`rtk grep`, `git status`, ...) | runs | runs | runs |
 | Other bash (builds, tests, `rm` in the project) | asks | runs (outside the project asks) | asks |
 | Dangerous commands (push, publish, deploy, history rewrite, download-and-run) | asks | asks | blocked |
@@ -68,8 +69,10 @@ what always asks, and what is denied.
   The command runs when every copy of the loop is read-only or covered by a
   rule. A rule for the loop body's command covers every copy. The secret,
   outside-read and dangerous-command checks judge the expanded text too.
-- **Inline python that pi-keeper can read ahead of time:** `python3 -c '<script>'`
-  (single quotes), `python3 - <<'EOF' … EOF` and `cat <<'EOF' … EOF | python3`
+- **Inline python that pi-keeper can read ahead of time:** `python3 -c '<script>'`,
+  `python3 -c "<script>"` when the shell passes it on unchanged (no `$`, no
+  backtick, no backslash before `\`, `"`, `$`, a backtick or a newline; `\n` is
+  fine), `python3 - <<'EOF' … EOF` and `cat <<'EOF' … EOF | python3`
   (or `python3 -`). The delimiter must be quoted: `<<'EOF'`, `<< 'EOF'` or
   `<<"EOF"`. The interpreter may be `python3`, `python`, `python3.N` or an
   absolute path to one, and may take the flags `-u -B -I -E -s -S -q`. After the
@@ -77,8 +80,15 @@ what always asks, and what is denied.
   `&&`, `||` or `;` with plain words may follow (`| head -20` runs, `| grep 'x'`
   asks). The script
   may use plain standard-library modules (`json`, `csv`, `re`, `collections`,
-  `pathlib`, `glob`, ...), read literal paths and list directories without
-  recursion, and write literal files in the scratch dir. pi-keeper checks the
+  `pathlib`, `glob`, `ast`, `tomllib`, ...), read literal paths, list
+  directories, and write literal files in the scratch dir (or, outside plan mode,
+  a [pi-keeper temp dir](#pi-keeper-temp-dirs)). It may also **name** files
+  recursively: `Path.rglob`, `.glob('**/…')` and `os.walk` on a literal
+  directory are judged like `find` on it, and what they yield can be counted,
+  filtered and printed, or tested with `is_file`, `is_dir` and `exists`. Opening,
+  sizing, writing or deleting what they yield asks. `os.walk` is read only as
+  `for root, dirs, files in os.walk(…)`, and `dirs` may be read, sorted or
+  filtered (`dirs[:] = [d for d in dirs if …]`), not added to or passed on. pi-keeper checks the
   files the script reads like `cat` would: a secret or an outside path asks for
   the same reason. A `for` loop over a literal list of names, or over
   `glob.glob`, `os.listdir`, `Path.glob` or `Path.iterdir`, runs too. The files
@@ -91,8 +101,23 @@ what always asks, and what is denied.
   unchanged). A coding declaration (`# coding: ...`) or a BOM on the script asks,
   because python decodes a script file differently from what the shell shows
   (a utf-7 declaration could hide `os.system`).
-- **No change to what already asked.** Expanding a program only adds allows.
-  Auto mode has no read-only allow rule, so it is unchanged.
+- **Expanding never hides a secret.** Expanding a program adds allows, and the
+  secret checks read the expanded text in every mode, so `x=.env; cat $x` and a
+  python read of a private key ask in auto too.
+
+<a id="pi-keeper-temp-dirs"></a>
+- **pi-keeper temp dirs (default and auto):** creating and writing under any
+  `/tmp/pi-keeper-*` dir (or the same under `$TMPDIR`) runs without asking, for
+  the main agent and subagents: the write and edit tools, `mkdir`, `touch`,
+  `tee`, `cp`, redirects, `git clone` and analyzed python writes. So a child can
+  write into its parent's scratch dir. The dir must be yours, not group or world
+  writable, and nothing on the way to the target may be a symlink or a
+  hard-linked file. Still asked: secret files, project deny rules, protected
+  names (`.git`, `.pi`, shell rc files), `rm`, `mv`, `ln`, `rsync`, destructive
+  git, and `cd` into a dir that is not the session's own (a tool run there could
+  read config another agent wrote). A session whose project is itself under such
+  a dir shares none. This also means one session or agent can change another's
+  scratch files: do not approve a script there by its name alone.
 
 ### Asks once per session
 
@@ -122,14 +147,26 @@ Subagents share these grants with their parent.
 - **Python that is not readable ahead of time:** a third-party import
   (`requests`, `pandas`, `subprocess`), `os.system`, `os.environ`, `eval`,
   `exec`, `getattr`, a path built from a variable, input or the environment, a
-  write outside the scratch dir, recursion (`os.walk`, `rglob`, `**`), anything
-  that may fill memory, `.format` on built strings, `python3 script.py`,
-  `python3 -m`, a double-quoted `-c`, an unquoted or `<<-` delimiter, a
+  write outside the scratch and pi-keeper temp dirs, recursion that reads what it
+  finds (also `glob.glob(recursive=True)`, `Path.walk`, a pattern with a
+  directory part), anything that may fill memory, `.format` on built strings,
+  `.replace(*…)`, `python3 script.py`, `python3 -m`, a double-quoted `-c` the
+  shell would rewrite, an unquoted or `<<-` delimiter, a
   here-string, stdin from anything but `cat <<'EOF'` (`echo x | python3`),
   `cat` with arguments, a word after `-`, `uv run python`, `python2`, python
   after a `cd`, a coding declaration or BOM, a `PYTHON*` variable, and a project dir with a file that would shadow a loaded
-  module (such as `json.py`).
-- **Secrets:** `.env`, private keys, credential stores (`~/.ssh`, `~/.aws`, ...).
+  module (such as `json.py`). Nothing is analyzed when the interpreter or the run
+  directory is inside a pi-keeper temp dir.
+- **Leaving the scratch dir:** `..` after a symlink, a dangling link, a hard
+  link, a `cp` or `mv` that lands on a planted link, and a command that links or
+  unpacks into scratch (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`,
+  `unzip`, `rsync`) and then writes under it.
+- **Secrets:** `.env`, private keys, credential stores (`~/.ssh`, `~/.aws`,
+  `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials`, container and agent-tool
+  login files, ...). Not caught: another tool call running at the same moment
+  that creates a link, a shell other than bash, a script in another language (`node -e`) or
+  python pi-keeper cannot read, which auto runs unasked. `shopt -s dotglob` or
+  `GLOBIGNORE=` makes any unquoted glob ask.
   So do a recursive or hidden-file search over a tree that holds one (`grep -r
   KEY .`, `rg --hidden KEY`), an upload of one (`curl -d @.env URL`, even in
   auto), a file list piped to a reader (`ls | xargs cat`), a glob under `~` or
@@ -175,8 +212,9 @@ directory and its ancestors are never offered as a directory grant.
 `/permissions` lists and removes each granted directory. The plan file, the
 scratch dir and pi's agent dir never ask, and neither does reading the OS
 temp dir (pi's truncated-output files included): that covers reads only, so
-writes and removals there still ask, a secret there still asks, and a link
-is judged by the file it points to.
+writes and removals there still ask (except as under
+[pi-keeper temp dirs](#pi-keeper-temp-dirs)), a secret there still asks, and a
+link is judged by the file it points to.
 
 A `cd` that leaves the working directory is not an outside read: changing
 directory names a directory, not a file it reads. It asks as an ordinary

@@ -1,5 +1,55 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A false "May expose secrets" warning: brackets in quoted code (`d.get("layouts",[])`) were read as an invalid
+  glob, which failed closed. Brackets are now read as the shell reads them, and the code of `python3 -c` /
+  `node -e` and the text of `echo` / `printf` are no longer expanded against the files on disk.
+
+### Security
+
+- Writes could leave the scratch dir without asking, in plan mode too: through `..` after a symlink
+  (`echo > scratch/link/../f`), through a dangling link, and through a link made by the same command
+  (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`, `unzip`, `rsync`, `cpio` or `7z x` into scratch, then
+  a write under it), and through a hard link. All of these ask now.
+- `cp` and `mv` into an existing directory are judged on each file's landing path (`<dir>/<name>`): a symlink
+  planted there was written through, in the scratch dir in every mode and in the project in auto.
+- A quoted or escaped member of a bracket glob (`.en[v\]]`) no longer hides a match for `.env`.
+- Auto mode no longer misses secret reads that only the expanded command shows: `python3 -c` or a python heredoc
+  reading `.env` or a private key, and `x=.env; cat $x`, ran unasked. The secret checks now read the expanded text
+  in every mode.
+- `shopt -s dotglob` / `nocaseglob` and `GLOBIGNORE=` make `cat *` able to read a secret; such a command asks.
+- More credential files are secrets: `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials(.toml)`, container, Terraform,
+  Maven, RubyGems, Composer, S3, MySQL and Vault credentials, the login files of Claude Code, Codex, OpenCode and
+  Gemini CLI, rclone, Hugging Face, hub and `~/.terraformrc`, and any `*.ppk` or `*.kdbx`.
+- `.[[=e=]]nv`, `.[[.e.]]nv`, `.[[:alpha:]]nv` and `.e[!]]v` are recognised as able to match `.env`; they ran
+  as read-only before.
+- Inline python: `.replace()` with starred arguments is refused. `Path("a").replace(*["b"], *[])` was judged to
+  have no effect, so it ran unasked in default and plan mode and renamed the file.
+
+### Added
+
+- Default and auto mode write and create directories under any `/tmp/pi-keeper-*` dir without asking, for the
+  main agent and subagents (a child writing into its parent's scratch dir asked before). The dir must be yours,
+  not group or world writable, with no symlink or hard link on the way. Only creating commands count (`mkdir`,
+  `touch`, `tee`, `cp`, redirects, `git clone`, python writes); `rm`, `mv`, `ln`, `rsync` and destructive git
+  still ask, and so does `cd` into a dir that is not the session's own followed by a command. Secret files,
+  project deny rules and protected names (`.git`, `.pi`, shell rc files) still apply, and a session whose
+  project is under such a dir shares none. Plan mode keeps to the session's own scratch dir.
+  Because of this, inline python is no longer analyzed when its interpreter or run directory is inside such a
+  dir, in any mode.
+- A double-quoted `python3 -c "..."` script is analyzed like a single-quoted one when bash passes it on
+  unchanged: no `$`, no backtick, and no backslash before `\`, `"`, `$`, a backtick or a newline (`\n` and `\t`
+  are fine).
+- Inline python may list names recursively: `Path.rglob`, `.glob("**/…")` and `os.walk` on a literal directory
+  are judged like `find` on it. `os.walk` is analyzed only as `for root, dirs, files in os.walk(…)`, where
+  `dirs` may be read, sorted or filtered but not added to or passed on. Opening, reading, sizing, writing or deleting what they yield still asks, and so
+  does a pattern with a directory part, `glob.glob(recursive=True)`, `Path.walk` or following symlinks.
+- Inline python may import `ast` (parse and walk a file it reads) and `tomllib`.
+- A comment or blank line no longer makes a command unparseable: `# note` followed by `ls` asked before.
+
 ## 0.1.3 - 2026-11-21
 
 ### Security

@@ -14,19 +14,19 @@
  * must succeed and must split `P` into the same simple commands and words.
  * `cmd < path` (a literal path) is judged as `cat path | cmd`, and a loop over
  * an unquoted glob expands against the cwd when `options.globs` is set.
- * A whole-unit `python3 -c '<script>'`, `python3 - <<'DELIM'` or `cat <<'DELIM' | python3` (also `python`, `python3.N` and an
+ * A whole-unit `python3 -c '<script>'` (or `"<script>"` that bash passes on unchanged), `python3 - <<'DELIM'` or `cat <<'DELIM' | python3` (also `python`, `python3.N` and an
  * absolute path to one, with flags `-uBIEsSq`) is replaced by the
  * effect program of `analyzePythonScript` (`cat -- reads; ls -- lists; touch -- writes`).
  */
 
-import { readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, statSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { analyzePythonScript, type PythonEffects } from "./python.ts";
-import { isInsideScratch, isReadOnlyCommand, LITERAL_PATH_CHARS, MAX_COMMAND_LENGTH, tokenize, unparseableReason } from "./utils.ts";
+import { isInsideScratch, isKeeperTempPath, isReadOnlyCommand, launchedCommand, LITERAL_PATH_CHARS, maskScratchHeredocs, MAX_COMMAND_LENGTH, nestedScripts, tokenize, unparseableReason, type Scratch } from "./utils.ts";
 
 export interface ExpandOptions {
 	cwd: string;
-	scratch?: string;
+	scratch?: Scratch;
 	env: Readonly<Record<string, string | undefined>>;
 	/** Expand `for` loops over unquoted globs against `cwd` (a session grant). Without it such a loop is refused. */
 	globs?: boolean;
@@ -110,7 +110,7 @@ export const PROBLEMS = {
 	loopTrailer: "only output redirections and one pipe may follow `done`",
 	loopPipeCd: (word: string) => `\`${word}\` in the body of a piped loop would run in a subshell`,
 	loopPipeTail: "the pipe tail of a loop must end at `;`, `&&`, `||` or a newline",
-	pyDouble: "`python3 -c` with a double-quoted script is not analyzed, only a single-quoted one",
+	pyDouble: "a double-quoted `python3 -c` script is analyzed only without `$`, a backtick or a backslash that bash rewrites",
 	pyArgv: "`python3 -c '...'` may only be followed by `2>&1`, `2>/dev/null`, and then `|`, `&&`, `||` or `;`",
 	pyBackground: "`python3` followed by `&` is not analyzed",
 	pyHeredoc: "a python heredoc needs a quoted plain-word delimiter (`<<'EOF'`, `<< 'EOF'` or `<<\"EOF\"`) with no `-`, `\\` or characters glued to the closing quote",
@@ -244,6 +244,8 @@ function lex(text: string, strict: boolean): Lexed | null {
 			fail(PROBLEMS.redirectTarget);
 			expect = null;
 		}
+		// a line that holds only blanks or a comment is not a command
+		if (op === "\n" && words.length === 0 && redirs.length === 0) return;
 		if (words.length === 0) {
 			fail(redirs.length === 0 ? PROBLEMS.empty : PROBLEMS.onlyRedirect);
 		} else {
@@ -946,7 +948,7 @@ function expandGlobWord(c: Cx, pattern: string, spaceOk: boolean): string[] {
 	const dir = pattern.slice(0, slash + 1);
 	const segment = pattern.slice(slash + 1);
 	const dirPath = resolve(c.opts.cwd, dir === "" ? "." : dir);
-	if (c.opts.scratch !== undefined && isInsideScratch(dirPath, c.opts.scratch)) throw new Refusal(PROBLEMS.globScratch);
+	if ((c.opts.scratch !== undefined && isInsideScratch(dirPath, c.opts.scratch)) || isKeeperTempPath(dirPath)) throw new Refusal(PROBLEMS.globScratch);
 	const regexp = segmentRegExp(segment);
 	if (regexp === null) throw new Refusal(PROBLEMS.globWord);
 	if (segment.startsWith(".") && (regexp.test(".") || regexp.test(".."))) throw new Refusal(PROBLEMS.globWord);
@@ -1009,7 +1011,7 @@ function isConstruct(c: { text: string }, u: Unit): boolean {
 }
 
 /** Checks of the expanded text `P`, on its own lexing. */
-function checkExpanded(c: Cx, expanded: string, scratch: string | undefined): void {
+function checkExpanded(c: Cx, expanded: string, scratch: Scratch | undefined): void {
 	if (expanded.length > MAX_COMMAND_LENGTH) throw new Refusal(PROBLEMS.tooLong);
 	checkText(expanded);
 	const lexed = lex(expanded, true) as Lexed;
@@ -1229,6 +1231,19 @@ function catSegmentAt(text: string, i: number): PySegment | null {
 	return { start: i, end: body.end, script: body.script, tail, ...(w.word === "python3" ? {} : { interpreter: w.word }) };
 }
 
+/**
+ * The closing quote of a double-quoted script starting after `open`, when bash passes every byte on unchanged:
+ * no `$`, no backtick, and no backslash before a character it rewrites (`\\`, `"`, `$`, backtick, newline).
+ */
+function closeDoubleQuoted(text: string, open: number): number {
+	for (let j = open + 1; j < text.length; j++) {
+		const ch = text[j] as string;
+		if (ch === '"') return j;
+		if (ch === "$" || ch === "`" || (ch === "\\" && '\\"$`\n'.includes(text[j + 1] ?? "\\"))) throw new Refusal(PROBLEMS.pyDouble);
+	}
+	throw new Refusal(PROBLEMS.quote);
+}
+
 /** The segment `python3 ...` at `i` when it is one of the supported forms; null when it is some other python call. */
 function pythonSegmentAt(text: string, i: number, word: string): PySegment | null {
 	if (!pythonStartsUnit(text, i, "python")) return null;
@@ -1237,13 +1252,10 @@ function pythonSegmentAt(text: string, i: number, word: string): PySegment | nul
 	const args = parsePyArgs(text, i + word.length);
 	if (args.form === "c") {
 		const after = text.slice(args.end);
-		const single = /^[ \t]+'/.exec(after);
-		if (single === null) {
-			if (/^[ \t]+"/.test(after)) throw new Refusal(PROBLEMS.pyDouble);
-			return null;
-		}
-		const open = args.end + single[0].length - 1;
-		const close = text.indexOf("'", open + 1);
+		const quoted = /^[ \t]+['"]/.exec(after);
+		if (quoted === null) return null;
+		const open = args.end + quoted[0].length - 1;
+		const close = text[open] === "'" ? text.indexOf("'", open + 1) : closeDoubleQuoted(text, open);
 		if (close < 0) throw new Refusal(PROBLEMS.quote);
 		let k = close + 1;
 		for (;;) {
@@ -1331,7 +1343,7 @@ const PY_PATH = /^[\x20-\x7e]+$/;
 const PY_PATTERN = /^[A-Za-z0-9_\-./*?[\]]+$/;
 const PY_GLOB = /^[A-Za-z0-9_\-./+@:*?[\]!^]+$/;
 
-/** `cat -- reads; ls -- lists; touch -- writes`, or `true` when the script has no effect. */
+/** `cat -- reads; ls -- lists; find roots; touch -- writes`, or `true` when the script has no effect. */
 function effectProgram(effects: PythonEffects, cwd: string): string {
 	const quote = (path: string): string => {
 		if (!PY_PATH.test(path) || path.includes("'")) throw new Refusal(PROBLEMS.pyPath(path));
@@ -1365,6 +1377,8 @@ function effectProgram(effects: PythonEffects, cwd: string): string {
 	const cats = [...effects.reads.map(quote), ...(effects.patterns ?? []).flatMap(pattern)];
 	if (cats.length > 0) parts.push(`cat -- ${cats.join(" ")}`);
 	if (effects.lists.length > 0) parts.push(`ls -- ${effects.lists.map(list).join(" ")}`);
+	// `find` takes no `--` before its roots: one that reads as an option or an expression gets `./`
+	if (effects.trees !== undefined) parts.push(`find ${effects.trees.map((root) => quote(/^[-!(),]/.test(root) ? `./${root}` : root)).join(" ")}`);
 	if (effects.writes.length > 0) parts.push(`touch -- ${effects.writes.map(quote).join(" ")}`);
 	return parts.length === 0 ? "true" : parts.join("; ");
 }
@@ -1384,7 +1398,8 @@ function expandPython(command: string, segments: readonly PySegment[], options: 
 		if (seg.start < at || seg.end < seg.start) throw new Refusal(PROBLEMS.pySegments);
 		const verdict = analyzePythonScript(seg.script, {
 			runDir: options.cwd,
-			scratch: options.scratch,
+			scratch: typeof options.scratch === "object" ? options.scratch.own : options.scratch,
+			shared: typeof options.scratch === "object",
 			env: options.env,
 			allowWhile: options.pythonWhile === true,
 			...(seg.interpreter === undefined ? {} : { python: seg.interpreter }),
@@ -1396,6 +1411,171 @@ function expandPython(command: string, segments: readonly PySegment[], options: 
 		at = seg.end;
 	}
 	return { text: text + command.slice(at), starts };
+}
+
+/** The operands of a command: its words without the head and the flags (everything after `--` is an operand). */
+function operandsOf(args: readonly string[]): string[] {
+	const end = args.indexOf("--");
+	const before = end < 0 ? args : args.slice(0, end);
+	return [...before.filter((a) => a === "-" || !a.startsWith("-")), ...(end < 0 ? [] : args.slice(end + 1))];
+}
+
+/** The value of an option given as `-C dir`, `-Cdir`, `--directory dir` or `--directory=dir`. */
+function optionValue(args: readonly string[], short: string, long?: string): string | undefined {
+	for (const [k, a] of args.entries()) {
+		if (long !== undefined && a === long) return args[k + 1];
+		if (long !== undefined && a.startsWith(`${long}=`)) return a.slice(long.length + 1);
+		// `-t dir`, `-tdir`, or the letter at the end of a bundle (`-rt dir`)
+		if (a.startsWith("-") && !a.startsWith("--")) {
+			const at = a.indexOf(short, 1);
+			if (at > 0) return a.slice(at + 1) || args[k + 1];
+		}
+	}
+	return undefined;
+}
+
+/** Where `cp`, `mv`, `ln` and `install` put things: `-t`'s directory, else the last operand. */
+function copyDestination(args: readonly string[]): string | undefined {
+	const given = optionValue(args, "t", "--target-directory");
+	const operands = operandsOf(args);
+	return given ?? (operands.length > 1 ? operands.at(-1) : undefined);
+}
+
+/** git global options that take the next word as their value. */
+const GIT_GLOBAL_VALUES = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+
+/** `git clone` options that take the next word as their value. */
+const GIT_CLONE_VALUES = new Set(["--depth", "-b", "--branch", "-j", "--jobs", "--filter", "-o", "--origin", "-c", "--config", "--template", "-u", "--upload-pack", "--reference", "--reference-if-able", "--separate-git-dir", "--shallow-since", "--shallow-exclude", "--server-option", "--bundle-uri", "--ref-format"]);
+
+/** Where `git [-C dir] clone [options] <url> [dest]` writes, or undefined when it is not a clone. */
+function cloneDestination(args: readonly string[]): string | undefined {
+	let k = 0;
+	let base = "";
+	for (; k < args.length && args[k]?.startsWith("-"); k++) {
+		const option = args[k] as string;
+		if (!GIT_GLOBAL_VALUES.has(option)) continue;
+		const value = args[++k] ?? "";
+		if (option === "-C") base = value.startsWith("/") || base === "" ? value : `${base}/${value}`;
+	}
+	if (args[k] !== "clone") return undefined;
+	const operands: string[] = [];
+	for (k++; k < args.length; k++) {
+		const a = args[k] as string;
+		if (a === "--") {
+			operands.push(...args.slice(k + 1));
+			break;
+		}
+		if (!a.startsWith("-")) operands.push(a);
+		else if (GIT_CLONE_VALUES.has(a)) k++;
+	}
+	const [url, given] = operands;
+	const dest = given ?? (url === undefined ? undefined : basename(url).replace(/\.git$/, ""));
+	if (dest === undefined) return undefined;
+	return base === "" || dest.startsWith("/") ? dest : `${base}/${dest}`;
+}
+
+/** Where a command can leave a symlink behind: moves, links, link-keeping copies, clones, and unpacked or synced trees. */
+function linkDestination(name: string, args: readonly string[]): string | undefined {
+	const operands = operandsOf(args);
+	if (name === "ln") return copyDestination(args) ?? (operands[0] === undefined ? undefined : basename(operands[0]));
+	if (name === "mv") return copyDestination(args);
+	if (name === "git") return cloneDestination(args);
+	if (name === "tar" || name === "bsdtar") {
+		const extracts = args.some((a, k) => a === "--extract" || a === "--get" || (!a.startsWith("--") && (k === 0 || a.startsWith("-")) && a.includes("x")));
+		return extracts ? (optionValue(args, "C", "--directory") ?? ".") : undefined;
+	}
+	if (name === "unzip") return optionValue(args, "d") ?? ".";
+	if (name === "rsync") return operands.length > 1 ? operands.at(-1) : undefined;
+	if (name === "cpio") return optionValue(args, "D", "--directory") ?? ".";
+	if (name === "7z" || name === "7za") return args[0] === "x" || args[0] === "e" ? (optionValue(args.slice(1), "o") ?? ".") : undefined;
+	if (name !== "cp") return undefined;
+	const has = (short: RegExp, long: readonly string[]): boolean => args.some((a) => (a.startsWith("--") ? long.includes(a) : a.startsWith("-") && short.test(a.slice(1))));
+	if (has(/L/, ["--dereference"]) || !has(/[adPrRsl]/, ["--archive", "--no-dereference", "--recursive", "--symbolic-link", "--link"])) return undefined;
+	return copyDestination(args);
+}
+
+/**
+ * The paths a copy into `dest` can leave links at: `<dest>/<source name>` for each source of a `cp`, `mv` or `ln`
+ * into an existing directory (or written with a trailing `/`), else `dest` itself.
+ */
+function linkNames(name: string, args: readonly string[], dir: string, dest: string): string[] {
+	if (name !== "cp" && name !== "mv" && name !== "ln") return [dest];
+	const given = copyDestination(args);
+	let intoDirectory = given?.endsWith("/") === true || optionValue(args, "t", "--target-directory") !== undefined;
+	try {
+		intoDirectory ||= statSync(dest).isDirectory();
+	} catch {
+		// not there yet
+	}
+	if (!intoDirectory) return [dest];
+	const sources = operandsOf(args).filter((word) => word !== given);
+	return sources.length === 0 ? [dest] : sources.map((source) => resolve(dest, /[*?[]/.test(source) ? "." : basename(source)));
+}
+
+/** The operands a command writes. */
+function writtenOperands(name: string, args: readonly string[]): string[] {
+	const operands = operandsOf(args);
+	if (["tee", "touch", "mkdir", "rm", "rmdir", "truncate", "mv"].includes(name)) return operands;
+	if (["cp", "ln", "install"].includes(name)) return [copyDestination(args) ?? operands.at(-1)].filter((w) => w !== undefined);
+	if (name === "git") return [cloneDestination(args)].filter((w) => w !== undefined);
+	if (name === "dd") return args.filter((a) => a.startsWith("of=")).map((a) => a.slice(3));
+	if (name === "rsync") return operands.slice(-1);
+	if (name === "sed" && args.some((a) => a.startsWith("-i") || a.startsWith("--in-place"))) return operands;
+	const output = optionValue(args, "o", "--output");
+	return output === undefined ? [] : [output];
+}
+
+/**
+ * True when the command may leave a symlink in the scratch dir and then writes at or under it (or `cd`s there):
+ * the link does not exist while the command is checked, so the later target cannot be judged. Calls that run in
+ * parallel with this one are not seen: only a sandbox could close that.
+ */
+export function writesThroughNewLink(command: string, cwd: string, scratch: Scratch): boolean {
+	let dir = cwd;
+	const links: string[] = [];
+	// every directory the word passes through, as written: `link/../x` goes through the link too
+	const underLink = (word: string): boolean => {
+		const parts: string[] = [];
+		for (const part of (word.startsWith("/") ? word : `${dir}/${word}`).split("/")) {
+			if (part === "" || part === ".") continue;
+			if (part === "..") parts.pop();
+			else if (links.includes(`/${[...parts, part].join("/")}`)) return true;
+			else parts.push(part);
+		}
+		return false;
+	};
+	// links made in a nested script stay; a `cd` in it does not
+	const walk = (script: string, depth: number): boolean => {
+		const lexed = lex(maskScratchHeredocs(script, scratch), false);
+		if (lexed === null) return false;
+		for (const unit of lexed.units) {
+			let words = unit.words.map((w) => w.cooked);
+			while (words.length > 0 && (words[0] === "do" || words[0] === "then" || ASSIGN_WORD.test(words[0] as string))) words = words.slice(1);
+			words = launchedCommand(words);
+			const [head = "", ...args] = words;
+			const name = basename(head);
+			const targets = unit.redirs.flatMap((r) => (r.kind === "out" && r.target !== undefined ? [r.target.cooked] : []));
+			if (name === "cd" || name === "pushd") {
+				const to = operandsOf(args)[0];
+				if (to !== undefined && underLink(to)) return true;
+				if (to !== undefined) dir = resolve(dir, to);
+				continue;
+			}
+			if ([...targets, ...writtenOperands(name, args)].some(underLink)) return true;
+			if (depth < 4) {
+				const back = dir;
+				if (nestedScripts(words).some((inner) => walk(inner, depth + 1))) return true;
+				dir = back;
+			}
+			const dest = linkDestination(name, args);
+			if (dest === undefined) continue;
+			// unpacking or syncing into a link writes through it
+			if (underLink(dest)) return true;
+			for (const path of linkNames(name, args, dir, resolve(dir, dest))) if (isInsideScratch(path, scratch)) links.push(path);
+		}
+		return false;
+	};
+	return walk(command, 0);
 }
 
 /** python runs in the session cwd: no `cd` before it (anywhere when a loop may run it again). */

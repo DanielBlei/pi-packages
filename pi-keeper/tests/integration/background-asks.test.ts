@@ -955,12 +955,29 @@ describe("hardening", () => {
 		assert.equal(parent.dialogs.length, 0);
 	});
 
-	// phase 3b: expanded. The parent has no scratch dir for the child, so a redirect into one is not accepted: it still asks.
-	it("a background request for a for-loop that redirects into a scratch dir still asks", async () => {
+	// The parent has no scratch dir for the child, but any trusted `/tmp/pi-keeper-*` dir is writable in default mode.
+	it("a background request that writes into a pi-keeper temp dir is answered without a dialog", async () => {
+		const sandbox = sandboxed();
+		const parent = await parentOf(sandbox);
+		const calls: AskRequest["call"][] = [
+			{ toolName: "bash", input: { command: 'for f in a.txt b.txt; do wc -l "$f"; done > /tmp/pi-keeper-child-test/o' } },
+			{ toolName: "bash", input: { command: "mkdir -p /tmp/pi-keeper-child-test/sub" } },
+			{ toolName: "write", input: { path: "/tmp/pi-keeper-child-test/o.txt", content: "x" } },
+		];
+		for (const call of calls) {
+			const request = file(sandbox, parent, { call });
+			parent.pollAsks();
+			await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+			assert.equal(outcomeOf(sandbox, parent, request), "allow", JSON.stringify(call));
+		}
+		assert.equal(parent.dialogs.length, 0);
+	});
+
+	it("a background request for a for-loop that redirects elsewhere in the temp dir still asks", async () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		parent.answer(BG, "esc");
-		const request = file(sandbox, parent, { call: { toolName: "bash", input: { command: 'for f in a.txt b.txt; do wc -l "$f"; done > /tmp/pi-keeper-child/o' } } });
+		const request = file(sandbox, parent, { call: { toolName: "bash", input: { command: 'for f in a.txt b.txt; do wc -l "$f"; done > /tmp/pk-child/o' } } });
 		parent.pollAsks();
 		await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
 		assert.equal(outcomeOf(sandbox, parent, request), "deny/user");
