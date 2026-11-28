@@ -1423,6 +1423,7 @@ function operandsOf(args: readonly string[]): string[] {
 /** The value of an option given as `-C dir`, `-Cdir`, `--directory dir` or `--directory=dir`. */
 function optionValue(args: readonly string[], short: string, long?: string): string | undefined {
 	for (const [k, a] of args.entries()) {
+		if (a === "--") return undefined;
 		if (long !== undefined && a === long) return args[k + 1];
 		if (long !== undefined && a.startsWith(`${long}=`)) return a.slice(long.length + 1);
 		// `-t dir`, `-tdir`, or the letter at the end of a bundle (`-rt dir`)
@@ -1500,6 +1501,7 @@ function linkDestination(name: string, args: readonly string[]): string | undefi
  */
 function linkNames(name: string, args: readonly string[], dir: string, dest: string): string[] {
 	if (name !== "cp" && name !== "mv" && name !== "ln") return [dest];
+	if (args.some((a) => a === "--no-target-directory" || /^-[A-Za-z]*T/.test(a))) return [dest];
 	const given = copyDestination(args);
 	let intoDirectory = given?.endsWith("/") === true || optionValue(args, "t", "--target-directory") !== undefined;
 	try {
@@ -1555,13 +1557,15 @@ export function writesThroughNewLink(command: string, cwd: string, scratch: Scra
 			const [head = "", ...args] = words;
 			const name = basename(head);
 			const targets = unit.redirs.flatMap((r) => (r.kind === "out" && r.target !== undefined ? [r.target.cooked] : []));
+			// redirects open before the command runs, `cd` included
+			if (targets.some(underLink)) return true;
 			if (name === "cd" || name === "pushd") {
 				const to = operandsOf(args)[0];
 				if (to !== undefined && underLink(to)) return true;
 				if (to !== undefined) dir = resolve(dir, to);
 				continue;
 			}
-			if ([...targets, ...writtenOperands(name, args)].some(underLink)) return true;
+			if (writtenOperands(name, args).some(underLink)) return true;
 			if (depth < 4) {
 				const back = dir;
 				if (nestedScripts(words).some((inner) => walk(inner, depth + 1))) return true;

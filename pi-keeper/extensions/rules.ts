@@ -348,6 +348,19 @@ export function programOf(command: string, ctx: ExpandContext): Program {
 	return expandCommand(command, options);
 }
 
+/**
+ * The context a bash command is judged in: no scratch allowance at all when the command (as typed or expanded)
+ * may link out of the scratch dir and then write through the link. `program` is the expansion in that context.
+ */
+function withoutLinkedScratch<C extends ExpandContext>(command: string, ctx: C): { ctx: C; linked: boolean; program?: Program } {
+	const scratch = scratchOf(ctx);
+	if (scratch === undefined) return { ctx, linked: false };
+	const program = programOf(command, ctx);
+	const linked = writesThroughNewLink(command, ctx.cwd, scratch) || (program.changed && writesThroughNewLink(program.text, ctx.cwd, scratch));
+	// without the allowance the command may expand differently, so the program is not carried over
+	return linked ? { ctx: { ...ctx, scratchDir: undefined, sharedScratch: false }, linked } : { ctx, linked, program };
+}
+
 /** `command` is allowed by `holds` as typed or as expanded: the one coverage predicate of the dialog, the warning and the rules. */
 function asTypedOrExpanded(command: string, ctx: ExpandContext, holds: (text: string) => boolean): boolean {
 	if (holds(command)) return true;
@@ -368,7 +381,7 @@ interface Seam {
 	viaP(): boolean;
 }
 
-function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[]): Seam {
+function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], known?: Program): Seam {
 	let expanded: ToolCall | undefined | null = null;
 	let via: boolean | undefined;
 	const seam: Seam = {
@@ -376,7 +389,7 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[]): Sea
 			if (expanded !== null) return expanded;
 			expanded = undefined;
 			if (call.toolName === "bash") {
-				const program = programOf(commandOf(call.input), ctx);
+				const program = known ?? programOf(commandOf(call.input), ctx);
 				if (program.changed) expanded = { toolName: call.toolName, input: { ...(call.input as object), command: program.text } };
 			}
 			return expanded;
@@ -465,24 +478,11 @@ function deepFreeze<T>(value: T): T {
 }
 
 /** Decide a tool call: strictest matching rule, else the mode fallback. */
-/**
- * The context a bash command is judged in: no scratch allowance at all when the command (as typed or expanded)
- * may link out of the scratch dir and then write through the link.
- */
-function withoutLinkedScratch(call: ToolCall, ctx: EvalContext): EvalContext {
-	const scratch = scratchOf(ctx);
-	if (call.toolName !== "bash" || scratch === undefined) return ctx;
-	const command = commandOf(call.input);
-	const program = programOf(command, ctx);
-	const linked = writesThroughNewLink(command, ctx.cwd, scratch) || (program.changed && writesThroughNewLink(program.text, ctx.cwd, scratch));
-	return linked ? { ...ctx, scratchDir: undefined, sharedScratch: false } : ctx;
-}
-
 export function evaluate(mode: ModeRules, globalRules: readonly Rule[], call: ToolCall, given: EvalContext): Decision {
-	const ctx = withoutLinkedScratch(call, given);
+	const { ctx, program } = call.toolName === "bash" ? withoutLinkedScratch(commandOf(call.input), given) : { ctx: given, program: undefined };
 	let decision: Decision | undefined;
 	const applicable = [...globalRules, ...mode.rules].filter((rule) => rule.tools.includes(call.toolName) || rule.tools.includes(ANY_TOOL));
-	const seam = makeSeam(call, ctx, applicable);
+	const seam = makeSeam(call, ctx, applicable, program);
 	for (const rule of applicable) {
 		if (rule.match !== undefined && !matches(rule.match, call, ctx, seam)) continue;
 		if (decision === undefined || SEVERITY[rule.action] > SEVERITY[decision.action]) {
@@ -766,7 +766,13 @@ export function coveringPatterns(command: string, sources: readonly PatternSourc
  * `P` with one entry per reason (the first segment and `(+N more)`); else the breakdown
  * of the command as typed.
  */
-export function bashWhy(command: string, ctx: ExpandContext, covered: readonly CoverSource[]): string[] {
+export function bashWhy(command: string, given: ExpandContext, covered: readonly CoverSource[]): string[] {
+	const { ctx, linked } = withoutLinkedScratch(command, given);
+	const lines = whyLines(command, ctx, covered);
+	return linked ? ["Why: it may write through a link it makes in the scratch dir, so scratch writes are not allowed here.", ...lines.map((line) => (line.startsWith("Why: ") ? `Also: ${line.slice(5)}` : line))] : lines;
+}
+
+function whyLines(command: string, ctx: ExpandContext, covered: readonly CoverSource[]): string[] {
 	const program = programOf(command, ctx);
 	const breakdown = approvalBreakdown(program.changed ? program.text : command, ctx.cwd, covered, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
 	if (program.problem === undefined) return program.changed ? formatGrouped(breakdown) : formatBreakdown(breakdown);

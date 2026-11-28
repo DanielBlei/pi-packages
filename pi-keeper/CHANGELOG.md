@@ -6,7 +6,8 @@
 
 - A false "May expose secrets" warning: brackets in quoted code (`d.get("layouts",[])`) were read as an invalid
   glob, which failed closed. Brackets are now read as the shell reads them, and the code of `python3 -c` /
-  `node -e` and the text of `echo` / `printf` are no longer expanded against the files on disk.
+  `node -e` and the text of `echo` / `printf` are no longer expanded against the files on disk. Printing a line
+  such as `echo 'shopt -s dotglob'` no longer warns either.
 
 ### Security
 
@@ -27,6 +28,12 @@
   Gemini CLI, rclone, Hugging Face, hub and `~/.terraformrc`, and any `*.ppk` or `*.kdbx`.
 - `.[[=e=]]nv`, `.[[.e.]]nv`, `.[[:alpha:]]nv` and `.e[!]]v` are recognised as able to match `.env`; they ran
   as read-only before.
+- In default and plan, a scratch-dir write run through `xargs` asks, since `xargs` adds targets the check never
+  sees. Auto still judges only the typed targets.
+- Writes after a link the command makes are caught in more forms (`cp -T`, after `--`, a redirect on `cd`), and
+  the dialog says that this is why it asks. `mv` into another session's scratch dir asks.
+- A `grep`/`rg` exclusion that can't be read exactly (`[[:alpha:]]`) no longer hides a secret file from the
+  recursive-search check.
 - Inline python: `.replace()` with starred arguments is refused. `Path("a").replace(*["b"], *[])` was judged to
   have no effect, so it ran unasked in default and plan mode and renamed the file.
 

@@ -2719,3 +2719,22 @@ test("a bracket wholly inside quotes, the `[` test and a search for GLOBIGNORE e
 		assert.equal(isSecretCommand(command), true, command);
 	}
 })
+
+test("printing a shopt line widens nothing; running it does", () => {
+	assert.equal(isSecretCommand("echo 'shopt -s dotglob'; ls ./*.md"), false);
+	for (const command of ["(shopt -s dotglob; cat *)", "echo 'shopt -s dotglob' | sh; cat *", "if true; then shopt -s dotglob; fi; cat *", "bash -c 'shopt -s dotglob; cat *'"]) {
+		assert.equal(isSecretCommand(command), true, command);
+	}
+});
+
+test("a search exclusion that can't be read exactly hides no secret file", () => {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "pk-exclude-")));
+	try {
+		writeFileSync(join(dir, ".env"), "synthetic\n");
+		const hits = (command: string): number => secretSearchHits(command, { cwd: dir, agentDir: join(dir, "agent") }).length;
+		assert.equal(hits("grep -r --exclude='.env' KEY ."), 0);
+		assert.equal(hits("grep -r --exclude='[[:alpha:]]env' KEY ."), 1);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

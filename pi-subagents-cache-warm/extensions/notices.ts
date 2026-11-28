@@ -118,12 +118,14 @@ export function formatNoLifetime(modelKey: string, tier: "short" | "long"): stri
 	const id = slash < 0 ? modelKey : modelKey.slice(slash + 1)
 	return [
 		`${modelKey} is not warmable by pi: it has no promptCache.${tier} lifetime.`,
-		"Fix, either:",
+		tier === "long" ? "Fix:" : "Fix, either:",
 		"  - in ~/.pi/agent/models.json (merge with what is there):",
 		`    { "providers": { "${provider}": { "modelOverrides": { "${id}": { "promptCache": { "${tier}": ${seconds} } } } } } }`,
 		"    (use the provider's documented lifetime, conservative end)",
-		"  - PI_CACHE_RETENTION=long (OpenAI: 24h retention, no warming needed;",
-		"    Anthropic: 1h cache, but every cache write costs 2x input instead of 1.25x)",
+		// already set when the missing lifetime is the long one
+		...(tier === "long"
+			? []
+			: ["  - PI_CACHE_RETENTION=long (OpenAI: 24h retention, no warming needed;", "    Anthropic: 1h cache, but every cache write costs 2x input instead of 1.25x)"]),
 	].join("\n")
 }
 
