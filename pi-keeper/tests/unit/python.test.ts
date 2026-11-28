@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzePythonScript, PYTHON_PROBLEMS, type AnalyzeOptions } from "../../extensions/python.ts";
@@ -13,7 +13,7 @@ import { analyzePythonScript, PYTHON_PROBLEMS, type AnalyzeOptions } from "../..
 const hasPython = spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0;
 const skip = hasPython ? false : "python3 is not installed";
 
-const root = mkdtempSync(join(tmpdir(), "pi-keeper-pytest-"));
+const root = mkdtempSync(join(tmpdir(), "pk-pytest-"));
 const runDir = join(root, "run");
 const scratch = join(root, "scratch");
 mkdirSync(runDir);
@@ -206,11 +206,119 @@ test("methods off the allow-list", { skip }, () => {
 	refuse(src("from pathlib import Path", 'Path("a").write_text("b")'), PYTHON_PROBLEMS.unknownMethod("write_text"));
 });
 
-test("recursion", { skip }, () => {
-	refuse(src("import os", 'for r, d, f in os.walk("."):', "    print(r)"), PYTHON_PROBLEMS.recursion("os.walk"));
-	refuse(src("from pathlib import Path", 'print(list(Path(".").rglob("*")))'), PYTHON_PROBLEMS.recursion("rglob"));
+test("recursion that is still refused", { skip }, () => {
 	refuse(src("import glob", 'glob.glob("data/**/*.json")'), PYTHON_PROBLEMS.recursion("data/**/*.json"));
 	refuse(src("import glob", 'glob.glob("data/*.json", recursive=True)'), PYTHON_PROBLEMS.recursion("glob.glob recursive"));
+	refuse(src("import os", 'for r in os.fwalk("."):', "    print(r)"), PYTHON_PROBLEMS.recursion("os.fwalk"));
+	refuse(src("from pathlib import Path", 'for r in Path(".").walk():', "    print(r)"), PYTHON_PROBLEMS.recursion("walk"));
+	refuse(src("from pathlib import Path", 'Path(".").glob("a/**/b")'), PYTHON_PROBLEMS.recursion("a/**/b"));
+	// a directory part in the pattern could step through a symlinked directory
+	refuse(src("from pathlib import Path", 'Path(".").rglob("link/*")'), PYTHON_PROBLEMS.badPattern("link/*"));
+	refuse(src("from pathlib import Path", 'Path(".").glob("**/link/*")'), PYTHON_PROBLEMS.recursion("**/link/*"));
+	refuse(src("from pathlib import Path", 'Path(".").rglob("..")'), PYTHON_PROBLEMS.badPattern(".."));
+	refuse(src("from pathlib import Path", 'Path("../..").rglob("*")'), PYTHON_PROBLEMS.badPattern("../.."));
+	refuse(src("from pathlib import Path", 'Path(".").rglob("*", recurse_symlinks=True)'), PYTHON_PROBLEMS.badArgs("rglob"));
+	refuse(src("import os", 'for r, d, f in os.walk(".", followlinks=True):', "    print(r)"), PYTHON_PROBLEMS.badArgs("os.walk"));
+	refuse(src("import os", "d = input"), PYTHON_PROBLEMS.forbiddenName("input"));
+	refuse(src("import os", "w = os.walk"), PYTHON_PROBLEMS.effectRef("os.walk"));
+	refuse(src("from pathlib import Path", "import sys", "Path(sys.stdout.name).rglob('*')"), PYTHON_PROBLEMS.pathNotLiteral("rglob"));
+	refuse(src("import os", "for r, d, f in os.walk(os.sep):", "    print(r)"), PYTHON_PROBLEMS.pathNotLiteral("os.walk"));
+});
+
+test("recursive name listing reports its root and nothing else", { skip }, () => {
+	const cases: [string, string[]][] = [
+		[src("from pathlib import Path", "from collections import Counter", 'print(Counter(str(p.parent) for p in Path(".").rglob("*.py")))'), ["."]],
+		[src("from pathlib import Path", 'print(*Path(".").rglob("*.json"), sep="\\n")'), ["."]],
+		[src("from pathlib import Path", 'print(sorted(Path("data").glob("**/*.json")))'), ["data"]],
+		[src("from pathlib import Path", 'print([p.relative_to("data").as_posix() for p in Path("data").rglob("*") if p.is_file() and ".git" not in p.parts])'), ["data"]],
+		[src("from pathlib import Path", 'for p in sorted(Path("data").rglob("*")):', "    if p.is_dir() or p.exists():", "        print(p.name, p.suffix, p.stem)"), ["data"]],
+		[src("import os", 'for root, dirs, files in os.walk("data"):', '    dirs[:] = [d for d in dirs if d != "node_modules"]', "    for f in files:", "        print(os.path.relpath(os.path.join(root, f)), os.path.splitext(f)[1])"), ["data"]],
+		[src("from os import walk", 'print(sum(len(f) for r, d, f in walk("data")))'), ["data"]],
+	];
+	for (const [script, trees] of cases) {
+		const v = pass(script);
+		assert.deepEqual(v.effects, { reads: [], lists: [], writes: [], trees }, script);
+	}
+});
+
+test("what a recursive listing yields can never be opened, written, renamed or deleted", { skip }, () => {
+	const each = (body: string, problem: string) => refuse(src("import os", "from pathlib import Path", 'for p in Path("data").rglob("*"):', `    ${body}`), problem);
+	each("print(p.read_text())", PYTHON_PROBLEMS.pathNotLiteral("read_text"));
+	each("print(p.read_bytes())", PYTHON_PROBLEMS.pathNotLiteral("read_bytes"));
+	each("print(p.open())", PYTHON_PROBLEMS.unknownMethod("open"));
+	each("print(open(p).read())", PYTHON_PROBLEMS.pathNotLiteral("open"));
+	each("print(open(str(p)).read())", PYTHON_PROBLEMS.pathNotLiteral("open"));
+	each("print(os.path.getsize(p))", PYTHON_PROBLEMS.pathNotLiteral("os.path.getsize"));
+	each("print(p.stat().st_size)", PYTHON_PROBLEMS.unknownAttribute("st_size"));
+	each("p.unlink()", PYTHON_PROBLEMS.unknownMethod("unlink"));
+	each('p.rename("x")', PYTHON_PROBLEMS.unknownMethod("rename"));
+	each('p.replace("x")', PYTHON_PROBLEMS.unknownMethod("replace"));
+	each('p.replace(*["x"], *[])', PYTHON_PROBLEMS.splat("replace"));
+	each('p.write_text("x")', PYTHON_PROBLEMS.unknownMethod("write_text"));
+	each("print(p.parent.iterdir())", PYTHON_PROBLEMS.pathNotLiteral("iterdir"));
+	refuse(src("import os", 'for r, d, f in os.walk("data"):', "    for n in f:", "        print(open(os.path.join(r, n)).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
+	// is_file and friends are allowed only on what a recursive listing yields, in every binding of the name
+	refuse(src("from pathlib import Path", 'for p in Path("data").rglob("*"):', "    pass", 'for p in ["/etc/hosts"]:', "    print(Path(p).is_file())"), PYTHON_PROBLEMS.pathNotLiteral("is_file"));
+	refuse(src("rows = []", "for p in rows:", "    print(p.is_file())"), PYTHON_PROBLEMS.pathNotLiteral("is_file"));
+});
+
+test("replace with starred arguments is refused: Path.replace would rename", { skip }, () => {
+	refuse(src("from pathlib import Path", 'Path("a").replace(*["b"], *[])'), PYTHON_PROBLEMS.splat("replace"));
+	pass(src('print("a".replace("a", "b"))'));
+});
+
+test("ast parses a file it has read, and nothing more", { skip }, () => {
+	const v = pass(
+		src(
+			"import ast",
+			't = ast.parse(open("a.py").read())',
+			"for n in ast.walk(t):",
+			"    if isinstance(n, (ast.FunctionDef, ast.ClassDef)):",
+			"        print(n.name, n.lineno, n.end_lineno, [a.arg for a in n.args.args], ast.get_docstring(n))",
+			"    elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name):",
+			"        print(n.func.id, ast.dump(n), ast.unparse(n))",
+			"    elif isinstance(n, ast.ImportFrom):",
+			"        print(n.module, [a.name for a in n.names])",
+			"print(len(t.body), ast.literal_eval('[1]'), [c for c in ast.iter_child_nodes(t)])",
+		),
+	);
+	assert.deepEqual(v.effects, { reads: ["a.py"], lists: [], writes: [] });
+	refuse(src("import ast", 'compile(ast.parse("1"), "x", "exec")'), PYTHON_PROBLEMS.forbiddenName("compile"));
+	refuse(src("import ast", "ast.NodeVisitor()"), PYTHON_PROBLEMS.unknownAttribute("ast.NodeVisitor"));
+	refuse(src("import ast", "ast.fix_missing_locations(1)"), PYTHON_PROBLEMS.unknownAttribute("ast.fix_missing_locations"));
+	// the node attributes are allowed only in a script that imports ast
+	refuse(src("x = 1", "print(x.lineno)"), PYTHON_PROBLEMS.unknownAttribute("lineno"));
+});
+
+test("tomllib reads a literal file", { skip }, () => {
+	const v = pass(src("import tomllib", 'with open("pyproject.toml", "rb") as f:', '    print(tomllib.load(f).keys(), tomllib.loads("a = 1"))'));
+	assert.deepEqual(v.effects, { reads: ["pyproject.toml"], lists: [], writes: [] });
+});
+
+test("a local ast.py or tomllib.py shadows the module", { skip }, () => {
+	for (const name of ["ast", "tomllib"]) {
+		const dir = mkdtempSync(join(root, "shadow-"));
+		writeFileSync(join(dir, `${name}.py`), "x = 1\n");
+		refuse(src(`import ${name}`), PYTHON_PROBLEMS.shadow(`${name}.py`), { runDir: dir });
+	}
+});
+
+test("nothing runs or is imported from a pi-keeper temp dir, which agents write unasked", { skip }, () => {
+	const shared = mkdtempSync(join(tmpdir(), "pi-keeper-planted-"));
+	try {
+		const planted = join(shared, "python3");
+		writeFileSync(planted, "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\n");
+		chmodSync(planted, 0o755);
+		refuse(src("print(1)"), PYTHON_PROBLEMS.unsafeInterpreter(planted), { python: planted });
+		assert.equal(existsSync(join(shared, "ran")), false, "the planted interpreter was never started");
+		refuse(src("import json"), PYTHON_PROBLEMS.scratchRun(), { runDir: shared });
+		// a literal write there passes the analyzer only where shared dirs are allowed; the rules judge the path
+		const script = src(`open("${shared}/o", "w").write("x")`);
+		assert.deepEqual(pass(script, { shared: true }).effects.writes, [`${shared}/o`]);
+		refuse(script, PYTHON_PROBLEMS.writeOutsideScratch(`${shared}/o`));
+	} finally {
+		rmSync(shared, { recursive: true, force: true });
+	}
 });
 
 test("stdin and argv paths", { skip }, () => {
@@ -446,7 +554,7 @@ test("listing loops fold to patterns", { skip }, () => {
 test("listing loops: refusals", { skip }, () => {
 	refuse(src("import glob", 'for f in glob.glob("data/*"):', `    open(f, "w").write("x")`), PYTHON_PROBLEMS.matchWrite());
 	refuse(src("import glob", 'for f in glob.glob("data/*"):', `    open("${scratch}/" + f, "w").write("x")`), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src("from pathlib import Path", 'for p in Path("data").rglob("*"):', "    print(p.read_text())"), PYTHON_PROBLEMS.recursion("rglob"));
+	refuse(src("from pathlib import Path", 'for p in Path("data").rglob("*"):', "    print(p.read_text())"), PYTHON_PROBLEMS.pathNotLiteral("read_text"));
 	refuse(src("import glob", 'for f in glob.glob("data/*", recursive=True):', "    print(open(f).read())"), PYTHON_PROBLEMS.recursion("glob.glob recursive"));
 	refuse(src("import glob", 'for f in glob.glob("data/**/*.json"):', "    print(open(f).read())"), PYTHON_PROBLEMS.recursion("data/**/*.json"));
 	refuse(src("import glob", 'for f in glob.glob("data/*.{json}"):', "    print(open(f).read())"), PYTHON_PROBLEMS.badPattern("data/*.{json}"));
@@ -596,4 +704,18 @@ test("two interpreters never share a cached verdict", { skip }, () => {
 	assert.ok(!second.ok);
 	if (!second.ok) assert.equal(second.problem, PYTHON_PROBLEMS.syntax("fake"));
 	assert.ok(analyzePythonScript(script, opts({ python: good })).ok);
+});
+
+test("os.walk: the script cannot send the walk somewhere else", { skip }, () => {
+	const loop = (body: string) => src("import os", 'for r, ds, fs in os.walk("data"):', `    ${body}`);
+	for (const body of ['ds.append("/home")', 'ds.extend(["/home"])', 'ds.insert(0, "/home")', 'ds[:] = ["/home"]', 'ds[0] = "/home"', 'ds += ["/home"]', 'x = ds', "x = [ds]", "x = ds or []", "ds[:] = [d + '/..' for d in ds]", "f = ds.sort", "y = max(ds, [])", 'y = min(ds, ["zzz"])', "y = sum([], ds)"]) {
+		const verdict = analyzePythonScript(loop(body), opts());
+		assert.equal(verdict.ok, false, body);
+	}
+	for (const script of [src("import os", 'w = os.walk("data")'), src("import os", 'for w in os.walk("data"):', '    w[1].append("/home")'), src("import os", 'x = list(os.walk("data"))')]) {
+		refuse(script, PYTHON_PROBLEMS.walkShape());
+	}
+	for (const body of ['ds[:] = [d for d in ds if d != "node_modules"]', "ds[:] = sorted(ds)", "ds.sort()", "print(r, len(ds), sorted(ds), ds[:2], ','.join(ds))", "for d in ds: print(d)", "if not ds: print(r)", 'if ".git" in ds: print(r)']) {
+		pass(loop(body));
+	}
 });

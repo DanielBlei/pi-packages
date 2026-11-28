@@ -369,6 +369,15 @@ for (const entry of ENTRIES) {
 	const why = new RegExp(`^Why: ${problem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.`);
 	(entry.after ??= []).push({ phase: "4b", default: x("ask", "fallback", why), auto: x("allow", "fallback", why), plan: x("ask", "unapprovedBash", why) });
 }
+/** The secret scanners read the expanded text in every mode: `auto` no longer misses a `.env` read through a variable. */
+const THROUGH_VAR = ENTRIES.find((e) => e.id === "strict/dotenv-through-var");
+if (THROUGH_VAR !== undefined) (THROUGH_VAR.after ??= []).push({ phase: "secrets-expanded", auto: x("ask", "secretBash") });
+/** A double-quoted `-c` that bash passes on unchanged is analyzed like the single-quoted form; the fixture cwd cannot be read. */
+const DOUBLE_QUOTED = ENTRIES.find((e) => e.id === "py/double-quoted");
+if (DOUBLE_QUOTED !== undefined) {
+	const why = /^Why: python: the run directory cannot be read\./;
+	(DOUBLE_QUOTED.after ??= []).push({ phase: "py-double", default: x("ask", "fallback", why), auto: x("allow", "fallback", why), plan: x("ask", "unapprovedBash", why) });
+}
 const PIPE_ENTRY = ENTRIES.find((e) => e.id === "loop/pipe-sort-uniq");
 if (PIPE_ENTRY !== undefined) (PIPE_ENTRY.after ??= []).push({ phase: "4b", default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") });
 
@@ -411,6 +420,7 @@ ENTRIES.push(
  * allow side is asserted on real temp dirs in tests/unit/python-wiring.test.ts. Guards must never loosen.
  */
 const PY_RUN_DIR = /^Why: python: the run directory cannot be read\./;
+const PY_DOUBLE = /^Why: a double-quoted `python3 -c` script is analyzed only without/;
 const PY_FORMS: { id: string; command: string; why: RegExp; deny?: true; twin?: string }[] = [
 	{ id: "py/cat-pipe", command: "cat << 'EOF' | python3\nimport os\nprint(os.listdir('.'))\nEOF", why: PY_RUN_DIR },
 	{ id: "py/cat-pipe-dash-flags", command: "cat <<'EOF' | python3 -u -\nprint(1)\nEOF", why: PY_RUN_DIR },
@@ -423,6 +433,9 @@ const PY_FORMS: { id: string; command: string; why: RegExp; deny?: true; twin?: 
 	{ id: "py/cat-pipe-secret", command: "cat <<'EOF' | python3\nprint(open('.env').read())\nEOF", why: PY_RUN_DIR },
 	{ id: "py/cat-pipe-os-system", command: "cat <<'EOF' | python3\nimport os\nos.system('id')\nEOF", why: /^Why: python: os\.system is not on the allow-list\./ },
 	{ id: "py/utf7", command: "python3 -c '# coding: utf-7\nprint(1)'", why: /^Why: python: a coding declaration or BOM changes how the script is decoded\./ },
+	// double-quoted scripts bash would rewrite are never analyzed
+	{ id: "py/double-dollar", command: "python3 -c \"print('$HOME')\"", why: PY_DOUBLE },
+	{ id: "py/double-backslash", command: "python3 -c \"print('a\\\\b')\"", why: PY_DOUBLE },
 	{ id: "py/python2", command: "python2 -c 'print(1)'", why: /^Why: `python2` isn't on the read-only list\./ },
 	{ id: "py/interp-python", command: "python -c 'print(1)'", why: PY_RUN_DIR },
 	{ id: "py/cat-n-pipe", command: "cat -n <<'EOF' | python3\nprint(1)\nEOF", why: /^Why: `python3` after a pipe is analyzed only as/ },

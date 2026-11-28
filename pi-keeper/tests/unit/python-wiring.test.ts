@@ -19,7 +19,7 @@ const skip = hasPython ? false : "python3 is not installed";
 
 const AGENT_DIR = `${homedir()}/.pi/agent`;
 const PLAN_FILE = `${AGENT_DIR}/plans/project-2026-10-04-120000-ab12.md`;
-const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-keeper-pywire-")));
+const root = realpathSync(mkdtempSync(join(tmpdir(), "pk-pywire-")));
 const cwd = join(root, "proj");
 const scratch = createScratchDir();
 before(() => {
@@ -69,6 +69,25 @@ test("a read-only one-liner is allowed; a script with no effect is allowed", { s
 	}
 });
 
+test("a double-quoted script bash passes on unchanged gets the verdict of its single-quoted form", { skip }, () => {
+	const rows = [
+		[`print(open('data/a.json').read())`, `print(open("data/a.json").read())`],
+		[`print(open('.env').read())`, `print(open(".env").read())`],
+		[`print(open('/etc/hosts').read())`, `print(open("/etc/hosts").read())`],
+		[`import os; os.system('ls')`, `import os; os.system("ls")`],
+		[`print(*open('data/a.json'), sep='\\n')`, `print(*open("data/a.json"), sep="\\n")`],
+	];
+	for (const [double, single] of rows) {
+		for (const mode of ["default", "auto", "plan"] as const) {
+			assert.deepEqual(decide(mode, `python3 -c "${double}"`), decide(mode, `python3 -c '${single}'`), `${mode}: ${double}`);
+		}
+	}
+	// bytes bash would rewrite are never analyzed: default and plan ask
+	for (const script of ["print('$HOME')", "print(`id`)", "print('a\\\\b')", 'print(\\"a\\")']) {
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, `python3 -c "${script}"`).action, "ask", `${mode}: ${script}`);
+	}
+});
+
 test("the heredoc form also works inside a for loop and after another command", { skip }, () => {
 	assert.equal(decide("default", `ls data && ${HEREDOC}`).action, "allow");
 	assert.equal(decide("default", `for n in a b; do python3 -c 'print(open("data/a.json").read())'; done`).action, "allow");
@@ -115,7 +134,7 @@ test("shapes outside the whole-unit form ask", { skip }, () => {
 		[`cd src && ${ONE_LINER}`, PROBLEMS.pyDir("cd")],
 		[`cd src\n${ONE_LINER}`, PROBLEMS.pyDir("cd")],
 		[`for f in a b; do ${ONE_LINER}; cd src; done`, PROBLEMS.pyDir("cd")],
-		[`python3 -c "print(1)"`, PROBLEMS.pyDouble],
+		[`python3 -c "print('$x')"`, PROBLEMS.pyDouble],
 		[`ls | ${ONE_LINER}`, PROBLEMS.pyPipe],
 		[`${ONE_LINER} a.txt`, PROBLEMS.pyArgv],
 		[`${ONE_LINER} > out.txt`, PROBLEMS.pyArgv],
@@ -156,8 +175,8 @@ test("the effect program format", { skip }, () => {
 	assert.equal(run(`${ONE_LINER} && echo done`).text, "cat -- 'data/a.json' && echo done");
 });
 
-test("auto keeps today's answer for every python shape", { skip }, () => {
-	const commands = [HEREDOC, ONE_LINER, CAT_PIPE, `${HEREDOC} 2>&1`, `${ONE_LINER} 2>&1`, "python -c 'print(1)'", "ls | python3 -c 'print(1)'", `python3 -c '${UTF7}'`, `python3 -c 'print(open("/etc/hosts").read())'`, `python3 -c 'print(open(".env").read())'`, `python3 -c 'import requests'`, `cd src && ${ONE_LINER}`, `python3 -c "print(1)"`, `python3 -c 'open("src/o", "w").write("x")'`, "python3 x.py"];
+test("auto runs every python shape that reads no secret", { skip }, () => {
+	const commands = [HEREDOC, ONE_LINER, `${HEREDOC} 2>&1`, `${ONE_LINER} 2>&1`, "python -c 'print(1)'", "ls | python3 -c 'print(1)'", `python3 -c '${UTF7}'`, `python3 -c 'print(open("/etc/hosts").read())'`, `python3 -c 'import requests'`, `cd src && ${ONE_LINER}`, `python3 -c "print(1)"`, `python3 -c 'open("src/o", "w").write("x")'`, "python3 x.py"];
 	for (const command of commands) {
 		assert.deepEqual(decide("auto", command), { action: "allow", rule: "fallback" }, command);
 	}
@@ -272,6 +291,9 @@ before(() => {
 });
 
 test("ACCEPTANCE: the directory listing through cat | python3 is allowed, and asks with a .env", { skip }, () => {
+	// the script type-checks every entry, which counts as reading it: auto asks like default and plan
+	assert.deepEqual(decide("auto", CAT_PIPE, { cwd: clean }), { action: "allow", rule: "fallback" });
+	assert.deepEqual(decide("auto", CAT_PIPE), { action: "ask", rule: "secretBash" });
 	for (const mode of modes) {
 		assert.deepEqual(decide(mode, CAT_PIPE, { cwd: clean }), { action: "allow", rule: "readOnlyBash" }, mode);
 		assert.deepEqual(decide(mode, CAT_PIPE), { action: "ask", rule: "secretBash" }, `${mode} with .env`);
@@ -373,4 +395,72 @@ test("a script reading two files is judged on every read, also with a tail", { s
 			assert.deepEqual(decide(mode, bodyOf(head, withEnv)), { action: "ask", rule: "secretBash" }, `${mode}: ${head} with .env`);
 		}
 	}
+});
+
+test("recursive name listing runs like find: unasked inside the project, in default and plan", { skip }, () => {
+	const allowed = [
+		`# Count Python files by directory\npython -c "from pathlib import Path; from collections import Counter; print(Counter(str(p.parent) for p in Path('.').rglob('*.py')))"`,
+		`# List all JSON files\npython -c "from pathlib import Path; print(*Path('.').rglob('*.json'), sep='\\n')"`,
+		`python3 -c 'import os\nfor r, d, f in os.walk("data"): print(r, len(f))'`,
+		`python3 -c 'from pathlib import Path; print([p.name for p in Path("src").glob("**/*") if p.is_file()])'`,
+	];
+	const havePython = spawnSync("python", ["--version"], { stdio: "ignore" }).status === 0;
+	for (const command of allowed) {
+		if (!havePython && command.includes("\npython -c")) continue;
+		for (const mode of ["default", "auto", "plan"] as const) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}`);
+	}
+	assert.equal(expandCommand(allowed[2], { cwd, scratch, env: process.env }).text, "find 'data'");
+});
+
+test("a recursive listing of an outside or secret directory asks, and so does reading what it yields", { skip }, () => {
+	symlinkSync("/usr/share", join(cwd, "out-link"));
+	for (const dir of ["/etc", "..", join(homedir(), ".ssh"), "out-link"]) {
+		const command = `python3 -c 'from pathlib import Path; print(list(Path("${dir}").rglob("*")))'`;
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "ask", `${mode}: ${dir}`);
+	}
+	for (const body of ['print(Path.home() / ".ssh")', 'for p in Path(".").rglob("*"): print(p.read_text())', 'for p in Path(".").rglob("*"): p.unlink()']) {
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, `python3 -c 'from pathlib import Path\n${body}'`).action, "ask", `${mode}: ${body}`);
+	}
+});
+
+test("the installed python does not walk into a symlinked directory", { skip }, () => {
+	const base = join(root, "walk");
+	mkdirSync(join(base, "tree"), { recursive: true });
+	mkdirSync(join(base, "elsewhere"), { recursive: true });
+	writeFileSync(join(base, "elsewhere", "hidden.txt"), "x\n");
+	symlinkSync(join(base, "elsewhere"), join(base, "tree", "link"));
+	for (const script of ['from pathlib import Path; print(list(Path("tree").rglob("*")))', 'from pathlib import Path; print(list(Path("tree").glob("**/*")))', 'import os; print([f for r, d, f in os.walk("tree")])']) {
+		const run = spawnSync("python3", ["-c", script], { cwd: base, encoding: "utf8" });
+		assert.equal(run.status, 0, run.stderr);
+		assert.doesNotMatch(run.stdout, /hidden\.txt/, script);
+	}
+});
+
+test("a secret read that only the expanded text shows asks in every mode, auto included", { skip }, () => {
+	for (const command of [
+		`python3 -c 'print(open(".env").read())'`,
+		`python3 -c 'print(open("${homedir()}/.ssh/id_rsa").read())'`,
+		`python3 - <<'EOF'\nprint(open(".env").read())\nEOF`,
+		`python3 -c "print(open('.env').read())"`,
+		`x=.env; cat $x`,
+		`x=.en; cat "\${x}v"`,
+	]) {
+		for (const mode of ["default", "auto", "plan"] as const) assert.deepEqual(decide(mode, command), { action: "ask", rule: "secretBash" }, `${mode}: ${command}`);
+	}
+	// an expanded program with no secret in it changes nothing
+	assert.equal(decide("auto", ONE_LINER).action, "allow");
+	assert.equal(decide("auto", `x=data; ls $x`).action, "allow");
+});
+
+test("the reported deck command runs unasked", { skip }, () => {
+	const command = `python3 -c '
+import json
+d=json.load(open("/tmp/pi-keeper-l5mkgF/deck.json"))
+print("keys:", list(d.keys()))
+print("n layouts:", len(d.get("layouts",[])), "n slides:", len(d.get("slides",[])))
+print("first layout:", json.dumps(d["layouts"][0], indent=1)[:300])
+for s in d.get("slides",[]):
+    print("SLIDE", s["objectId"], json.dumps(s.get("slideProperties",{})))
+'`;
+	for (const mode of ["default", "auto", "plan"] as const) assert.equal(decide(mode, command).action, "allow", mode);
 });

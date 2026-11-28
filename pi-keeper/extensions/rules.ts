@@ -18,6 +18,8 @@ import {
 	isPrivilegedCommand,
 	isProtectedPath,
 	isScratchPath,
+	scratchOf,
+	type Scratch,
 	outsideCwdBashWrites,
 	isReadOnlyCommand,
 	approvalBreakdown,
@@ -35,7 +37,7 @@ import {
 	type PathContext,
 } from "./utils.ts";
 import { ANY_TOOL, SUBAGENT_LAUNCH_TOOL } from "./modes.ts";
-import { expandCommand, type ExpandOptions, type Program } from "./program.ts";
+import { expandCommand, writesThroughNewLink, type ExpandOptions, type Program } from "./program.ts";
 import { findMatchingRule, type ProjectPermissions } from "./project-rules.ts";
 import { anyToolRuleMatches, grantableTool } from "./tool-grants.ts";
 
@@ -190,7 +192,7 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 	switch (matcher) {
 		// Read-only analysis is bash syntax: powershell never matches it (fail closed)
 		case "readOnlyBash":
-			return call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, ctx.scratchDir, ctx.fetchHosts, ctx.gitRepos);
+			return call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
 		// Not read-only and not covered by "Yes, and always allow" prefixes. Excluding
 		// remembered commands here keeps a rememberedBash allow from being
 		// outranked by this ask (strictest wins).
@@ -198,7 +200,7 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 		case "unapprovedBash":
 			return call.toolName === "bash" && !body("readOnlyBash", call, ctx) && !body("rememberedBash", call, ctx);
 		case "rememberedBash":
-			return call.toolName === "bash" && isCoveredByPrefixes(commandOf(call.input), ctx.remembered, ctx.cwd, ctx.rememberedExact ?? [], ctx.scratchDir, ctx.fetchHosts, ctx.gitRepos);
+			return call.toolName === "bash" && isCoveredByPrefixes(commandOf(call.input), ctx.remembered, ctx.cwd, ctx.rememberedExact ?? [], scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
 		// The whole command, character for character, was approved for the session (default mode only lists this matcher)
 		case "rememberedVerbatim":
 			return call.toolName === "bash" && ctx.rememberedVerbatim?.includes(verbatimKey(commandOf(call.input))) === true;
@@ -210,7 +212,7 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 			const prefixes = [...(allow?.prefixes ?? []), ...(grants?.prefixes ?? [])];
 			const exact = [...(allow?.exact ?? []), ...(grants?.exact ?? [])];
 			if (call.toolName !== "bash" || (prefixes.length === 0 && exact.length === 0)) return false;
-			return isCoveredByPrefixes(commandOf(call.input), [...ctx.remembered, ...prefixes], ctx.cwd, [...(ctx.rememberedExact ?? []), ...exact], ctx.scratchDir, ctx.fetchHosts, ctx.gitRepos);
+			return isCoveredByPrefixes(commandOf(call.input), [...ctx.remembered, ...prefixes], ctx.cwd, [...(ctx.rememberedExact ?? []), ...exact], scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
 		}
 		// A tool that declares itself read-only and not destructive (MCP hints), or that the user listed in pi-keeper.json
 		case "readOnlyTool": {
@@ -331,12 +333,18 @@ export const MATCHER_KIND: Record<Matcher, MatcherKind> = {
 	launchNested: "blind",
 };
 
+/**
+ * Scanners that read the expanded text whenever there is one, in every mode: a secret read must not hide behind
+ * `python3 -c` or a variable just because the mode has no allow rule for it to come through (auto has none).
+ */
+const SECRET_SCANNERS: ReadonlySet<Matcher> = new Set<Matcher>(["secretBash", "secretSearch", "secretUpload"]);
+
 /** What the expander needs from a context. */
 type ExpandContext = PathContext & { loopGlobs?: boolean; pythonWhile?: boolean };
 
 /** The expanded program `P` of a bash command in this context (never cached: `process.env` is read each time). */
 export function programOf(command: string, ctx: ExpandContext): Program {
-	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: ctx.scratchDir, env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true };
+	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: scratchOf(ctx), env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true };
 	return expandCommand(command, options);
 }
 
@@ -349,7 +357,7 @@ function asTypedOrExpanded(command: string, ctx: ExpandContext, holds: (text: st
 
 /** `isCoveredByPrefixes` on the command as typed or as expanded (what `rememberedBash` means). */
 export function coversCommand(command: string, ctx: ExpandContext, prefixes: readonly (readonly string[])[], exact: readonly (readonly string[])[]): boolean {
-	return asTypedOrExpanded(command, ctx, (text) => isCoveredByPrefixes(text, prefixes, ctx.cwd, exact, ctx.scratchDir, ctx.fetchHosts, ctx.gitRepos));
+	return asTypedOrExpanded(command, ctx, (text) => isCoveredByPrefixes(text, prefixes, ctx.cwd, exact, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos));
 }
 
 /** The state `matches` shares within one `evaluate` call: `P` and `viaP`, each computed at most once. */
@@ -406,7 +414,7 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 		case "scanner": {
 			if (body(matcher, call, ctx)) return true;
 			const p = seam.expanded();
-			return p !== undefined && seam.viaP() && body(matcher, p, ctx);
+			return p !== undefined && (SECRET_SCANNERS.has(matcher) || seam.viaP()) && body(matcher, p, ctx);
 		}
 		case "verbatim":
 		case "blind":
@@ -457,7 +465,21 @@ function deepFreeze<T>(value: T): T {
 }
 
 /** Decide a tool call: strictest matching rule, else the mode fallback. */
-export function evaluate(mode: ModeRules, globalRules: readonly Rule[], call: ToolCall, ctx: EvalContext): Decision {
+/**
+ * The context a bash command is judged in: no scratch allowance at all when the command (as typed or expanded)
+ * may link out of the scratch dir and then write through the link.
+ */
+function withoutLinkedScratch(call: ToolCall, ctx: EvalContext): EvalContext {
+	const scratch = scratchOf(ctx);
+	if (call.toolName !== "bash" || scratch === undefined) return ctx;
+	const command = commandOf(call.input);
+	const program = programOf(command, ctx);
+	const linked = writesThroughNewLink(command, ctx.cwd, scratch) || (program.changed && writesThroughNewLink(program.text, ctx.cwd, scratch));
+	return linked ? { ...ctx, scratchDir: undefined, sharedScratch: false } : ctx;
+}
+
+export function evaluate(mode: ModeRules, globalRules: readonly Rule[], call: ToolCall, given: EvalContext): Decision {
+	const ctx = withoutLinkedScratch(call, given);
 	let decision: Decision | undefined;
 	const applicable = [...globalRules, ...mode.rules].filter((rule) => rule.tools.includes(call.toolName) || rule.tools.includes(ANY_TOOL));
 	const seam = makeSeam(call, ctx, applicable);
@@ -719,14 +741,14 @@ const MAX_EXPLAINED_PATTERNS = 40;
  * sources' patterns that still covers it (earlier sources are kept over later
  * ones). Empty when the command is not covered (e.g. it is read-only).
  */
-export function coveringPatterns(command: string, sources: readonly PatternSource[], cwd: string, scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[], loopGlobs?: boolean): Array<{ label: string; tokens: readonly string[]; exact: boolean }> {
+export function coveringPatterns(command: string, sources: readonly PatternSource[], cwd: string, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[], loopGlobs?: boolean): Array<{ label: string; tokens: readonly string[]; exact: boolean }> {
 	let items = sources.flatMap((s) => [
 		...s.prefixes.map((tokens) => ({ label: s.label, tokens, exact: false })),
 		...s.exact.map((tokens) => ({ label: s.label, tokens, exact: true })),
 	]);
 	if (items.length === 0 || items.length > MAX_EXPLAINED_PATTERNS) return [];
 	// the same text(s) the rules read: as typed, or as expanded
-	const ctx: ExpandContext = { cwd, scratchDir: scratch, fetchHosts, gitRepos, loopGlobs };
+	const ctx: ExpandContext = { cwd, ...(typeof scratch === "object" ? { scratchDir: scratch.own, sharedScratch: true } : { scratchDir: scratch }), fetchHosts, gitRepos, loopGlobs };
 	const covers = (set: typeof items): boolean =>
 		asTypedOrExpanded(command, ctx, (text) =>
 			set.length === 0 ? isReadOnlyCommand(text, cwd, scratch, fetchHosts, gitRepos) : isCoveredByPrefixes(text, set.filter((i) => !i.exact).map((i) => i.tokens), cwd, set.filter((i) => i.exact).map((i) => i.tokens), scratch, fetchHosts, gitRepos));
@@ -746,7 +768,7 @@ export function coveringPatterns(command: string, sources: readonly PatternSourc
  */
 export function bashWhy(command: string, ctx: ExpandContext, covered: readonly CoverSource[]): string[] {
 	const program = programOf(command, ctx);
-	const breakdown = approvalBreakdown(program.changed ? program.text : command, ctx.cwd, covered, ctx.scratchDir, ctx.fetchHosts, ctx.gitRepos);
+	const breakdown = approvalBreakdown(program.changed ? program.text : command, ctx.cwd, covered, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
 	if (program.problem === undefined) return program.changed ? formatGrouped(breakdown) : formatBreakdown(breakdown);
 	// one block: the problem first, then only the entries that say more than the problem and the generic loop/assignment blocker
 	const problem = `${program.problem}.`;

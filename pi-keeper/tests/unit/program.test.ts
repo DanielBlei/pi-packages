@@ -633,8 +633,21 @@ test("python: the supported forms become their effect program", { skip: hasPytho
 
 test("python: near-misses are refused with their problem, twins expand", { skip: hasPython ? false : "python3 is not installed" }, () => {
 	const rows: ReadonlyArray<readonly [string, Expect]> = [
-		// double quotes
-		[`python3 -c "print(1)"`, { problem: PROBLEMS.pyDouble }],
+		// double quotes: only bytes bash passes on unchanged (no `$`, backtick or rewriting backslash)
+		[`python3 -c "print(1)"`, { text: "true" }],
+		[`python3 -c "print(open('data/a.json').read())"`, { text: "cat -- 'data/a.json'" }],
+		[`python3 -c "print(open('data/a.json').read())" | head`, { text: "cat -- 'data/a.json' | head" }],
+		[`python3 -c "print('a\\n', 'b\\t', 'c\\d')"`, { text: "true" }],
+		[`python3 -c "print(1 != 2)"`, { text: "true" }],
+		[`python3 -c "print('$HOME')"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print(\`id\`)"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print('a\\\\b')"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print(\\"a\\")"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print('\\$x')"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print('\\\`')"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print(1)\\\n"`, { problem: PROBLEMS.pyDouble }],
+		[`python3 -c "print(1)`, { problem: PROBLEMS.quote }],
+		[`python3 -c "print(1)" a.txt`, { problem: PROBLEMS.pyArgv }],
 		// extra argv, redirect, background
 		[`${READ} a.txt`, { problem: PROBLEMS.pyArgv }],
 		[`${READ} > out`, { problem: PROBLEMS.pyArgv }],

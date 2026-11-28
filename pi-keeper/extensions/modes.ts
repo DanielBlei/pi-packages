@@ -1393,10 +1393,31 @@ export const SECRET_HOME_PATHS = [
 	".pgpass",
 	".git-credentials",
 	".pi/agent/auth.json",
+	// package managers, registries and other agent tools keep tokens in these
+	".npmrc",
+	".pypirc",
+	".cargo/credentials",
+	".cargo/credentials.toml",
+	".config/containers/auth.json",
+	".terraform.d/credentials.tfrc.json",
+	".claude/.credentials.json",
+	".codex/auth.json",
+	".local/share/opencode/auth.json",
+	".gemini/oauth_creds.json",
+	".m2/settings.xml",
+	".gem/credentials",
+	".composer/auth.json",
+	".s3cfg",
+	".my.cnf",
+	".vault-token",
+	".config/rclone/rclone.conf",
+	".cache/huggingface/token",
+	".config/hub",
+	".terraformrc",
 ];
 
 /** Secret file names anywhere: private keys and certificates bundles. */
-export const SECRET_FILE_PATTERNS: RegExp[] = [/^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/, /\.(pem|key|p12|pfx)$/];
+export const SECRET_FILE_PATTERNS: RegExp[] = [/^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/, /\.(pem|key|p12|pfx|ppk|kdbx)$/];
 
 /** Bash commands that write; with a protected path in the command → ask. */
 export const WRITE_INDICATORS: RegExp = /(^|[\s;&|])(tee|cp|mv|rm|ln|chmod|chown|truncate|install|rsync|dd)\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|>(?!\s*\/dev\/null)(?!&)/;

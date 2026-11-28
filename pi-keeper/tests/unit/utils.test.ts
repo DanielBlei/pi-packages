@@ -2628,3 +2628,94 @@ test("a 200-line script with loops and redirects is judged in auto in under a se
 	const ms = performance.now() - started;
 	assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms for ${script.length} bytes`);
 });
+
+test("a comment or blank line is not a command, and what follows it is judged", () => {
+	const cwd = process.cwd();
+	for (const command of ["# look around\nls", "ls\n# then\n\ncat README.md", "# a; rm -rf x\nls", "ls;  # trailing\nls"]) {
+		assert.equal(isReadOnlyCommand(command, cwd), true, JSON.stringify(command));
+	}
+	// bash does not continue a comment line with a backslash: the next line runs
+	for (const command of ["# c\nrm -rf build", "ls # c \\\nrm -rf build", "# c \\\nrm -rf build", "> out.txt\nls"]) {
+		assert.equal(isReadOnlyCommand(command, cwd), false, JSON.stringify(command));
+	}
+});
+
+/** The command that raised "May expose secrets" by mistake (2026-11-28): nothing in it names a secret. */
+const REPORTED_DECK_COMMAND = `python3 -c '
+import json
+d=json.load(open("/tmp/pi-keeper-l5mkgF/deck.json"))
+print("keys:", list(d.keys()))
+print("n layouts:", len(d.get("layouts",[])), "n slides:", len(d.get("slides",[])))
+print("first layout:", json.dumps(d["layouts"][0], indent=1)[:300])
+for s in d.get("slides",[]):
+    print("SLIDE", s["objectId"], json.dumps(s.get("slideProperties",{})))
+'`;
+
+test("code and echoed text are not globs: no secret warning", () => {
+	const ctx = { cwd: process.cwd() };
+	const braces = `print({"a": 1, "b": 2}, {"c": 3, "d": 4}, {"e": 5, "f": 6}, {"g": 7, "h": 8}, {"i": 9, "j": 0})`;
+	for (const command of [
+		REPORTED_DECK_COMMAND,
+		`python3 -c '${braces}'`,
+		`node -e 'f([]), g([])'`,
+		`echo '[]) and []'`,
+		`printf '%s' 'x[]) y[]'`,
+		`git commit -m 'handle empty list ([]) in x[]'`,
+		`jq '.a // []) | [.b[]]' f.json`,
+	]) {
+		assert.equal(isSecretCommand(command, ctx), false, command);
+	}
+});
+
+test("a bracket expression is read as the shell reads it", () => {
+	for (const command of ["cat .e[n]v", "cat .[[=e=]]nv", "cat .[[.e.]]nv", "cat .[[:alpha:]]nv", "cat .e[!]]v", "cat .e[]n]v", "cat .e[^]]v", "cat .e[z-a]v", "cat '.e[n]v'", "find . -name '.en*'"]) {
+		assert.equal(isSecretCommand(command, { cwd: process.cwd() }), true, command);
+	}
+	for (const command of ["cat .e[!n]v", "cat x[]", "cat [.]env"]) assert.equal(isSecretCommand(command), false, command);
+});
+
+test("quoted globs that a program expands itself are still checked on disk", () => {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "pk-quoted-glob-")));
+	try {
+		mkdirSync(join(dir, "conf"));
+		writeFileSync(join(dir, "conf", "id_rsa"), "synthetic\n");
+		for (const command of ["git diff -- 'conf/*'", "bash -c 'cat conf/*'", "cat conf/*"]) assert.equal(isSecretCommand(command, { cwd: dir }), true, command);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("shell options that widen globs make every unquoted glob able to match a secret", () => {
+	for (const command of ["shopt -s dotglob; cat *", "shopt -s nocaseglob; cat .EN[V]", "GLOBIGNORE=x; cat *", "export GLOBIGNORE=x\ncat *", "bash -O dotglob -c 'cat *'"]) {
+		assert.equal(isSecretCommand(command), true, command);
+	}
+	for (const command of ["shopt -s nullglob; ls *.md", "cat *.md", "shopt -s dotglob; cat README.md", "shopt -s dotglob; find . -name '*.ts'"]) {
+		assert.equal(isSecretCommand(command), false, command);
+	}
+});
+
+test("credential files of package managers, registries and agent tools are secrets", () => {
+	const home = homedir();
+	for (const p of [".npmrc", ".pypirc", ".cargo/credentials", ".cargo/credentials.toml", ".config/containers/auth.json", ".terraform.d/credentials.tfrc.json", ".claude/.credentials.json", ".codex/auth.json", ".local/share/opencode/auth.json", ".gemini/oauth_creds.json", ".m2/settings.xml", ".gem/credentials", ".composer/auth.json", ".s3cfg", ".my.cnf", ".vault-token"]) {
+		assert.equal(isSecretFile(join(home, p)), true, p);
+	}
+	for (const p of ["/run/user/1000/containers/auth.json", "$XDG_RUNTIME_DIR/containers/auth.json", "key.ppk", "vault.kdbx"]) assert.equal(isSecretFile(p), true, p);
+	// only the home copies: a project's own .npmrc is configuration
+	assert.equal(isSecretFile(".npmrc", { cwd: "/home/user/project" }), false);
+});
+
+test("quoting does not hide a widened glob, and an escaped bracket is not read as closing", () => {
+	for (const command of ['shopt -s dot""glob; cat *', "shopt -s dot\\glob; cat *", "shopt -s nocase''glob; cat .EN[V]", "GLOBIGNORE+=x; cat *", "printf -v GLOBIGNORE x; cat *", "env BASHOPTS=dotglob bash -c 'cat *'", "cat .en[v\\]]", "cat .en[v']']"]) {
+		assert.equal(isSecretCommand(command), true, command);
+	}
+	for (const p of [".config/rclone/rclone.conf", ".cache/huggingface/token", ".config/hub", ".terraformrc"]) assert.equal(isSecretFile(join(homedir(), p)), true, p);
+});
+
+test("a bracket wholly inside quotes, the `[` test and a search for GLOBIGNORE expose nothing", () => {
+	for (const command of [`[ -f f.json ] && echo '["a"]'`, `[ -n "a" ] && jq -r '.["k"]' f.json`, "grep GLOBIGNORE src/*.sh", "grep BASHOPTS *.md"]) {
+		assert.equal(isSecretCommand(command), false, command);
+	}
+	for (const command of ["bash -c 'cat .en[v\\]]'", 'echo "$(cat .en[v\\]])"', ": ${GLOBIGNORE:=x}; cat *", "read -r GLOBIGNORE; cat *"]) {
+		assert.equal(isSecretCommand(command), true, command);
+	}
+})

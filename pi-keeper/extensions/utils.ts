@@ -93,7 +93,7 @@ export interface Segment {
  * Split a command into simple commands. Returns null when the command
  * cannot be parsed safely (see file header).
  */
-export function tokenize(command: string, scratch?: string): Segment[] | null {
+export function tokenize(command: string, scratch?: Scratch): Segment[] | null {
 	if (command.includes("$(") || command.includes("`")) return null;
 
 	const segments: Segment[] = [];
@@ -183,6 +183,11 @@ export function tokenize(command: string, scratch?: string): Segment[] | null {
 			continue;
 		}
 		if (ch === ";" || ch === "&" || ch === "|" || ch === "\n") {
+			// a line that holds only blanks or a comment is not a command
+			if (ch === "\n" && argv.length === 0 && !wordStarted && /(^|[\n;&|])[ \t]*(#[^\n]*)?$/.test(command.slice(0, i))) {
+				i++;
+				continue;
+			}
 			endSegment();
 			i++;
 			// consume the rest of a compound operator (&&, ||, |&, ;;)
@@ -259,6 +264,31 @@ export function tokenize(command: string, scratch?: string): Segment[] | null {
 	return segments;
 }
 
+/** A `..` component in a shell word. */
+const DOTDOT = /(^|\/)\.\.(\/|$)/;
+
+/**
+ * True when some `..` of a shell word cancels a symlink. The kernel follows the link before it climbs, so
+ * resolving the text lands elsewhere: such a word is never a scratch path. `base` places a relative word.
+ */
+function climbsThroughLink(word: string, base: string): boolean {
+	const parts: string[] = [];
+	for (const part of (word.startsWith("/") ? word : `${base}/${word}`).split("/")) {
+		if (part === "" || part === ".") continue;
+		if (part !== "..") {
+			parts.push(part);
+			continue;
+		}
+		try {
+			if (lstatSync(`/${parts.join("/")}`).isSymbolicLink()) return true;
+		} catch {
+			// a missing component: the kernel would not climb out of it
+		}
+		parts.pop();
+	}
+	return false;
+}
+
 /** Characters of a path literal we accept without expansion: no `$`, quotes, globs, `~`, backslash. */
 export const LITERAL_PATH_CHARS = "A-Za-z0-9_\\-./+@:,=";
 
@@ -268,7 +298,7 @@ export const LITERAL_PATH_CHARS = "A-Za-z0-9_\\-./+@:,=";
  * `~`, escapes and command substitution are never expanded, so any of them
  * (`> $SCRATCH/out`) is rejected like a redirect to any other file.
  */
-function scratchRedirectEnd(command: string, start: number, scratch: string): number | undefined {
+function scratchRedirectEnd(command: string, start: number, scratch: Scratch): number | undefined {
 	const quote = command[start];
 	let path: string;
 	let end: number;
@@ -285,7 +315,7 @@ function scratchRedirectEnd(command: string, start: number, scratch: string): nu
 		end = start + path.length;
 	}
 	if (end < command.length && !" \t;|&\n<>".includes(command[end] ?? "")) return undefined; // adjacent text: not one literal word
-	return path.startsWith("/") && isInsideScratch(path, scratch) ? end : undefined;
+	return path.startsWith("/") && !climbsThroughLink(path, "/") && isInsideScratch(path, scratch) ? end : undefined;
 }
 
 /**
@@ -637,6 +667,50 @@ function stripPrefixes(argv: string[], globs: boolean[], strict: boolean): Segme
 	return { argv: words.slice(i), globs: marks.slice(i) };
 }
 
+/** The command a unit really runs: leading keywords, assignments, wrappers (also by path), `exec` and rtk removed. */
+export function launchedCommand(argv: readonly string[]): string[] {
+	let words = [...argv];
+	for (;;) {
+		const before = words.length;
+		const name = basename(words[0] ?? "");
+		if (name !== words[0] && (name === "env" || WRAPPERS.has(name) || PIPE_WRAPPERS.has(name))) words[0] = name;
+		if (words[0] === "exec") words = words.slice(1);
+		words = stripPrefixes(words, words.map(() => false), false)?.argv ?? words;
+		words = canonicalize(stripPipeWrappers(words));
+		if (words.length === before) return words;
+	}
+}
+
+/** The command strings a launched command hands to a shell or runs itself (`bash -c`, `eval`, `rtk run`, `find -exec`). */
+export function nestedScripts(unit: readonly string[]): string[] {
+	const [root, ...args] = unit;
+	if (root === undefined) return [];
+	const scripts: string[] = [];
+	if (SHELLS.has(basename(root))) {
+		const script = shellScript(args);
+		if (script !== undefined) scripts.push(script);
+	}
+	if (root === "eval") scripts.push(args.join(" "));
+	if (root === "rtk") {
+		const [sub, ...rest] = args.slice(args.findIndex((a) => !a.startsWith("-")));
+		if (sub === "run" || RTK_RUNNERS.has(sub ?? "")) scripts.push(rest.join(" "));
+	}
+	for (const inner of runnerInner([...unit], false)) scripts.push(inner.map(shellWord).join(" "));
+	return scripts;
+}
+
+/** The script of `sh -c`: the first operand, since options may follow -c (`bash -c -- 'x'`). */
+function shellScript(args: readonly string[]): string | undefined {
+	const c = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
+	if (c === -1) return undefined;
+	let s = c + 1;
+	while (s < args.length && /^[-+]/.test(args[s])) {
+		if (args[s] === "-o" || args[s] === "+o") s++;
+		s++;
+	}
+	return args[s];
+}
+
 // ---------------------------------------------------------------------------
 // Canonical form (rtk) and commit-message heredocs
 // ---------------------------------------------------------------------------
@@ -746,7 +820,7 @@ export function maskCommitHeredocs(command: string): string {
  * delimiter or an unterminated body is left alone and the tokenizer rejects
  * it as before. Without a scratch dir there is nothing to relax.
  */
-export function maskScratchHeredocs(command: string, scratch: string | undefined): string {
+export function maskScratchHeredocs(command: string, scratch: Scratch | undefined): string {
 	if (scratch === undefined || !command.includes("<<")) return command;
 	let text = command;
 	for (let from = 0; ; ) {
@@ -777,7 +851,7 @@ export function maskScratchHeredocs(command: string, scratch: string | undefined
 }
 
 /** Both analysis-only rewrites: commit/PR message heredocs and scratch-bound `cat` heredocs. */
-function maskForAnalysis(command: string, scratch: string | undefined): string {
+function maskForAnalysis(command: string, scratch: Scratch | undefined): string {
 	return maskScratchHeredocs(maskCommitHeredocs(command), scratch);
 }
 
@@ -1199,6 +1273,8 @@ interface Blocker {
 	/** Command as the reasons name it (`sed -i`, `cp`). */
 	label?: string;
 	targets?: Target[] | null;
+	/** The words of a `cp`, `mv`, `ln` or `install`: where its files land depends on what is on disk (landings). */
+	copy?: { name: string; args: string[]; globs: boolean[] };
 }
 
 const plain = (reason: string): Blocker => ({ reason });
@@ -1598,7 +1674,7 @@ const SHELL_SYNTAX_WORDS = new Set(["for", "while", "until", "if", "then", "else
  * single source of truth for read-only detection: isReadOnlySegment and
  * the dialog's "Why" line both come from here.
  */
-function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: string, viaXargs = false, dir?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): Blocker | undefined {
+function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scratch, viaXargs = false, dir?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): Blocker | undefined {
 	const stripped = stripPrefixes(segment.argv, segment.globs, true);
 	if (stripped === null) {
 		const name = segment.argv.map((w) => ASSIGNMENT.exec(w)?.[1]).find((n) => n !== undefined && !isSafeEnvVar(n));
@@ -1633,7 +1709,9 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: str
 	if (AWK_COMMANDS.has(execName)) return awkBlocker(args, argGlobs);
 	if (Object.hasOwn(FILE_WRITERS, execName)) {
 		const generic = `\`${execName}\` isn't on the read-only list`;
-		return writeBlock(generic, execName, fileWriterTargets(execName, args, argGlobs));
+		const label = execName === "cp" && args.includes("--remove-destination") ? "cp --remove-destination" : execName;
+		const blocker = writeBlock(generic, label, fileWriterTargets(execName, args, argGlobs));
+		return COPIERS.has(execName) ? { ...blocker, copy: { name: execName, args, globs: argGlobs } } : blocker;
 	}
 	if (Object.hasOwn(OUTPUT_WRITERS, execName)) {
 		// a GET to a host the user allowed, printed to stdout: a read, not a write
@@ -1729,14 +1807,14 @@ const CLONE_VALUE_FLAGS = new Set(["--depth", "-b", "--branch", "-j", "--jobs", 
  * the segment runs in). A secret file
  * name there still asks. Nothing else about these commands is relaxed.
  */
-function scratchWriteOk(root: string, args: string[], globs: boolean[], scratch: string | undefined, dir?: string): boolean {
+function scratchWriteOk(root: string, args: string[], globs: boolean[], scratch: Scratch | undefined, dir?: string): boolean {
 	if (scratch === undefined) return false;
 	const literal = new RegExp(`^[${LITERAL_PATH_CHARS}]+$`);
 	const inScratchDir = dir !== undefined && isInsideScratch(dir, scratch);
 	const place = (word: string, glob: boolean | undefined): string | undefined => {
 		if (glob === true || !literal.test(word)) return undefined;
-		if (word.startsWith("/")) return word;
-		return inScratchDir ? resolve(dir as string, word) : undefined;
+		if (!word.startsWith("/") && !inScratchDir) return undefined;
+		return climbsThroughLink(word, dir ?? "/") ? undefined : resolve(dir ?? "/", word);
 	};
 	const inScratch = (word: string, glob: boolean | undefined): boolean => {
 		const path = place(word, glob);
@@ -1758,12 +1836,124 @@ function scratchWriteOk(root: string, args: string[], globs: boolean[], scratch:
 	if (root === "cp" && operands.length < 2) return false;
 	if (root === "mv" && operands.length < 2) return false;
 	const removes = root === "rm" || root === "rmdir";
-	return written.every((o) => {
+	if (root === "cp" || root === "mv") {
+		const landed = landings(root, args, dir, globs);
+		if (landed === undefined) return false;
+		const own = ownScratch(scratch);
+		for (const path of landed.paths) {
+			if (!isInsideScratch(path, scratch) || isSecretFile(path) || (landed.recursive && treeHasLinks(path) !== undefined)) return false;
+			// `mv` onto something in a shared dir replaces it, which only creating commands may count on
+			if (root === "mv" && lstatOk(path) && (own === undefined || !isInsideScratch(path, own))) return false;
+		}
+	}
+	return written.every((o, k) => {
 		if (!inScratch(o.word, o.glob)) return false;
+		// `mv` takes its sources away: like a removal, only from the session's own dir
+		if (root === "mv" && k < written.length - 1) {
+			const own = ownScratch(scratch);
+			if (own === undefined || !isInsideScratch(place(o.word, o.glob) as string, own)) return false;
+		}
 		// deleting the scratch dir itself is not "inside" it
 		if (removes && !isStrictlyInsideScratch(place(o.word, o.glob) as string, scratch)) return false;
 		return root === "mkdir" || root === "touch" || removes || !isSecretFile(o.word);
 	});
+}
+
+const COPIERS = new Set(["cp", "mv", "ln", "install"]);
+
+/** The most entries looked at when a recursive copy lands on a tree that already exists. */
+const LANDING_WALK_LIMIT = 2000;
+
+/**
+ * "links" when the tree at `dir` holds a symlink or a second name a recursive copy would write through,
+ * "unchecked" when it is too large or unreadable to tell, else undefined.
+ */
+function treeHasLinks(dir: string): "links" | "unchecked" | undefined {
+	const queue = [dir];
+	let seen = 0;
+	while (queue.length > 0) {
+		let entries;
+		const next = queue.pop() as string;
+		try {
+			entries = readdirSync(next, { withFileTypes: true });
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") continue;
+			return "unchecked";
+		}
+		for (const entry of entries) {
+			if (++seen > LANDING_WALK_LIMIT) return "unchecked";
+			const path = join(next, entry.name);
+			if (entry.isSymbolicLink() || (!entry.isDirectory() && hasSecondName(path))) return "links";
+			if (entry.isDirectory()) queue.push(path);
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Where `cp`, `mv`, `ln` or `install` puts its files: the destination, or `<dest>/<source name>` for each source
+ * when the destination is a directory that exists. The directory alone says nothing: a link planted at one of
+ * those names is written through. Undefined when the command or a source glob can't be read.
+ */
+function landings(name: string, args: string[], base: string | undefined, globs: readonly boolean[]): { paths: string[]; recursive: boolean; intoDirectory: boolean } | undefined {
+	const targets = fileWriterTargets(name, args, [...globs]);
+	if (targets === null) return undefined;
+	const dest = targets.find((t) => t.dir === true) ?? targets.at(-1);
+	if (dest === undefined) return undefined;
+	const sources = targets.filter((t) => t !== dest);
+	const recursive = name === "cp" && args.some((a) => (a.startsWith("--") ? a === "--recursive" || a === "--archive" : /^-[A-Za-z]*[rRa]/.test(a)));
+	const onto = args.some((a) => a === "--no-target-directory" || /^-[A-Za-z]*T/.test(a));
+	const to = expandHome(dest.word, homedir(), base);
+	if (base === undefined && !to.startsWith("/")) return undefined;
+	const path = resolve(base ?? "/", to);
+	let isDirectory = false;
+	try {
+		isDirectory = statSync(path).isDirectory();
+	} catch {
+		// not there yet: the destination itself is what gets written
+	}
+	if (!isDirectory || onto) return { paths: [path], recursive, intoDirectory: false };
+	const paths: string[] = [];
+	for (const source of sources) {
+		let names = [source.word];
+		if (source.glob) {
+			const found = base === undefined && !source.word.startsWith("/") ? null : expandGlob(expandHome(source.word), base ?? "/");
+			if (found === null) return undefined;
+			names = found;
+		}
+		// `src/.` lands on the directory itself: join folds the `.`
+		for (const n of names) paths.push(join(path, basename(n)));
+	}
+	return { paths, recursive, intoDirectory: true };
+}
+
+/** The extra targets a copy lands on, and whether it copies a tree onto one that holds links in a scratch dir. */
+function landingTargets(blocker: Blocker, cwd: string | undefined, dir: string | null | undefined, scratch: Scratch | undefined): { extra: Target[]; throughLinks: { path: string; why: "links" | "unchecked" } | undefined } {
+	const none = { extra: [], throughLinks: undefined };
+	if (blocker.copy === undefined) return none;
+	const base = dir === undefined ? cwd : (dir ?? undefined);
+	const landed = landings(blocker.copy.name, blocker.copy.args, base, blocker.copy.globs);
+	if (landed === undefined) return none;
+	let throughLinks: { path: string; why: "links" | "unchecked" } | undefined;
+	if (landed.recursive && scratch !== undefined) {
+		for (const path of landed.paths) {
+			const why = isInsideScratch(path, scratch) ? treeHasLinks(path) : undefined;
+			if (why === undefined) continue;
+			throughLinks = { path, why };
+			break;
+		}
+	}
+	// the destination itself is already a target; only the names inside a directory are new
+	return { extra: landed.intoDirectory ? landed.paths.map((word) => ({ word, glob: false })) : [], throughLinks };
+}
+
+/** Commands that only create or change what they name: the ones a shared temp dir counts for. */
+const SHARED_WRITERS = new Set(["mkdir", "touch", "tee", "cp", "git clone"]);
+
+/** The scratch allowance of a writing command: removals, moves and everything else get the session's own dir only. */
+function scratchForWriter(label: string | undefined, scratch: Scratch | undefined): Scratch | undefined {
+	return SHARED_WRITERS.has(label ?? "") ? scratch : ownScratch(scratch);
 }
 
 /** Shells whose `-n` only parses a script. */
@@ -1782,8 +1972,10 @@ function isShellSyntaxCheck(name: string, args: string[], globs: boolean[]): boo
 }
 
 /** `cd <literal path>` landing in the scratch dir (or a directory in it): the shell is then still in a place the session owns. */
-function cdIntoScratch(word: string, cwd: string, scratch: string | undefined): boolean {
-	return scratch !== undefined && new RegExp(`^[${LITERAL_PATH_CHARS}]+$`).test(word) && isInsideScratch(resolvePath(word, cwd), scratch);
+function cdIntoScratch(word: string, cwd: string, scratch: Scratch | undefined): boolean {
+	// own dir only: after `cd` into a shared one, a tool that runs git would read config another agent wrote
+	const own = ownScratch(scratch);
+	return own !== undefined && new RegExp(`^[${LITERAL_PATH_CHARS}]+$`).test(word) && !climbsThroughLink(word, cwd) && isInsideScratch(resolvePath(word, cwd), own);
 }
 
 /** `git clone [safe options] <url> <scratch path>`: exactly a source and a destination. */
@@ -2121,7 +2313,7 @@ export function urlHost(word: string): string | undefined {
  * ask (a minimal set). [] when no grant helps (it writes, uploads, runs
  * something else, or is read-only already).
  */
-export function fetchGrantHosts(command: string, cwd: string | undefined, scratch: string | undefined, granted: readonly string[] = []): string[] {
+export function fetchGrantHosts(command: string, cwd: string | undefined, scratch: Scratch | undefined, granted: readonly string[] = []): string[] {
 	if (isReadOnlyCommand(command, cwd, scratch, granted)) return [];
 	const known = new Set(granted.map((h) => h.toLowerCase()));
 	let hosts = [...new Set((command.match(/https?:\/\/[^\s'"|;&<>()]+/gi) ?? []).flatMap((url) => urlHost(url) ?? []))].filter((h) => !known.has(h));
@@ -2185,7 +2377,7 @@ const HARMLESS_DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
  * (undefined = the cwd, null = unknown after an unresolvable `cd`). A
  * leading `~` resolves to home and is judged like any path.
  */
-function targetProblem(target: Target, cwd: string | undefined, dir: string | null | undefined, scratch: string | undefined): TargetProblem | undefined {
+function targetProblem(target: Target, cwd: string | undefined, dir: string | null | undefined, scratch: Scratch | undefined): TargetProblem | undefined {
 	if (target.remote === true) return "outside";
 	if (HARMLESS_DEVICES.has(target.word)) return undefined;
 	if (otherUserTilde(target.word)) return "outside";
@@ -2197,14 +2389,14 @@ function targetProblem(target: Target, cwd: string | undefined, dir: string | nu
 	if (target.glob || word === "" || /[$`]/.test(word)) return "unchecked";
 	if (where === undefined && !/^[/~]/.test(word)) return "unchecked";
 	const resolved = resolvePath(word, where ?? "/");
-	const inScratch = scratch !== undefined && isInsideScratch(resolved, scratch);
-	if (/(^|\/)\.\.(\/|$)/.test(word)) {
+	const inScratch = scratch !== undefined && isInsideScratch(resolved, scratch) && !climbsThroughLink(word, where ?? "/");
+	if (DOTDOT.test(word)) {
 		// symlinks make `a/../b` unknowable; one that leaves the project anyway is just outside
 		return inScratch || isInside(resolved, resolve(cwd)) ? "unchecked" : "outside";
 	}
 	const real = realpathLoose(resolved);
 	if (!isInside(real, realpathLoose(resolve(cwd))) && !inScratch) return "outside";
-	const ctx: PathContext = { cwd: where ?? cwd, scratchDir: scratch };
+	const ctx: PathContext = { cwd: where ?? cwd, scratchDir: ownScratch(scratch), sharedScratch: typeof scratch === "object" };
 	if (isProtectedPath(resolved, ctx) || isProtectedPath(real, ctx)) return "protected";
 	if (isSecretFile(resolved, { cwd: ctx.cwd }) || isSecretFile(real, { cwd: ctx.cwd })) return "secret";
 	return undefined;
@@ -2222,13 +2414,20 @@ const PROBLEM_TEXT: Record<TargetProblem, string> = {
  * undefined when every target does (or the blocker doesn't write). Unknown
  * targets give the blocker's own reason.
  */
-function writeProblem(blocker: Blocker, cwd: string | undefined, dir: string | null | undefined, scratch: string | undefined): string | undefined {
+function writeProblem(blocker: Blocker, cwd: string | undefined, dir: string | null | undefined, scratch: Scratch | undefined): string | undefined {
 	if (blocker.effect !== "write") return undefined;
 	const targets = blocker.targets;
 	if (targets === undefined || targets === null || targets.length === 0) return blocker.reason;
 	const label = blocker.label ?? "command";
-	for (const target of targets) {
-		const problem = targetProblem(target, cwd, dir, scratch);
+	const judged = scratchForWriter(blocker.label, scratch);
+	const landed = landingTargets(blocker, cwd, dir, scratch);
+	if (landed.throughLinks !== undefined) {
+		const { path, why } = landed.throughLinks;
+		const where = `\`${shortWord(path)}\``;
+		return why === "links" ? `\`${label}\` copies onto links in ${where}` : `\`${label}\` copies onto ${where}, too large or unreadable to check for links`;
+	}
+	for (const target of [...targets, ...landed.extra]) {
+		const problem = targetProblem(target, cwd, dir, judged);
 		if (problem === undefined) continue;
 		const word = `\`${shortWord(target.word)}\``;
 		return problem === "unchecked" ? `\`${label}\` target ${word} can't be checked` : `\`${label}\` ${PROBLEM_TEXT[problem]} ${word}`;
@@ -2237,7 +2436,7 @@ function writeProblem(blocker: Blocker, cwd: string | undefined, dir: string | n
 }
 
 /** The blocker's reason, naming the failing target when that is why no rule covers it. */
-function reasonOf(blocker: Blocker, cwd: string | undefined, dir: string | null | undefined, scratch: string | undefined): string {
+function reasonOf(blocker: Blocker, cwd: string | undefined, dir: string | null | undefined, scratch: Scratch | undefined): string {
 	return writeProblem(blocker, cwd, dir, scratch) ?? blocker.reason;
 }
 
@@ -2262,13 +2461,13 @@ function segmentDirs(segments: readonly Segment[], cwd: string | undefined): (st
  * "plain" (just not on the list), "write" or "exec". undefined when the
  * command can't be parsed. For tests and diagnostics.
  */
-export function commandEffects(command: string, cwd?: string, scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): Array<"read-only" | "plain" | "write" | "exec"> | undefined {
+export function commandEffects(command: string, cwd?: string, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): Array<"read-only" | "plain" | "write" | "exec"> | undefined {
 	const tokens = tokenize(maskForAnalysis(command.trim(), scratch), scratch);
 	return tokens?.map((segment) => segmentBlocker(segment, cwd, scratch, false, undefined, fetchHosts, gitRepos)).map((b) => (b === undefined ? "read-only" : (b.effect ?? "plain")));
 }
 
 /** True when one simple command is read-only. */
-function isReadOnlySegment(segment: Segment, cwd: string | undefined, scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
+function isReadOnlySegment(segment: Segment, cwd: string | undefined, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
 	return segmentBlocker(segment, cwd, scratch, false, undefined, fetchHosts, gitRepos) === undefined;
 }
 
@@ -2330,7 +2529,7 @@ function classifySegments(
 	command: string,
 	cwd: string | undefined,
 	covered: readonly CoverSource[],
-	scratch: string | undefined,
+	scratch: Scratch | undefined,
 	fetchHosts?: readonly string[],
 	gitRepos?: readonly string[],
 ): { problem?: string; items: ClassifiedSegment[]; changesDirWithGit: boolean } {
@@ -2373,7 +2572,7 @@ const CD_GIT_REASON = "`cd` into another repository or outside the working direc
  * don't (read-only, or covered by one of `covered`). An unparseable command
  * is one `needs` entry with an empty segment.
  */
-export function approvalBreakdown(command: string, cwd?: string, covered: readonly CoverSource[] = [], scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): ApprovalBreakdown {
+export function approvalBreakdown(command: string, cwd?: string, covered: readonly CoverSource[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): ApprovalBreakdown {
 	const { problem, items, changesDirWithGit } = classifySegments(command, cwd, covered, scratch, fetchHosts, gitRepos);
 	if (problem !== undefined) return { needs: [{ segment: "", reason: problem }], ok: [] };
 	const needs: ApprovalBreakdown["needs"] = [];
@@ -2418,7 +2617,7 @@ export function formatBreakdown(breakdown: ApprovalBreakdown): string[] {
  * `cd` that changes directory combined with git is not read-only (git
  * would run that directory's hooks/config).
  */
-export function readOnlyBlockers(command: string, cwd?: string, limit = 3, covered: readonly (readonly string[])[] = [], scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): string[] {
+export function readOnlyBlockers(command: string, cwd?: string, limit = 3, covered: readonly (readonly string[])[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): string[] {
 	const sources = covered.length === 0 ? [] : [{ label: "covered", prefixes: covered, exact: [] }];
 	const { problem, items, changesDirWithGit } = classifySegments(command, cwd, sources, scratch, fetchHosts, gitRepos);
 	if (problem !== undefined) return [problem];
@@ -2429,7 +2628,7 @@ export function readOnlyBlockers(command: string, cwd?: string, limit = 3, cover
 }
 
 /** True when the command is read-only (see readOnlyBlockers). */
-export function isReadOnlyCommand(command: string, cwd?: string, scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
+export function isReadOnlyCommand(command: string, cwd?: string, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
 	return readOnlyBlockers(command, cwd, 1, [], scratch, fetchHosts, gitRepos).length === 0;
 }
 
@@ -2465,14 +2664,7 @@ function scanUnits(command: string, depth = 0, remote = true): string[][] {
 		if (depth >= 4) continue;
 		const [root, ...args] = unit;
 		if (SHELLS.has(basename(root))) {
-			const c = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
-			// the script is the first operand: options may follow -c (`bash -c -- 'x'`)
-			let s = c + 1;
-			while (c !== -1 && s < args.length && /^[-+]/.test(args[s])) {
-				if (args[s] === "-o" || args[s] === "+o") s++;
-				s++;
-			}
-			const script = c === -1 ? undefined : args[s];
+			const script = shellScript(args);
 			if (script !== undefined) units.push(...scanUnits(script, depth + 1, remote));
 		}
 		if (root === "eval") units.push(...scanUnits(args.join(" "), depth + 1, remote));
@@ -2644,6 +2836,8 @@ export interface PathContext {
 	cwd: string;
 	/** Per-session scratch dir: writable in every mode, not "outside the cwd", not protected. */
 	scratchDir?: string;
+	/** Trusted `/tmp/pi-keeper-*` dirs are writable like the scratch dir (default and auto mode). */
+	sharedScratch?: boolean;
 	/** pi agent dir (~/.pi/agent); its contents are protected. */
 	agentDir?: string;
 	/** The session plan file; exempt from protected/outside-cwd checks. */
@@ -2737,7 +2931,7 @@ function isDangerousRm(args: string[], projectCwd: string, cwd: string | undefin
 		if (cwd === undefined && !/^[/~]/.test(target)) return recursive;
 		const resolved = resolvePath(target, cwd ?? "/");
 		if (isCriticalPath(resolved)) return true;
-		if (scratchDir !== undefined && isStrictlyInsideScratch(resolved, scratchDir)) return false;
+		if (scratchDir !== undefined && !climbsThroughLink(expandHome(target), cwd ?? "/") && isStrictlyInsideScratch(resolved, scratchDir)) return false;
 		// the session cwd, the directory the command cd'ed into, or a parent of either
 		const dirs = cwd === undefined ? [projectCwd] : [projectCwd, cwd];
 		if (dirs.some((d) => resolved === resolve(d) || isInside(resolve(d), resolved))) return true;
@@ -2798,18 +2992,25 @@ export function isDangerousCommand(command: string, ctx: PathContext): boolean {
  */
 export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 	const quoted = quotedLiteralWords(command);
+	const wideGlobs = widensGlobs(command);
+	// a quoted or escaped member (`.en[v\]]`) is lost when quotes are removed, so such a bracket may match anything
+	const units = scanUnits(command);
+	const oddBracket =
+		hidesBracketMember(command) || units.some(([root = "", ...args]) => (root === "eval" || SHELLS.has(basename(root))) && args.some((a) => hidesBracketMember(a)));
 	return (
-		scanUnits(command).some((unit) => {
+		units.some((unit) => {
 			const gitObject = isGitObjectRead(unit);
 			const root = basename(unit[0] ?? "");
 			return unit.some((word, k) => {
 				// `ls -I PATTERN` (and --hide, --ignore) names a filter, not a file: the word after it is not checked
 				if ((root === "ls" || root === "tree") && k > 0 && LISTING_FILTER_OPTIONS.has(unit[k - 1] ?? "")) return false;
+				const inert = quoted.has(word) && isNeverGlobbed(unit, k);
+				if (!quoted.has(word) && ((wideGlobs && /[*?[]/.test(word)) || (oddBracket && word.includes("[")))) return true;
 				return secretCandidates(word, gitObject, root).some((w) => {
 					// a glob under ~ or $HOME is judged on the directory it names, like the same path without a glob
 					const expanded = expandHome(w, homedir(), ctx?.cwd);
 					const capped = !quoted.has(w);
-					return isSecretFile(w, ctx) || globMatchesSecretFile(expanded, capped) || globMatchesSecretOnDisk(expanded, ctx, capped);
+					return isSecretFile(w, ctx) || globMatchesSecretFile(expanded, capped) || (!inert && globMatchesSecretOnDisk(expanded, ctx, capped));
 				});
 			});
 		}) || printsSecretVariable(command) || dumpsEnvironment(command)
@@ -2830,6 +3031,66 @@ function quotedLiteralWords(command: string): Set<string> {
 	}
 	for (const word of unquoted) quoted.delete(word);
 	return quoted;
+}
+
+/**
+ * True when an unquoted `[` is followed, in the same word, by a quoted or escaped member before its `]`. Brackets
+ * wholly inside quotes (`'["a"]'`) and the `[` test command don't count. A quote left open counts, to be safe.
+ */
+function hidesBracketMember(command: string, depth = 0): boolean {
+	const loose = /\[[^\s\]]*[\\'"]/;
+	if (!loose.test(command)) return false;
+	const { text } = extractStdinFeeds(command);
+	let open = false;
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i] as string;
+		if (c === "\\") {
+			if (open && text[i + 1] !== "\n") return true;
+			i++;
+		} else if (c === "'" || c === '"') {
+			if (open) return true;
+			const escapes = c === '"' || text[i - 1] === "$";
+			let j = i + 1;
+			while (j < text.length && text[j] !== c) j += escapes && text[j] === "\\" ? 2 : 1;
+			if (j >= text.length) return true;
+			i = j;
+		} else if (c === "#" && (i === 0 || /[\s;&|(]/.test(text[i - 1] as string))) {
+			while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+		} else if (c === "[") open = true;
+		else if (c === "]" || /[\s;&|<>()]/.test(c)) open = false;
+	}
+	return depth >= 4 ? loose.test(command) : substitutionScripts(text).some((script) => hidesBracketMember(script, depth + 1));
+}
+
+/**
+ * The shell is told to match more than the scanner models (`dotglob`: `*` takes `.env`; `nocaseglob`: `.EN[V]`
+ * does; `GLOBIGNORE` turns dotglob on), so any unquoted glob may then match a secret.
+ */
+function widensGlobs(command: string): boolean {
+	// quotes and backslashes don't change what the shell runs (`dot""glob`), so they are dropped first
+	const plain = command.replace(/\\\n/g, "").replace(/['"\\]/g, "");
+	return (
+		/(\bshopt\b[^\n;&|]*|\s-O\s+)\b(dotglob|nocaseglob)\b/.test(plain) ||
+		// set: `NAME=`, `NAME+=`, `${NAME:=x}`, or named by a builtin that assigns
+		/\b(GLOBIGNORE|BASHOPTS)(\+?=|\[|:=)/.test(plain) ||
+		/(\b(export|declare|typeset|local|readonly|read|mapfile|readarray|for|getopts)\b[^\n;&|]*\s|\s-v\s*)(GLOBIGNORE|BASHOPTS)\b/.test(plain)
+	);
+}
+
+/** The flag after which each interpreter takes code, not a file name. */
+const CODE_FLAGS: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+	[/^python(3(\.\d+)?)?$/, ["-c"]],
+	[/^(node|ruby|perl)$/, ["-e", "-p"]],
+];
+
+/**
+ * A word that, quoted, no program expands against the disk: the code of `python3 -c`, `node -e` and friends
+ * (brackets and braces there are code), and what `echo` or `printf` prints. Its name is still checked.
+ */
+function isNeverGlobbed(unit: readonly string[], k: number): boolean {
+	const root = basename(unit[0] ?? "");
+	if (k > 0 && (root === "echo" || root === "printf")) return true;
+	return CODE_FLAGS.some(([name, flags]) => name.test(root) && flags.includes(unit[k - 1] ?? ""));
 }
 
 /** Options of a listing command whose next word is a filter pattern, not a file. */
@@ -3152,13 +3413,13 @@ export function bashWritesInsideArtifactDirs(command: string, ctx: PathContext):
 	const trimmed = command.trim();
 	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH) return false;
 	if (hasRemoval(trimmed)) return false;
-	const tokens = tokenize(maskForAnalysis(trimmed, ctx.scratchDir), ctx.scratchDir);
+	const tokens = tokenize(maskForAnalysis(trimmed, scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return false;
 	const dirs = segmentDirs(tokens, ctx.cwd);
 	let wrote = false;
 	for (const [k, segment] of tokens.entries()) {
 		if (REMOVERS.has(basename(segment.argv[0] ?? ""))) return false;
-		const blocker = segmentBlocker(segment, ctx.cwd, ctx.scratchDir);
+		const blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
 		if (blocker === undefined) continue; // read-only: nothing to judge
 		if (blocker.effect === "write") {
 			if (!Array.isArray(blocker.targets) || blocker.targets.length === 0) return false;
@@ -3184,19 +3445,22 @@ export function bashWritesInsideArtifactDirs(command: string, ctx: PathContext):
 export function outsideCwdBashWrites(command: string, ctx: PathContext): string[] {
 	const trimmed = command.trim();
 	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH) return [];
-	const { text, inner } = unsubstituted(maskForAnalysis(trimmed, ctx.scratchDir));
+	const { text, inner } = unsubstituted(maskForAnalysis(trimmed, scratchOf(ctx)));
 	// a substitution runs its own commands: judged like a line of their own
 	const found: string[] = inner.flatMap((script) => outsideCwdBashWrites(script, ctx));
 	found.push(...redirectOutsideTargets(text, ctx));
-	const tokens = tokenize(text, ctx.scratchDir);
+	const tokens = tokenize(text, scratchOf(ctx));
 	if (tokens === null) return found;
 	const dirs = segmentDirs(tokens, ctx.cwd);
 	// a command a launcher runs (`env cp a /etc/x`, `ionice cp a /etc/x`) is judged the same way
 	const judge = (segment: Segment, dir: string | null | undefined, depth: number): void => {
-		const blocker = segmentBlocker(segment, ctx.cwd, ctx.scratchDir);
+		const blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
 		if (blocker?.effect === "write" && Array.isArray(blocker.targets)) {
-			for (const target of blocker.targets) {
-				if (targetProblem(target, ctx.cwd, dir, ctx.scratchDir) === "outside") found.push(target.word);
+			const scratch = scratchOf(ctx);
+			const landed = landingTargets(blocker, ctx.cwd, dir, scratch);
+			if (landed.throughLinks !== undefined) found.push(landed.throughLinks.path);
+			for (const target of [...blocker.targets, ...landed.extra]) {
+				if (targetProblem(target, ctx.cwd, dir, scratchForWriter(blocker.label, scratch)) === "outside") found.push(target.word);
 			}
 		}
 		if (depth < 4) for (const argv of runnerInner(segment.argv)) judge({ argv, globs: argv.map(() => false) }, dir, depth + 1);
@@ -4053,7 +4317,7 @@ function redirectOutsideTargets(command: string, ctx: PathContext): string[] {
 	const outside = (target: string): boolean => {
 		const known = judged.get(target);
 		if (known !== undefined) return known;
-		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, ctx.scratchDir) === "outside");
+		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === "outside");
 		judged.set(target, result);
 		return result;
 	};
@@ -4263,6 +4527,45 @@ function globMatchesSecretOnDisk(word: string, ctx: SecretContext | undefined, c
 	return matches === null || matches.some((match) => isSecretFile(match, ctx));
 }
 
+/**
+ * The bracket expression opening at `glob[start]`: its regex and the index of its `]`; undefined when it is not
+ * closed (the `[` is then a literal). A `]` first (also after `!` or `^`) is a member. A form with no exact
+ * regex (`[:class:]`, `[=e=]`, `[.e.]`, a backslash, a backwards range) matches any one character: wider than
+ * the shell, never narrower.
+ */
+function bracketAt(glob: string, start: number): { source: string; end: number } | undefined {
+	let i = start + 1;
+	const negated = glob[i] === "!" || glob[i] === "^";
+	if (negated) i++;
+	const literal = (ch: string): string => (/[\\\]\[^-]/.test(ch) ? `\\${ch}` : ch);
+	const first = i;
+	let members = "";
+	let any = false;
+	while (i < glob.length && (glob[i] !== "]" || i === first)) {
+		const ch = glob[i] as string;
+		const kind = glob[i + 1] ?? "";
+		if (ch === "[" && kind !== "" && ":=.".includes(kind)) {
+			const close = glob.indexOf(`${kind}]`, i + 2);
+			if (close !== -1) {
+				any = true;
+				i = close + 2;
+				continue;
+			}
+		}
+		const high = glob[i + 1] === "-" && glob[i + 2] !== "]" ? glob[i + 2] : undefined;
+		if (ch === "\\" || high === "\\" || high === "[" || (high !== undefined && high < ch)) any = true;
+		if (high === undefined) {
+			members += literal(ch);
+			i++;
+		} else {
+			members += `${literal(ch)}-${literal(high)}`;
+			i += 3;
+		}
+	}
+	if (glob[i] !== "]") return undefined;
+	return { source: any ? "." : `[${negated ? "^" : ""}${members}]`, end: i };
+}
+
 function globToRegExp(glob: string, capped = true): RegExp | null {
 	if (capped && starCount(glob) > GLOB_STAR_LIMIT) return null;
 	let source = "";
@@ -4273,12 +4576,14 @@ function globToRegExp(glob: string, capped = true): RegExp | null {
 			if (glob[i - 1] !== "*") source += ".*";
 		}
 		else if (ch === "?") source += ".";
-		else if (ch === "[" && glob.indexOf("]", i + 2) !== -1) {
-			const end = glob.indexOf("]", i + 2);
-			const set = glob.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\");
-			source += `[${set}]`;
-			i = end;
-		} else source += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+		else {
+			const bracket = ch === "[" ? bracketAt(glob, i) : undefined;
+			if (bracket === undefined) source += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+			else {
+				source += bracket.source;
+				i = bracket.end;
+			}
+		}
 	}
 	try {
 		return new RegExp(`^${source}$`);
@@ -4305,7 +4610,7 @@ function globToRegExp(glob: string, capped = true): RegExp | null {
 export function deriveCommandPrefixes(command: string, ctx: PathContext): string[][] | undefined {
 	const trimmed = command.trim();
 	if (trimmed.length > MAX_COMMAND_LENGTH) return undefined;
-	const tokens = tokenize(maskForAnalysis(trimmed, ctx.scratchDir), ctx.scratchDir);
+	const tokens = tokenize(maskForAnalysis(trimmed, scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return undefined;
 	const segments = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos);
 	// a remembered `cd` never lifts a git run in another repo: only a repo grant does (CD_GIT_REASON)
@@ -4313,10 +4618,10 @@ export function deriveCommandPrefixes(command: string, ctx: PathContext): string
 	const dirs = segmentDirs(tokens, ctx.cwd);
 	const prefixes: string[][] = [];
 	for (const [k, segment] of segments.entries()) {
-		const blocker = segmentBlocker(segment, ctx.cwd, ctx.scratchDir, false, undefined, undefined, ctx.gitRepos);
+		const blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos);
 		if (blocker === undefined) continue;
 		// exec can't be covered; a write is offered only when this call's targets stay in the project
-		if (blocker.effect === "exec" || writeProblem(blocker, ctx.cwd, dirs[k], ctx.scratchDir) !== undefined) return undefined;
+		if (blocker.effect === "exec" || writeProblem(blocker, ctx.cwd, dirs[k], scratchOf(ctx)) !== undefined) return undefined;
 		const stripped = stripPrefixes(segment.argv, segment.globs, true);
 		if (stripped === null || stripped.argv.length === 0) return undefined;
 		if (isDangerousUnit(stripped.argv, ctx, ctx.cwd) || isPrivilegedUnit(stripped.argv)) return undefined;
@@ -4336,9 +4641,9 @@ const INSIDE_ONLY = " (inside the project only)";
  * "": such a rule covers it only while every target stays in the project.
  */
 export function scopeSuffix(command: string, ctx: PathContext): string {
-	const tokens = tokenize(maskForAnalysis(command.trim(), ctx.scratchDir), ctx.scratchDir);
+	const tokens = tokenize(maskForAnalysis(command.trim(), scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return "";
-	return normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).some((segment) => segmentBlocker(segment, ctx.cwd, ctx.scratchDir, false, undefined, undefined, ctx.gitRepos)?.effect === "write") ? INSIDE_ONLY : "";
+	return normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).some((segment) => segmentBlocker(segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos)?.effect === "write") ? INSIDE_ONLY : "";
 }
 
 /** One choice of the "different command pattern" picker. */
@@ -4369,14 +4674,14 @@ export function patternLadder(command: string, ctx: PathContext): PatternChoice[
 	const derived = deriveCommandPrefixes(command, ctx);
 	if (derived === undefined || derived.length !== 1) return undefined;
 	const trimmed = command.trim();
-	const tokens = tokenize(maskForAnalysis(trimmed, ctx.scratchDir), ctx.scratchDir);
+	const tokens = tokenize(maskForAnalysis(trimmed, scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return undefined;
 	const dirs = segmentDirs(tokens, ctx.cwd);
-	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, ctx.scratchDir, undefined, ctx.gitRepos) ? [] : [{ segment, dir: dirs[k] }]));
+	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, scratchOf(ctx), undefined, ctx.gitRepos) ? [] : [{ segment, dir: dirs[k] }]));
 	if (needing.length !== 1) return undefined;
-	const blocker = segmentBlocker(needing[0].segment, ctx.cwd, ctx.scratchDir, false, undefined, undefined, ctx.gitRepos);
+	const blocker = segmentBlocker(needing[0].segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos);
 	const stripped = stripPrefixes(needing[0].segment.argv, needing[0].segment.globs, true);
-	if (stripped === null || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, ctx.scratchDir) !== undefined)) return undefined;
+	if (stripped === null || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, scratchOf(ctx)) !== undefined)) return undefined;
 	const suffix = blocker?.effect === "write" ? INSIDE_ONLY : "";
 	const argv = canonicalize(stripped.argv);
 	const globs = stripped.globs.slice(stripped.argv.length - argv.length);
@@ -4407,15 +4712,15 @@ export function patternLadder(command: string, ctx: PathContext): PatternChoice[
 export function exactRuleTokens(command: string, ctx: PathContext): string[] | undefined {
 	const trimmed = command.trim();
 	if (trimmed === "") return undefined;
-	const tokens = tokenize(maskForAnalysis(trimmed, ctx.scratchDir), ctx.scratchDir);
+	const tokens = tokenize(maskForAnalysis(trimmed, scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return undefined;
 	const dirs = segmentDirs(tokens, ctx.cwd);
-	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, ctx.scratchDir, undefined, ctx.gitRepos) ? [] : [{ segment, dir: dirs[k] }]));
+	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, scratchOf(ctx), undefined, ctx.gitRepos) ? [] : [{ segment, dir: dirs[k] }]));
 	if (needing.length !== 1) return undefined;
-	const blocker = segmentBlocker(needing[0].segment, ctx.cwd, ctx.scratchDir, false, undefined, undefined, ctx.gitRepos);
+	const blocker = segmentBlocker(needing[0].segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos);
 	const stripped = stripPrefixes(needing[0].segment.argv, needing[0].segment.globs, true);
 	// removals never get a rule (privilege and the file-format checks are parseRule's call)
-	if (stripped === null || isRemoval(stripped.argv) || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, ctx.scratchDir) !== undefined)) return undefined;
+	if (stripped === null || isRemoval(stripped.argv) || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, scratchOf(ctx)) !== undefined)) return undefined;
 	const argv = canonicalize(stripped.argv);
 	// a token with spaces or shell characters (a quoted argument) can't be
 	// written as a rule body that tokenizes back to the same command
@@ -4558,7 +4863,7 @@ export function isRememberableExact(typed: readonly string[]): boolean {
  * `npm test && rm x` is not covered by `npm test`, and removals are never
  * covered, even by a prefix the user typed (`git` does not cover `git rm`).
  */
-export function isCoveredByPrefixes(command: string, prefixes: readonly (readonly string[])[], cwd: string, exact: readonly (readonly string[])[] = [], scratch?: string, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
+export function isCoveredByPrefixes(command: string, prefixes: readonly (readonly string[])[], cwd: string, exact: readonly (readonly string[])[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
 	if (prefixes.length === 0 && exact.length === 0) return false;
 	const trimmed = command.trim();
 	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH) return false;
@@ -4641,7 +4946,7 @@ export function gitRepoRootOf(dir: string): string | undefined {
  * there is no such run, or one can't be granted: its directory is unknown or
  * gitRepoRootOf finds no root to grant. Then no grant is offered.
  */
-export function gitGrantRoots(command: string, cwd: string, scratch?: string, gitRepos?: readonly string[]): string[] | undefined {
+export function gitGrantRoots(command: string, cwd: string, scratch?: Scratch, gitRepos?: readonly string[]): string[] | undefined {
 	const trimmed = command.trim();
 	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH) return undefined;
 	const segments = tokenize(maskForAnalysis(trimmed, scratch), scratch);
@@ -4751,7 +5056,7 @@ function normalizeGitSegments(segments: Segment[], cwd: string | undefined, gitR
  * target stays in the project (targetProblem), by exact rules too. `dir`:
  * where the segment runs (default the cwd; null = unknown).
  */
-function isCoveredSegment(segment: Segment, prefixes: readonly (readonly string[])[], cwd: string | undefined, exact: readonly (readonly string[])[] = [], scratch?: string, dir?: string | null, gitRepos?: readonly string[]): boolean {
+function isCoveredSegment(segment: Segment, prefixes: readonly (readonly string[])[], cwd: string | undefined, exact: readonly (readonly string[])[] = [], scratch?: Scratch, dir?: string | null, gitRepos?: readonly string[]): boolean {
 	const stripped = stripPrefixes(segment.argv, segment.globs, true);
 	if (stripped === null || isRemoval(stripped.argv)) return false;
 	// a keyword that starts the unit (`do`, `for`, `then`) is never the command a rule names
@@ -4827,12 +5132,120 @@ function isInside(path: string, dir: string): boolean {
 }
 
 /**
+ * What a call may write without asking. A string is the session's own scratch dir only. The object adds every
+ * trusted `/tmp/pi-keeper-*` dir (default and auto mode), for writing: removals stay with the own dir.
+ */
+export interface SharedScratch {
+	own: string | undefined;
+	shared: true;
+}
+export type Scratch = string | SharedScratch;
+
+/** The scratch allowance of a context. */
+export function scratchOf(ctx: { cwd: string; scratchDir?: string; sharedScratch?: boolean }): Scratch | undefined {
+	// a session whose project is itself under a `pi-keeper-*` dir shares none: its files are a project, not scratch
+	return ctx.sharedScratch === true && !isKeeperTempPath(ctx.cwd) ? { own: ctx.scratchDir, shared: true } : ctx.scratchDir;
+}
+
+function ownScratch(scratch: Scratch | undefined): string | undefined {
+	return typeof scratch === "object" ? scratch.own : scratch;
+}
+
+/** The temp dirs a `pi-keeper-*` dir may sit in, as written and resolved. */
+function keeperBases(): string[] {
+	return [...new Set(["/tmp", tmpdir()].flatMap((base) => [resolve(base), realpathLoose(resolve(base))]))];
+}
+
+/** The `<temp>/pi-keeper-<name>` dir `path` is or is inside, as written. */
+function keeperRoot(path: string, bases: readonly string[]): string | undefined {
+	const resolved = resolve(path);
+	for (const base of bases) {
+		if (!resolved.startsWith(base + sep)) continue;
+		const name = resolved.slice(base.length + 1).split(sep)[0] ?? "";
+		// `pi-keeper-pyan-*` is where the python analyzer itself runs
+		if (name.startsWith("pi-keeper-") && !name.startsWith("pi-keeper-pyan-")) return join(base, name);
+	}
+	return undefined;
+}
+
+/**
+ * True when `path`, as written or resolved, is under a `pi-keeper-*` temp dir, whatever the mode or owner. Used
+ * to restrict: agents may write there unasked, so nothing found there is trusted to run or to be imported.
+ */
+export function isKeeperTempPath(path: string): boolean {
+	const bases = keeperBases();
+	return keeperRoot(path, bases) !== undefined || keeperRoot(realpathLoose(resolve(path)), bases) !== undefined;
+}
+
+export interface TempFs {
+	bases: readonly string[];
+	/** Undefined where the platform has no owners: nothing shared is trusted then. */
+	uid: number | undefined;
+	lstat: (path: string) => { uid: number; mode: number; nlink: number; isSymbolicLink(): boolean; isDirectory(): boolean };
+}
+
+/**
+ * True when a write to `path` may go to a shared `pi-keeper-*` temp dir without asking: the dir is not made yet,
+ * or it is a real directory of this user that no one else can write, and nothing from it down to `path` is a
+ * symlink, another user's, or a file with a second name (a hard link). Protected names (`.git`, `.pi`, shell rc
+ * files) are never shared: git, pi or a shell would run what is written there.
+ */
+export function isSharedScratchPath(path: string, fs: TempFs = { bases: keeperBases(), uid: process.getuid?.(), lstat: lstatSync }): boolean {
+	const resolved = resolve(path);
+	const root = keeperRoot(resolved, fs.bases);
+	if (root === undefined || fs.uid === undefined) return false;
+	if (resolved !== root && isProtectedName(sep + relative(root, resolved))) return false;
+	const steps = [root];
+	for (const part of relative(root, resolved).split(sep).filter((p) => p !== "")) steps.push(join(steps[steps.length - 1] as string, part));
+	for (const [k, step] of steps.entries()) {
+		let st;
+		try {
+			st = fs.lstat(step);
+		} catch (error) {
+			return (error as NodeJS.ErrnoException).code === "ENOENT";
+		}
+		if (st.isSymbolicLink() || st.uid !== fs.uid) return false;
+		if (k === 0 && (!st.isDirectory() || (st.mode & 0o022) !== 0)) return false;
+		if (!st.isDirectory() && st.nlink > 1) return false;
+	}
+	return true;
+}
+
+/** A file with a hard link elsewhere: writing it writes there too. */
+function hasSecondName(path: string): boolean {
+	try {
+		const st = lstatSync(path);
+		return !st.isDirectory() && st.nlink > 1;
+	} catch {
+		return false;
+	}
+}
+
+/** realpathLoose, but undefined when a component exists and cannot be resolved: a dangling or looping link. */
+function realpathStrict(path: string): string | undefined {
+	try {
+		return realpathSync(path);
+	} catch {
+		if (lstatOk(path)) return undefined;
+		const parent = dirname(path);
+		if (parent === path) return path;
+		const real = realpathStrict(parent);
+		return real === undefined ? undefined : join(real, basename(path));
+	}
+}
+
+/**
  * True when `path` is the scratch dir or inside it, judged by realpath
  * (nearest existing ancestor, as crossesRepoBoundary does), so a symlink
- * in the scratch dir that points elsewhere is not inside it.
+ * in the scratch dir that points elsewhere, even at nothing, is not inside it.
  */
-export function isInsideScratch(path: string, scratch: string): boolean {
-	return isInside(realpathLoose(resolve(path)), realpathLoose(resolve(scratch)));
+export function isInsideScratch(path: string, scratch: Scratch): boolean {
+	const own = ownScratch(scratch);
+	if (own !== undefined) {
+		const real = realpathStrict(resolve(path));
+		if (real !== undefined && isInside(real, realpathLoose(resolve(own))) && !hasSecondName(real)) return true;
+	}
+	return typeof scratch === "object" && isSharedScratchPath(path);
 }
 
 /** True when any simple command of `command` (also inside `sh -c`, behind rtk or a package manager) removes things: `rm`, `git rm`, `docker rmi`, `pip uninstall`, ... */
@@ -4840,14 +5253,16 @@ export function hasRemoval(command: string): boolean {
 	return scanUnits(command).some((unit) => isRemoval(unit));
 }
 
-/** Like isInsideScratch, but not the scratch dir itself. */
-function isStrictlyInsideScratch(path: string, scratch: string): boolean {
-	return isInsideScratch(path, scratch) && realpathLoose(resolve(path)) !== realpathLoose(resolve(scratch));
+/** Inside the session's own scratch dir, and not the dir itself: what a removal may name unasked. */
+function isStrictlyInsideScratch(path: string, scratch: Scratch): boolean {
+	const own = ownScratch(scratch);
+	return own !== undefined && isInsideScratch(path, own) && realpathLoose(resolve(path)) !== realpathLoose(resolve(own));
 }
 
 /** True when a file tool's `target` (relative to cwd, `~` expanded) is inside the scratch dir. */
 export function isScratchPath(target: string, ctx: PathContext): boolean {
-	return target !== "" && ctx.scratchDir !== undefined && isInsideScratch(resolvePath(target, ctx.cwd), ctx.scratchDir);
+	const scratch = scratchOf(ctx);
+	return target !== "" && scratch !== undefined && isInsideScratch(resolvePath(target, ctx.cwd), scratch);
 }
 
 /**
@@ -4979,7 +5394,8 @@ export function isOutsideCwd(target: string, ctx: PathContext): boolean {
 	if (target === "") return false;
 	const resolved = resolvePath(target, ctx.cwd);
 	if (ctx.planFile !== undefined && resolved === resolve(ctx.planFile)) return false;
-	if (ctx.scratchDir !== undefined && isInsideScratch(resolved, ctx.scratchDir)) return false;
+	const scratch = scratchOf(ctx);
+	if (scratch !== undefined && isInsideScratch(resolved, scratch)) return false;
 	if (!isInside(resolved, resolve(ctx.cwd))) return true;
 	const real = realTarget(resolved);
 	return real !== undefined && !isInside(real, realpathLoose(resolve(ctx.cwd)));
@@ -5013,6 +5429,8 @@ export function isSecretFile(path: string, ctx?: SecretContext): boolean {
 function isSecretPath(path: string, ctx?: SecretContext): boolean {
 	// a process's environment (`/proc/self/environ`, `/proc/$$/environ`, `/proc/*/environ`) holds credentials
 	if (/^\/proc\/[^/]+\/environ$/.test(path)) return true;
+	// podman's login file lives in the runtime dir, outside home
+	if (/^(\/run\/user\/\d+|\$\{?XDG_RUNTIME_DIR\}?)\/containers\/auth\.json$/.test(path)) return true;
 	const name = basename(path);
 	if (/^\.env(\..+)?$/.test(name)) return !/\.(example|sample|template|dist)$/.test(name);
 	if (name.endsWith(".pub")) return false;

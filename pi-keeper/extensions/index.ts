@@ -113,6 +113,7 @@ import {
 	isSubagentOutputPath,
 	patternLadder,
 	scopeSuffix,
+	scratchOf,
 	secretSearchHits,
 	secretUploads,
 	planCommandPrefixes,
@@ -653,7 +654,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const hosts = [...grants.fetchHosts, ...(shared?.fetchHosts ?? []), ...project.fetchHosts];
 		// git repos granted in this session, and the parent's (a child): git in them is judged like git in the cwd's repo
 		const gitRepos = [...grants.gitRepos, ...(shared?.gitRepos ?? [])];
-		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, outsideReadDirs: dirs, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
+		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan", outsideReadDirs: dirs, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
 	}
 
 	/** The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. */
@@ -1753,10 +1754,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const grantDirs = decision.rule?.match === "outsideCwdRead" ? readGrantDirsOf(call, pathContext(ctx, subject)) : undefined;
 		// a curl/wget GET to a host not yet allowed: offer the host (only when that is all the ask is about)
 		const fetchMatch = decision.rule?.match === undefined || decision.rule.match === "unapprovedBash";
-		const grantHosts = call.toolName === "bash" && fetchMatch ? fetchGrantHosts(commandOf(call.input), subject.cwd, subject.scratchDir, pathContext(ctx, subject).fetchHosts) : [];
+		const grantHosts = call.toolName === "bash" && fetchMatch ? fetchGrantHosts(commandOf(call.input), subject.cwd, scratchOf(pathContext(ctx, subject)), pathContext(ctx, subject).fetchHosts) : [];
 		const hostGrant = grantHosts.length > 0 ? grantHosts : undefined;
 		// a cd into another git repository (CD_GIT_REASON): offer its repo roots; only where a plain bash ask or the default fallback reaches
-		const gitRoots = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? gitGrantRoots(commandOf(call.input), subject.cwd, subject.scratchDir, pathContext(ctx, subject).gitRepos) : undefined;
+		const gitRoots = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(pathContext(ctx, subject)), pathContext(ctx, subject).gitRepos) : undefined;
 		// a `for` loop over a glob that only the loop-glob grant keeps from running: offer the grant when a dry run with it would allow
 		const loopGlobsOffer = offerLoopGlobs(call, decision, ctx, subject);
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
@@ -2089,7 +2090,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (call.toolName !== "bash" || (decision.rule?.match !== "rememberedBash" && decision.rule?.match !== "projectAllowBash")) return undefined;
 		const sources = coverSources(ctx);
-		const used = coveringPatterns(commandOf(call.input), sources, ctx.cwd, scratchDir, pathContext(ctx).fetchHosts, pathContext(ctx).gitRepos);
+		const used = coveringPatterns(commandOf(call.input), sources, ctx.cwd, scratchOf(pathContext(ctx)), pathContext(ctx).fetchHosts, pathContext(ctx).gitRepos);
 		const groups = sources.map((source) => ({ source, list: used.filter((u) => u.label === source.label) })).filter((g) => g.list.length > 0);
 		if (groups.length === 0) return undefined;
 		return sanitizeForTerminal(groups.map((g) => `${g.source.badge}: ${g.list.map((u) => patternString(u.tokens, u.exact)).join(", ")}`).join(" \u00b7 "));
@@ -2117,7 +2118,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 */
 	function runsProgramOrWritesOutside(command: string, ctx: ExtensionContext, subject: AskSubject): boolean {
 		const pc = pathContext(ctx, subject);
-		const effects = commandEffects(command, pc.cwd, pc.scratchDir, pc.fetchHosts, pc.gitRepos);
+		const effects = commandEffects(command, pc.cwd, scratchOf(pc), pc.fetchHosts, pc.gitRepos);
 		if (effects?.includes("exec") === true) return true;
 		return effects?.includes("write") === true && deriveCommandPrefixes(command, pc) === undefined;
 	}
@@ -2261,7 +2262,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				return true;
 			}
 			pattern = { tokens: parsed.tokens, exact: parsed.exact };
-			const covers = coversCommand(command, { cwd: subject.cwd, scratchDir: subject.scratchDir }, pattern.exact ? [] : [[...pattern.tokens]], pattern.exact ? [[...pattern.tokens]] : []);
+			const covers = coversCommand(command, { cwd: subject.cwd, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan" }, pattern.exact ? [] : [[...pattern.tokens]], pattern.exact ? [[...pattern.tokens]] : []);
 			if (!covers) ui.notify(sanitizeForTerminal(`\`${patternText(pattern)}\` doesn't cover this command; allowed once, rule still saved`), "warning");
 		} else {
 			const choice = ladder.find((c) => c.label === picked);
