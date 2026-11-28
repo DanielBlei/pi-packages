@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 - 2026-11-28
 
 ### Fixed
 
@@ -13,7 +13,8 @@
 - Writes could leave the scratch dir without asking, in plan mode too: through `..` after a symlink
   (`echo > scratch/link/../f`), through a dangling link, and through a link made by the same command
   (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`, `unzip`, `rsync`, `cpio` or `7z x` into scratch, then
-  a write under it), and through a hard link. All of these ask now.
+  a write under it), and through a hard link. All of these ask now. Known gap: in auto, a link made inside a
+  subshell, a `$(…)` substitution, a function or a `case` block is not seen yet.
 - `cp` and `mv` into an existing directory are judged on each file's landing path (`<dir>/<name>`): a symlink
   planted there was written through, in the scratch dir in every mode and in the project in auto.
 - A quoted or escaped member of a bracket glob (`.en[v\]]`) no longer hides a match for `.env`.
