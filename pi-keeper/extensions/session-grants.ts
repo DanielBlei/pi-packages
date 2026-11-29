@@ -70,6 +70,8 @@ export function publishGrants(agentDir: string, sessionId: string, rules: Sessio
 			outsideReadDirs: rules.outsideReadDirs ?? [],
 			fetchHosts: rules.fetchHosts ?? [],
 			gitRepos: rules.gitRepos ?? [],
+			runDirs: rules.runDirs ?? [],
+			tempEntries: rules.tempEntries ?? [],
 			loopGlobs: rules.loopGlobs === true,
 			pythonWhile: rules.pythonWhile === true,
 			tools: rules.tools ?? [],
@@ -124,6 +126,8 @@ function parse(file: string): Snapshot | undefined {
 		if (!strings(value.outsideReadDirs)) return undefined;
 		if (value.fetchHosts !== undefined && !strings(value.fetchHosts)) return undefined;
 		if (value.gitRepos !== undefined && !strings(value.gitRepos)) return undefined;
+		if (value.runDirs !== undefined && !strings(value.runDirs)) return undefined;
+		if (value.tempEntries !== undefined && !strings(value.tempEntries)) return undefined;
 		if (value.loopGlobs !== undefined && typeof value.loopGlobs !== "boolean") return undefined;
 		if (value.pythonWhile !== undefined && typeof value.pythonWhile !== "boolean") return undefined;
 		if (value.tools !== undefined && !strings(value.tools)) return undefined;
@@ -152,6 +156,8 @@ export function readParentGrants(agentDir: string, env: NodeJS.ProcessEnv = proc
 		outsideReadDirs: snapshot.outsideReadDirs,
 		fetchHosts: snapshot.fetchHosts ?? [],
 		gitRepos: snapshot.gitRepos ?? [],
+		runDirs: snapshot.runDirs ?? [],
+		tempEntries: snapshot.tempEntries ?? [],
 		loopGlobs: snapshot.loopGlobs === true,
 		pythonWhile: snapshot.pythonWhile === true,
 		tools: snapshot.tools ?? [],

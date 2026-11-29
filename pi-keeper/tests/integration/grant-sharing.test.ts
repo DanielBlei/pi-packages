@@ -185,8 +185,7 @@ const kinds: Kind[] = [
 	{
 		name: "all outside reads",
 		choice: /^Yes, allow reads outside the working directory for this session/,
-		viaMore: true,
-		calls: (sb) => {
+				calls: (sb) => {
 			const { one, two } = outside(sb);
 			return { first: ["read", { path: join(one, "a.md") }], second: ["read", { path: join(two, "c.md") }] };
 		},

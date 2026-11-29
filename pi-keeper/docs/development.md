@@ -47,6 +47,11 @@ pi host packages and `typebox` are `peerDependencies` only; bundling them
 creates duplicate registries. There is no build step: pi loads TS via `jiti`,
 and `tsconfig.json` is for type checking only. The scripts pass explicit
 globs, so helpers in `tests/mocks/` never run as tests.
+A new rule, prompt or grant names the harm it guards against (Lose, Leak,
+Reach or Disarm, [design.md section 1](design.md#1-mission-and-principles))
+and adds or updates an ADR in [`adr/`](adr/) (Status, Context, Decision,
+Consequences, Alternatives).
+
 `tests/integration/intent.test.ts` is the intent shield: one `describe` per
 user-facing promise, asserting only what the user sees; it changes only when
 the intent changes.

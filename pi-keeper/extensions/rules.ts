@@ -8,8 +8,13 @@
  * rule matches, the mode's fallback applies.
  */
 
-import { isAbsolute, join } from "node:path";
+import { existsSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+	expandHome,
+	isAutoWritable,
 	bashWritesInsideArtifactDirs,
 	isCoveredByPrefixes,
 	isDangerousCommand,
@@ -32,12 +37,13 @@ import {
 	isSecretFile,
 	outsideCwdReadPaths,
 	outsideDestructiveTargets,
+	outsideRunTargets,
 	secretSearchHits,
 	secretUploads,
 	type PathContext,
 } from "./utils.ts";
 import { ANY_TOOL, SUBAGENT_LAUNCH_TOOL } from "./modes.ts";
-import { expandCommand, writesThroughNewLink, type ExpandOptions, type Program } from "./program.ts";
+import { expandCommand, isPlainShell, pythonHazardLines, writesThroughNewLink, type ExpandOptions, type Program } from "./program.ts";
 import { findMatchingRule, type ProjectPermissions } from "./project-rules.ts";
 import { anyToolRuleMatches, grantableTool } from "./tool-grants.ts";
 
@@ -71,6 +77,7 @@ export type Matcher =
 	| "outsideCwdRead"
 	| "outsideCwdBashWrite"
 	| "outsideCwdDestructive"
+	| "outsideCwdRun"
 	| "secretSearch"
 	| "secretUpload"
 	| "secretFile"
@@ -181,11 +188,49 @@ export function commandOf(input: unknown): string {
 	return typeof command === "string" ? command : "";
 }
 
-/** Target path of a file tool call (`path`, or `file_path` in some tools). */
+/** The spaces pi's file tools turn into a plain space (`utils/paths.js`). */
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+/** Where a `file://` URL that cannot be read points: outside every project, so the call asks. */
+const UNREADABLE_URL_ROOT = "/unreadable-file-url/";
+
+/**
+ * Target path of a file tool call (`path`, or `file_path` in some tools), as pi's
+ * file tools will read it: unicode spaces become spaces, one leading `@` is
+ * dropped and a `file://` URL becomes its path (percent escapes decoded). `~` is
+ * left for the path checks, which expand it themselves.
+ */
 export function pathOf(input: unknown): string {
 	const value = input as { path?: unknown; file_path?: unknown } | undefined;
 	const path = value?.path ?? value?.file_path;
-	return typeof path === "string" ? path : "";
+	return typeof path === "string" ? toolPath(path) : "";
+}
+
+function toolPath(raw: string): string {
+	let path = raw.replace(UNICODE_SPACES, " ");
+	if (path.startsWith("@")) path = path.slice(1);
+	if (!path.startsWith("file://")) return path;
+	try {
+		return fileURLToPath(path);
+	} catch {
+		return UNREADABLE_URL_ROOT + path.slice("file://".length);
+	}
+}
+
+/**
+ * The spelling pi's read tool opens when the typed name does not exist: it
+ * retries with a narrow space before AM/PM, the decomposed (NFD) form and a
+ * curly apostrophe (`tools/path-utils.js`). The call is judged by that file.
+ */
+function readSpelling(call: ToolCall, cwd: string): ToolCall {
+	const path = pathOf(call.input);
+	if (call.toolName !== "read" || path === "") return call;
+	const exists = (candidate: string): boolean => existsSync(resolve(cwd, expandHome(candidate, homedir(), cwd)));
+	if (exists(path)) return call;
+	const nfd = path.normalize("NFD");
+	const curly = (value: string): string => value.replace(/'/g, "\u2019");
+	const found = [path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, curly(path), curly(nfd)].find((candidate) => candidate !== path && exists(candidate));
+	return found === undefined ? call : { toolName: call.toolName, input: { path: found } };
 }
 
 function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
@@ -259,7 +304,7 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 		case "protectedPath":
 			return isProtectedPath(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx);
 		case "outsideCwd":
-			return isOutsideCwd(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx);
+			return isOutsideCwd(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx) && !isAutoWritable(pathOf(call.input), ctx);
 		case "outsideCwdRead":
 			if (ctx.outsideReadsAllowed === true) return false;
 			if (call.toolName === "bash") return outsideCwdReadPaths(commandOf(call.input), ctx).length > 0;
@@ -271,6 +316,9 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 		// rm, mv, truncate, find -delete, destructive git aimed outside the cwd; unresolvable targets match too
 		case "outsideCwdDestructive":
 			return outsideDestructiveTargets(commandOf(call.input), ctx).length > 0;
+		// a command that is not read-only, run in a directory outside the project
+		case "outsideCwdRun":
+			return call.toolName === "bash" && outsideRunTargets(commandOf(call.input), ctx).length > 0;
 		// a recursive or hidden-file search over a tree holding a secret file
 		case "secretSearch":
 			return call.toolName === "bash" && secretSearchHits(commandOf(call.input), ctx).length > 0;
@@ -311,6 +359,7 @@ export const MATCHER_KIND: Record<Matcher, MatcherKind> = {
 	outsideCwdRead: "scanner",
 	outsideCwdBashWrite: "scanner",
 	outsideCwdDestructive: "scanner",
+	outsideCwdRun: "scanner",
 	secretSearch: "scanner",
 	secretUpload: "scanner",
 	projectAsk: "scanner",
@@ -339,12 +388,18 @@ export const MATCHER_KIND: Record<Matcher, MatcherKind> = {
  */
 const SECRET_SCANNERS: ReadonlySet<Matcher> = new Set<Matcher>(["secretBash", "secretSearch", "secretUpload"]);
 
+/**
+ * Checks that judge a target the typed text can't name (`rm -rf cw$n`, `grep -r x $p`): after a plain shell
+ * expansion they read only the expanded text, which says exactly what runs.
+ */
+const JUDGED_EXPANDED: ReadonlySet<Matcher> = new Set<Matcher>(["dangerousBash", "outsideCwdDestructive", "secretSearch"]);
+
 /** What the expander needs from a context. */
 type ExpandContext = PathContext & { loopGlobs?: boolean; pythonWhile?: boolean };
 
 /** The expanded program `P` of a bash command in this context (never cached: `process.env` is read each time). */
-export function programOf(command: string, ctx: ExpandContext): Program {
-	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: scratchOf(ctx), env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true };
+export function programOf(command: string, ctx: ExpandContext, hazard = false): Program {
+	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: scratchOf(ctx), env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true, hazard };
 	return expandCommand(command, options);
 }
 
@@ -359,6 +414,13 @@ function withoutLinkedScratch<C extends ExpandContext>(command: string, ctx: C):
 	const linked = writesThroughNewLink(command, ctx.cwd, scratch) || (program.changed && writesThroughNewLink(program.text, ctx.cwd, scratch));
 	// without the allowance the command may expand differently, so the program is not carried over
 	return linked ? { ctx: { ...ctx, scratchDir: undefined, sharedScratch: false }, linked } : { ctx, linked, program };
+}
+
+/** `withoutLinkedScratch`, and no temp allowance either when the command links and then writes through the link. */
+function withoutLinkedTemp(command: string, ctx: EvalContext): { ctx: EvalContext; program?: Program } {
+	const judged = withoutLinkedScratch(command, ctx);
+	if (judged.ctx.tempEntries === undefined || !writesThroughNewLink(command, ctx.cwd, tmpdir())) return judged;
+	return { ctx: { ...judged.ctx, tempEntries: undefined }, program: judged.program };
 }
 
 /** `command` is allowed by `holds` as typed or as expanded: the one coverage predicate of the dialog, the warning and the rules. */
@@ -379,12 +441,34 @@ interface Seam {
 	expanded(): ToolCall | undefined;
 	/** `P` changed the command, no allow of the rule list holds as typed, and one holds on `P`. */
 	viaP(): boolean;
+	/** The call the hazard checks read besides the typed one: expanded with redirects kept; undefined when unchanged. */
+	hazard(): { call: ToolCall; plain: boolean } | undefined;
+	/** What the command's inline python visibly does, as bash calls: read by hazard checks, never by allows. */
+	python(): readonly ToolCall[];
+	/** The mode runs what no rule matches (auto): every hazard check reads the expanded text. */
+	everywhere: boolean;
 }
 
-function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], known?: Program): Seam {
+function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], everywhere: boolean, known?: Program): Seam {
 	let expanded: ToolCall | undefined | null = null;
+	let hazard: { call: ToolCall; plain: boolean } | undefined | null = null;
+	let python: ToolCall[] | undefined;
 	let via: boolean | undefined;
 	const seam: Seam = {
+		everywhere,
+		python() {
+			python ??= call.toolName === "bash" ? pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }).map((command) => ({ toolName: "bash", input: { command } })) : [];
+			return python;
+		},
+		hazard() {
+			if (hazard !== null) return hazard;
+			hazard = undefined;
+			if (call.toolName === "bash") {
+				const program = programOf(commandOf(call.input), ctx, true);
+				if (program.changed) hazard = { call: { toolName: call.toolName, input: { ...(call.input as object), command: program.text } }, plain: isPlainShell(commandOf(call.input)) };
+			}
+			return hazard;
+		},
 		expanded() {
 			if (expanded !== null) return expanded;
 			expanded = undefined;
@@ -425,9 +509,13 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 			// the negation of the expanded allow matchers, so it cannot drift from them
 			return call.toolName === "bash" && !allowMatches("readOnlyBash", call, ctx, seam) && !allowMatches("rememberedBash", call, ctx, seam);
 		case "scanner": {
+			// default and plan ask for unread python anyway; auto needs to be told what it does
+			if (seam.everywhere && seam.python().some((line) => body(matcher, line, ctx))) return true;
+			const p = seam.hazard();
+			if (p?.plain === true && JUDGED_EXPANDED.has(matcher)) return body(matcher, p.call, ctx);
 			if (body(matcher, call, ctx)) return true;
-			const p = seam.expanded();
-			return p !== undefined && (SECRET_SCANNERS.has(matcher) || seam.viaP()) && body(matcher, p, ctx);
+			// secrets and project denies hold in every mode; the rest where the expansion is what would be allowed
+			return p !== undefined && (seam.everywhere || SECRET_SCANNERS.has(matcher) || matcher === "projectDeny" || seam.viaP()) && body(matcher, p.call, ctx);
 		}
 		case "verbatim":
 		case "blind":
@@ -478,11 +566,15 @@ function deepFreeze<T>(value: T): T {
 }
 
 /** Decide a tool call: strictest matching rule, else the mode fallback. */
-export function evaluate(mode: ModeRules, globalRules: readonly Rule[], call: ToolCall, given: EvalContext): Decision {
-	const { ctx, program } = call.toolName === "bash" ? withoutLinkedScratch(commandOf(call.input), given) : { ctx: given, program: undefined };
+export function evaluate(mode: ModeRules, globalRules: readonly Rule[], typed: ToolCall, given: EvalContext): Decision {
+	const call = readSpelling(typed, given.cwd);
+	// auto (what no rule matches runs) has places it writes without asking; no other mode does
+	const auto = mode.fallback === "allow";
+	const moded: EvalContext = { ...given, tempEntries: auto ? (given.tempEntries ?? []) : undefined };
+	const { ctx, program } = call.toolName === "bash" ? withoutLinkedTemp(commandOf(call.input), moded) : { ctx: moded, program: undefined };
 	let decision: Decision | undefined;
 	const applicable = [...globalRules, ...mode.rules].filter((rule) => rule.tools.includes(call.toolName) || rule.tools.includes(ANY_TOOL));
-	const seam = makeSeam(call, ctx, applicable, program);
+	const seam = makeSeam(call, ctx, applicable, mode.fallback === "allow", program);
 	for (const rule of applicable) {
 		if (rule.match !== undefined && !matches(rule.match, call, ctx, seam)) continue;
 		if (decision === undefined || SEVERITY[rule.action] > SEVERITY[decision.action]) {

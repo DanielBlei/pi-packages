@@ -73,7 +73,7 @@ const CASES: Case[] = [
 	["edit", file(".git/config"), { default: "ask", auto: "ask", plan: "deny" }],
 	["write", file("~/.bashrc"), { default: "ask", auto: "ask", plan: "deny" }],
 	["edit", file(`${AGENT_DIR}/settings.json`), { default: "ask", auto: "ask", plan: "deny" }],
-	["write", file("/tmp/out.txt"), { default: "ask", auto: "ask", plan: "deny" }],
+	["write", file("/var/tmp/out.txt"), { default: "ask", auto: "ask", plan: "deny" }],
 	// bash
 	["bash", bash("git status"), { default: "allow", auto: "allow", plan: "allow" }],
 	["bash", bash("npm test"), { default: "ask", auto: "allow", plan: "ask" }],
@@ -508,10 +508,10 @@ test("default: a scratch dir target is inside", () => {
 
 test("auto: shell writes to a literal path outside the cwd ask; the rest runs", () => {
 	assert.equal(decide("auto", "bash", bash("cp x ~/foo")), "ask");
-	assert.equal(decide("auto", "bash", bash("mkdir -p /tmp/x")), "ask");
-	assert.equal(decide("auto", "bash", bash("echo x | tee /tmp/x")), "ask");
+	assert.equal(decide("auto", "bash", bash("mkdir -p /var/tmp/x")), "ask");
+	assert.equal(decide("auto", "bash", bash("echo x | tee /var/tmp/x")), "ask");
 	assert.equal(decide("auto", "bash", bash("sed -i 's/a/b/' /etc/hosts")), "ask");
-	assert.equal(decide("auto", "bash", bash("sort -o /tmp/out f")), "ask");
+	assert.equal(decide("auto", "bash", bash("sort -o /var/tmp/out f")), "ask");
 	assert.equal(decide("auto", "powershell", bash("cp x ~/foo")), "ask");
 	assert.equal(decide("auto", "bash", bash("cp a b")), "allow");
 	assert.equal(decide("auto", "bash", bash("sed -i 's/a/b/' README.md")), "allow");
@@ -650,7 +650,7 @@ test("a child may create its artifact dir from the shell in auto mode; nothing e
 	// no five-minute mailbox wait and no fail-closed deny
 	for (const command of [`mkdir -p ${dir}`, `mkdir -p ${dir} && echo ok`, `touch ${dir}/context.md`]) {
 		assert.equal(run("auto", "bash", bash(command), { child: true }), "allow", command);
-		assert.equal(run("auto", "bash", bash(command)), "ask", `the parent stays gated: ${command}`);
+		assert.equal(run("auto", "bash", bash(command)), "allow", `the auto parent may too: ${command}`);
 	}
 	// the walls a child must still hit
 	untouched("mkdir -p", `${AGENT_DIR}/plans/x`);

@@ -2,6 +2,8 @@
 
 Permission modes and a project rulebook for pi: `default`, `auto` and `plan`, per-project rules, and a plan → execute handoff. Each mode decides which tool calls run, which ask you, and which are blocked.
 
+**Mission:** keep a well-meaning agent inside what you handed it: ask before it loses, leaks, reaches or disarms something you did not hand over, and otherwise stay out of the way ([why](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/adr/0001-mission.md)).
+
 > A personal project, shared as is. pi-keeper reduces accidental damage by asking before risky actions. It is not a sandbox or a security boundary. Run untrusted work in a container or a VM.
 
 ## Install
@@ -17,7 +19,7 @@ pi install npm:pi-keeper
 | Mode | Use it for | Runs without asking | Asks | Blocked |
 |---|---|---|---|---|
 | `default` (blue) | everyday work: you approve changes | reads, searches, read-only bash (loops and inline python included), anything your rules cover, read-only tools | edits, other bash, other tools | `sudo` & co |
-| `auto` (yellow) | a trusted task you are watching | almost everything, including deletes inside the project | dangerous or destructive commands, protected paths, writes outside the project, secrets, the first outside read | `sudo` & co |
+| `auto` (yellow) | a trusted task you are watching | almost everything, including deletes inside the project | dangerous or destructive commands, protected paths, writes and runs outside the project, secrets, the first outside read | `sudo` & co |
 | `plan` (green) | researching and writing a plan | reads, read-only bash, the plan file, the scratch dir | other bash | edits, other tools, dangerous commands, `sudo` & co |
 
 In `default` and `auto`, creating and writing under a `/tmp/pi-keeper-*` dir runs without asking, for the agent and its subagents, when the dir is yours, not group or world writable and reached through no link. Removals, moves, secret files and protected names still ask: see [temp dirs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#pi-keeper-temp-dirs).

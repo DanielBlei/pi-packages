@@ -28,6 +28,8 @@ export interface SessionGrantsSnapshot {
 	readonly outsideReadDirs: readonly string[];
 	readonly fetchHosts: readonly string[];
 	readonly gitRepos: readonly string[];
+	readonly runDirs: readonly string[];
+	readonly tempEntries: readonly string[];
 	readonly loopGlobs: boolean;
 	readonly pythonWhile: boolean;
 	readonly tools: readonly string[];
@@ -41,6 +43,8 @@ export class SessionGrants {
 	readonly #outsideReadDirs: string[] = [];
 	readonly #fetchHosts: string[] = [];
 	readonly #gitRepos: string[] = [];
+	readonly #runDirs: string[] = [];
+	readonly #tempEntries: string[] = [];
 	#loopGlobs = false;
 	#pythonWhile = false;
 	readonly #tools: string[] = [];
@@ -80,6 +84,20 @@ export class SessionGrants {
 		return this.#gitRepos;
 	}
 
+	/** "Yes, allow running commands in <dir>/ this session": realpaths of granted directories. */
+	get runDirs(): readonly string[] {
+		return this.#runDirs;
+	}
+
+	/** Top-level names under the OS temp dir this session created: auto keeps writing there without asking. */
+	get tempEntries(): readonly string[] {
+		return this.#tempEntries;
+	}
+
+	addTempEntry(name: string): void {
+		if (!this.#tempEntries.includes(name)) this.#tempEntries.push(name);
+	}
+
 	/** "Yes, and allow loops over globs this session": a `for` loop over a glob may be unrolled (the hard limits still ask). */
 	get loopGlobs(): boolean {
 		return this.#loopGlobs;
@@ -104,6 +122,8 @@ export class SessionGrants {
 		this.#outsideReadDirs.length = 0;
 		this.#fetchHosts.length = 0;
 		this.#gitRepos.length = 0;
+		this.#runDirs.length = 0;
+		this.#tempEntries.length = 0;
 		this.#loopGlobs = false;
 		this.#pythonWhile = false;
 		this.#tools.length = 0;
@@ -120,6 +140,8 @@ export class SessionGrants {
 			outsideReadDirs: Object.freeze([...this.#outsideReadDirs]),
 			fetchHosts: Object.freeze([...this.#fetchHosts]),
 			gitRepos: Object.freeze([...this.#gitRepos]),
+			runDirs: Object.freeze([...this.#runDirs]),
+			tempEntries: Object.freeze([...this.#tempEntries]),
 			loopGlobs: this.#loopGlobs,
 			pythonWhile: this.#pythonWhile,
 			tools: Object.freeze([...this.#tools]),
@@ -196,6 +218,15 @@ export class SessionGrants {
 	removeFetchHost(host: string): void {
 		const at = this.#fetchHosts.indexOf(host);
 		if (at !== -1) this.#fetchHosts.splice(at, 1);
+	}
+
+	addRunDir(realpath: string): void {
+		if (!this.#runDirs.includes(realpath)) this.#runDirs.push(realpath);
+	}
+
+	removeRunDir(realpath: string): void {
+		const at = this.#runDirs.indexOf(realpath);
+		if (at !== -1) this.#runDirs.splice(at, 1);
 	}
 
 	addGitRepo(realpath: string): void {

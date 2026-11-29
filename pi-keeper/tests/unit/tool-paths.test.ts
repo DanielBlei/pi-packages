@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { MODES, GLOBAL_RULES, type ModeName } from "../../extensions/modes.ts";
+import { evaluate, pathOf, type EvalContext } from "../../extensions/rules.ts";
+
+const cwd = mkdtempSync(join(tmpdir(), "pk-tool-paths-"));
+const ctx: EvalContext = { cwd, remembered: [], agentDir: join(homedir(), ".pi", "agent") };
+const judge = (mode: ModeName, toolName: string, path: string) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input: { path } }, ctx).action;
+
+test("a file-tool path is read the way pi reads it", () => {
+	assert.equal(pathOf({ path: "@src/a" }), "src/a");
+	assert.equal(pathOf({ path: "file:///home/u/%2Essh/id" }), "/home/u/.ssh/id");
+	assert.equal(pathOf({ path: "a b" }), "a b");
+	assert.equal(pathOf({ path: "@@a" }), "@a");
+});
+
+test("`@` and file:// spellings meet the same checks as the plain path", () => {
+	for (const path of ["@/etc/x", "file:///etc/x", "@~/x", "@.git/config", "file://%zz"]) assert.equal(judge("auto", "write", path), "ask", path);
+	for (const path of ["@.env", "file:///etc/hosts", "@~/.npmrc"]) assert.equal(judge("auto", "read", path), "ask", path);
+	for (const path of ["@src/a", "src/a"]) {
+		assert.equal(judge("auto", "write", path), "allow", path);
+		assert.equal(judge("auto", "read", path), "allow", path);
+	}
+});
+
+test("the read tool's curly-quote retry is judged by the file it opens", () => {
+	writeFileSync(join(cwd, "k’.pem"), "x");
+	assert.equal(judge("auto", "read", "k'.pem"), "ask");
+});

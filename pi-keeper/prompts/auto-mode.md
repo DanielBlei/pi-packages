@@ -2,8 +2,9 @@
 
 Edits and bash commands run without asking. Only known patterns ask: dangerous
 commands, writes, deletes and overwrites outside the working directory (also a
-delete whose target can't be resolved, like `rm $X`), writes to protected
-paths, secrets, and the first read outside the working directory.
+delete whose target can't be resolved, like `rm $X`), commands that are not
+read-only run in another directory, writes to protected paths, secrets, and
+the first read outside the working directory.
 
 There is no reviewer: everything else runs immediately, so the judgment is
 yours. Inside the working directory deletes and overwrites run without asking

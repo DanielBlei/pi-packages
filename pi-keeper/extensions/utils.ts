@@ -1696,6 +1696,9 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 	if (isShellSyntaxCheck(basename(root), args, argGlobs)) return undefined;
 	// exec flags first: a remembered prefix (`tar`, `rsync`) must not cover them
 	const execName = basename(root);
+	// writers outside the two tables: judged by the paths they name, so a rule covers them only inside the project
+	const named = namedWriteTargets(execName, args, argGlobs);
+	if (named !== undefined) return writeBlock(`\`${execName}\` isn't on the read-only list`, execName, named);
 	const exec = execFlag(execName, args);
 	if (exec !== undefined) return execBlock(writeFlagReason(execName, exec));
 	if (execName === "sed") {
@@ -2216,6 +2219,82 @@ function writeOutTargets(formats: readonly Target[]): Target[] {
 		}
 		return targets;
 	});
+}
+
+/**
+ * The paths written by commands that are in neither writer table: `shuf -o`,
+ * `perl -i`, `gzip`, `git init`, `find -fprint` and the like. undefined when
+ * this call of the command writes nothing by these shapes.
+ */
+function namedWriteTargets(name: string, args: string[], globs: boolean[]): Target[] | undefined {
+	const at = (k: number): Target => ({ word: args[k] ?? "", glob: globs[k] === true });
+	const operands: Target[] = [];
+	args.forEach((a, k) => {
+		if (!a.startsWith("-")) operands.push(at(k));
+	});
+	const valueOf = (...flags: string[]): Target[] =>
+		args.flatMap((a, k) => {
+			if (flags.includes(a) && args[k + 1] !== undefined) return [at(k + 1)];
+			const long = flags.find((f) => f.startsWith("--") && a.startsWith(`${f}=`));
+			return long === undefined ? [] : [{ word: a.slice(long.length + 1), glob: globs[k] === true }];
+		});
+	const some = (targets: Target[]): Target[] | undefined => (targets.length > 0 ? targets : undefined);
+	const here: Target = { word: ".", glob: false };
+	const has = (pattern: RegExp): boolean => args.some((a) => pattern.test(a));
+	switch (name) {
+		case "find":
+			return some(valueOf("-fprint", "-fprint0", "-fprintf", "-fls"));
+		case "shuf":
+			return some(valueOf("-o", "--output"));
+		case "openssl":
+			return some(valueOf("-out", "-keyout"));
+		case "cargo":
+			return some(valueOf("--target-dir"));
+		case "sponge":
+			return some(operands);
+		case "split":
+		case "csplit":
+			return operands.length > 1 ? operands.slice(-1) : undefined;
+		case "xxd":
+			return has(/^-[a-z]*r/) && operands.length > 1 ? operands.slice(-1) : undefined;
+		case "gzip":
+		case "gunzip":
+		case "bzip2":
+		case "bunzip2":
+		case "xz":
+		case "unxz":
+		case "zstd":
+		case "unzstd":
+			return has(/^(--(stdout|to-stdout|list|test|help|version)|-[a-zA-Z0-9]*[cltV][a-zA-Z0-9]*)$/) ? undefined : some(valueOf("-o").concat(operands));
+		case "patch": {
+			if (has(/^--(dry-run|help|version)$/)) return undefined;
+			const out = valueOf("-o", "--output", "-d", "--directory");
+			return out.length > 0 ? out : operands.length > 0 ? operands.slice(0, 1) : [here];
+		}
+		case "yq":
+			return has(/^(-i|--inplace)$/) ? some(operands.slice(1)) : undefined;
+		case "perl": {
+			if (!has(/^-[a-hj-zA-Z0-9]*i/)) return undefined;
+			// the word after -e is the program, not a file
+			return some(operands.filter((t) => !args.some((a, k) => /^-[a-zA-Z0-9]*e$/i.test(a) && args[k + 1] === t.word)));
+		}
+		case "git": {
+			let i = 0;
+			while (i < args.length && (args[i] ?? "").startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i] ?? "") ? 2 : 1;
+			const sub = args[i];
+			const words: Target[] = [];
+			for (let k = i + 1; k < args.length; k++) if (!(args[k] ?? "").startsWith("-")) words.push(at(k));
+			if (sub === "init") return words.length > 0 ? words.slice(-1) : undefined;
+			if (sub === "clone") return words.length > 1 ? words.slice(-1) : undefined;
+			if (sub === "worktree" && args[i + 1] === "add") return words.slice(1, 2);
+			if (sub === "archive") return some(valueOf("-o", "--output"));
+			if (sub === "format-patch") return some(valueOf("-o", "--output-directory"));
+			if (sub === "bundle" && args[i + 1] === "create") return words.slice(1, 2);
+			return undefined;
+		}
+		default:
+			return undefined;
+	}
 }
 
 /**
@@ -2844,6 +2923,13 @@ export interface PathContext {
 	agentDir?: string;
 	/** The session plan file; exempt from protected/outside-cwd checks. */
 	planFile?: string;
+	/**
+	 * Set in auto only: top-level names under the OS temp dir this session created. Presence turns on the places auto
+	 * writes without asking (new temp entries, the plan file and subagent reports from bash).
+	 */
+	tempEntries?: readonly string[];
+	/** Directories granted for running commands in ("Yes, allow running commands in <dir>/ this session"). */
+	outsideRunDirs?: readonly string[];
 	/** Realpaths of directories whose contents the user allowed reading for this session (outside-cwd reads only; secrets still ask). */
 	outsideReadDirs?: readonly string[];
 	/**
@@ -2870,6 +2956,8 @@ function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | undefin
 	// A variable as the command (`x=sudo; $x rm y`) hides what runs: ask
 	if (rootPath.startsWith("$")) return true;
 	const root = basename(rootPath);
+	// text built at run time and executed can't be checked
+	if (root === "eval" && args.some((a) => a.includes("$") || a.includes("`"))) return true;
 	if (args.some((a) => SAFETY_OFF_FLAGS.has(a))) return true;
 	if (root === "rm" || root === "rmdir") return isDangerousRm(args, ctx.cwd, cwd, ctx.scratchDir);
 	if (root === "find" && args.includes("-delete")) return isDangerousFindDelete(args, ctx.cwd, cwd);
@@ -2896,6 +2984,42 @@ function changedDir(root: string, args: string[], cwd: string | undefined): stri
 	if (target === undefined || target === "-" || /^\+|[$*?[{`]/.test(target)) return undefined;
 	if (cwd === undefined && !/^[/~]/.test(target)) return undefined;
 	return resolvePath(target, cwd ?? "/");
+}
+
+/** How many directories a command may be in after `cd`s that can fail. */
+const MAX_POSSIBLE_DIRS = 4;
+
+/**
+ * The directories later commands may run in after `cd`/`pushd`/`popd`. A target
+ * that is not a directory now may make the `cd` fail (`cd nope || rm -rf a`,
+ * `cd nope; rm -rf a`), so the directories before it stay possible too.
+ * undefined is a directory that can't be known.
+ */
+function possibleDirs(root: string, args: string[], dirs: ReadonlyArray<string | undefined>, made: ReadonlySet<string>): Array<string | undefined> {
+	const next = new Set<string | undefined>();
+	for (const dir of dirs) {
+		const changed = changedDir(root, args, dir);
+		next.add(changed);
+		if (changed !== undefined && !made.has(changed) && !isDirectory(changed)) next.add(dir);
+	}
+	return [...next].slice(0, MAX_POSSIBLE_DIRS);
+}
+
+/** Records what a `mkdir` creates, so a later `cd` into it counts as working. */
+function noteMade(unit: readonly string[], dirs: ReadonlyArray<string | undefined>, made: Set<string>): void {
+	if (basename(unit[0] ?? "") !== "mkdir") return;
+	for (const word of unit.slice(1)) {
+		if (word.startsWith("-") || /[$*?[{`]/.test(word)) continue;
+		for (const dir of dirs) if (dir !== undefined) made.add(resolvePath(word, dir));
+	}
+}
+
+function isDirectory(path: string): boolean {
+	try {
+		return statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
 }
 
 /** Root, a top-level dir, or home. */
@@ -2975,15 +3099,19 @@ export function isDangerousCommand(command: string, ctx: PathContext): boolean {
 	if (DANGEROUS_RAW_PATTERNS.some((pattern) => pattern.test(text) || pattern.test(joined))) return true;
 	const units = scanUnits(command);
 	// units run in order: a `cd` changes where later relative paths point
-	let cwd: string | undefined = ctx.cwd;
+	let dirs: Array<string | undefined> = [ctx.cwd];
+	const made = new Set<string>();
 	for (const unit of units) {
 		const root = basename(unit[0] ?? "");
-		if (DIR_CHANGERS.has(root)) cwd = changedDir(root, unit.slice(1), cwd);
-		else if (isDangerousUnit(unit, ctx, cwd)) return true;
+		if (DIR_CHANGERS.has(root)) dirs = possibleDirs(root, unit.slice(1), dirs, made);
+		else if (dirs.some((cwd) => isDangerousUnit(unit, ctx, cwd))) return true;
+		else noteMade(unit, dirs, made);
 	}
+	// a write command naming a protected path (`mkdir .git/hooks`, `tar -C .git`)
+	if (bashWriteTargets(command, ctx, "protected").length > 0) return true;
 	if (WRITE_INDICATORS.test(text)) {
 		const words = units.flat().concat(looseUnits(text).flat());
-		if (words.some((w) => looksLikePath(w) && isProtectedPath(w, ctx))) return true;
+		if (words.some((w) => looksLikePath(w) && isProtectedPath(w, ctx) && !isSubagentArtifactPath(w, ctx))) return true;
 	}
 	return false;
 }
@@ -3015,7 +3143,7 @@ export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 					return isSecretFile(w, ctx) || globMatchesSecretFile(expanded, capped) || (!inert && globMatchesSecretOnDisk(expanded, ctx, capped));
 				});
 			});
-		}) || printsSecretVariable(command) || dumpsEnvironment(command)
+		}) || printsSecretVariable(command) || dumpsEnvironment(command) || printsCredentials(command, ctx)
 	);
 }
 
@@ -3209,6 +3337,54 @@ function dumpsEnvironment(command: string): boolean {
 		if (name === "compgen") return args.some((a) => a === "-e" || a === "-v");
 		return false;
 	});
+}
+
+/**
+ * Commands that print a credential into the output the model reads: CLI token
+ * printers, Kubernetes secrets with their values, `ps` with environments, and
+ * `node`/`perl`/`ruby` one-liners that read the environment.
+ */
+function printsCredentials(command: string, ctx?: SecretContext): boolean {
+	return scanUnits(command).some(([root = "", ...args]) => {
+		const name = basename(root) === "rtk" ? basename(args.shift() ?? "") : basename(root);
+		const words = args.filter((a) => !a.startsWith("-"));
+		const has = (...flags: string[]): boolean => args.some((a) => flags.includes(a.split("=")[0] ?? a));
+		const pair = (first: string, second: string): boolean => words.some((word, k) => word === first && words[k + 1] === second);
+		if (name === "gh") return pair("auth", "token") || (pair("auth", "status") && has("--show-token", "-t"));
+		if (name === "oc" && words.includes("whoami") && has("-t", "--show-token")) return true;
+		if (name === "oc" || name === "kubectl") {
+			if (pair("config", "view") && has("--raw", "--flatten")) return true;
+			if (pair("create", "token") || pair("sa", "get-token") || pair("serviceaccounts", "get-token")) return true;
+			const secrets = words.some((word) => /^secrets?(\/|\.|,|$)/.test(word) || word.split(",").some((part) => part === "secret" || part === "secrets"));
+			const printsValues = args.some((a, k) => /^(-o|--output=?)?(yaml|json|jsonpath|go-template|template)/.test(a.replace(/^-o=?/, "")) && (a.startsWith("-") || args[k - 1] === "-o" || args[k - 1] === "--output"));
+			return words.includes("get") && secrets && printsValues;
+		}
+		if (name === "gcloud") return pair("auth", "print-access-token") || pair("auth", "print-identity-token") || (words.includes("secrets") && words.includes("access"));
+		if (name === "aws") {
+			if (pair("configure", "export-credentials") || pair("sts", "get-session-token")) return true;
+			return pair("configure", "get") && words.some((word) => /secret|token/i.test(word));
+		}
+		if (name === "git") return pair("credential", "fill");
+		// BSD-style `e` shows each process's environment (`ps eww`, `ps auxe`); `-e` just lists every process
+		if (name === "ps") return words.some((word) => /^[auxwfe]*e[auxwfe]*$/.test(word));
+		if (/^(node|nodejs|bun|deno|perl|ruby)$/.test(name)) return args.some((a, k) => /^(-e|-p|--eval|--print|eval)$/.test(args[k - 1] ?? "") && (readsEnvironment(a) || namesSecretFile(a, ctx)));
+		return false;
+	});
+}
+
+/** A quoted path in a one-liner that is a secret file. */
+function namesSecretFile(script: string, ctx?: SecretContext): boolean {
+	return [...script.matchAll(/(["'`])([^"'`\n]+)\1/g)].some((m) => !/\s/.test(m[2] ?? "") && isSecretFile(expandHome(m[2] ?? ""), ctx));
+}
+
+/** A one-liner that dumps the environment, or reads a variable whose name looks like a credential. */
+function readsEnvironment(script: string): boolean {
+	for (const match of script.matchAll(/process\.env|Deno\.env|Bun\.env|%ENV|\$ENV\{|\bENV\b/g)) {
+		const after = script.slice(match.index + match[0].length);
+		const name = match[0] === "$ENV{" ? /^\s*["']?([A-Za-z_][A-Za-z0-9_]*)/.exec(after) : /^(?:\.|\[\s*["'])([A-Za-z_][A-Za-z0-9_]*)/.exec(after);
+		if (name === null || isSecretPrintName(name[1] ?? "")) return true;
+	}
+	return false;
 }
 
 function printsSecretVariable(command: string): boolean {
@@ -3454,30 +3630,58 @@ export function bashWritesInsideArtifactDirs(command: string, ctx: PathContext):
  * listed: auto mode is an accident guard and stays permissive for them.
  */
 export function outsideCwdBashWrites(command: string, ctx: PathContext): string[] {
+	return bashWriteTargets(command, ctx, "outside");
+}
+
+/** Words that open or continue a compound command: the command they introduce follows them. */
+const COMPOUND_LEADERS = new Set(["{", "}", "!", "if", "then", "elif", "else", "while", "until", "do", "time"]);
+
+function withoutLeaders(segment: Segment): Segment {
+	let k = 0;
+	while (k < segment.argv.length - 1 && COMPOUND_LEADERS.has(segment.argv[k] ?? "")) k++;
+	return k === 0 ? segment : { argv: segment.argv.slice(k), globs: segment.globs.slice(k) };
+}
+
+/**
+ * Literal targets of write commands and redirects with the given problem
+ * (outside the project, or a protected path), including those in `$(…)`,
+ * `sh -c`, `eval` and compound bodies.
+ */
+function bashWriteTargets(command: string, ctx: PathContext, want: TargetProblem, depth = 0): string[] {
 	const trimmed = command.trim();
-	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH) return [];
+	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH || depth > 4) return [];
 	const { text, inner } = unsubstituted(maskForAnalysis(trimmed, scratchOf(ctx)));
 	// a substitution runs its own commands: judged like a line of their own
-	const found: string[] = inner.flatMap((script) => outsideCwdBashWrites(script, ctx));
-	found.push(...redirectOutsideTargets(text, ctx));
-	const tokens = tokenize(text, scratchOf(ctx));
-	if (tokens === null) return found;
+	const found: string[] = inner.flatMap((script) => bashWriteTargets(script, ctx, want, depth + 1));
+	// protected redirect targets are caught by the protected-path scan of the whole line
+	if (want === "outside") found.push(...redirectOutsideTargets(text, ctx));
+	const parsed = tokenize(text, scratchOf(ctx));
+	// a line the tokenizer refuses (functions, `case`, subshells) is read loosely
+	const tokens = (parsed ?? scanUnits(text).map((argv) => ({ argv, globs: argv.map(() => false) }))).map(withoutLeaders);
 	const dirs = segmentDirs(tokens, ctx.cwd);
 	// a command a launcher runs (`env cp a /etc/x`, `ionice cp a /etc/x`) is judged the same way
-	const judge = (segment: Segment, dir: string | null | undefined, depth: number): void => {
+	const judge = (segment: Segment, dir: string | null | undefined, level: number): void => {
 		const blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
 		if (blocker?.effect === "write" && Array.isArray(blocker.targets)) {
 			const scratch = scratchOf(ctx);
 			const landed = landingTargets(blocker, ctx.cwd, dir, scratch);
-			if (landed.throughLinks !== undefined) found.push(landed.throughLinks.path);
+			if (want === "outside" && landed.throughLinks !== undefined) found.push(landed.throughLinks.path);
 			for (const target of [...blocker.targets, ...landed.extra]) {
-				if (targetProblem(target, ctx.cwd, dir, scratchForWriter(blocker.label, scratch)) === "outside") found.push(target.word);
+				if (targetProblem(target, ctx.cwd, dir, scratchForWriter(blocker.label, scratch)) !== want) continue;
+				if (want === "protected" || !(inRunDir(target.word, ctx, dir) || (blocker.label !== "ln" && autoWritableWord(target.word, ctx, dir)))) found.push(target.word);
 			}
 		}
-		if (depth < 4) for (const argv of runnerInner(segment.argv)) judge({ argv, globs: argv.map(() => false) }, dir, depth + 1);
+		const [root = "", ...args] = segment.argv;
+		if (parsed !== null && (SHELLS.has(basename(root)) || root === "eval")) {
+			for (const script of nestedScripts([root, ...args])) found.push(...bashWriteTargets(script, ctx, want, depth + 1));
+		}
+		if (level < 4) for (const argv of runnerInner(segment.argv)) judge({ argv, globs: argv.map(() => false) }, dir, level + 1);
 	};
 	for (const [k, segment] of tokens.entries()) judge(segment, dirs[k], 0);
-	return found;
+	for (const { words, dir } of xargsFed(trimmed, ctx, (name) => name === "touch" || name === "tee" || name === "mkdir")) {
+		for (const word of words ?? []) if (targetProblem({ word, glob: false }, ctx.cwd, dir ?? null, scratchOf(ctx)) === want) found.push(word);
+	}
+	return [...new Set(found)];
 }
 
 /**
@@ -3505,14 +3709,161 @@ function unsubstituted(command: string): { text: string; inner: string[] } {
  * be resolved), like isDangerousCommand walks them.
  */
 function unitsWithDirs(command: string, ctx: PathContext): Array<{ unit: string[]; dir: string | undefined }> {
-	let dir: string | undefined = ctx.cwd;
+	let dirs: Array<string | undefined> = [ctx.cwd];
 	const out: Array<{ unit: string[]; dir: string | undefined }> = [];
+	const made = new Set<string>();
 	for (const unit of scanUnits(command)) {
 		const root = basename(unit[0] ?? "");
-		if (DIR_CHANGERS.has(root)) dir = changedDir(root, unit.slice(1), dir);
-		else out.push({ unit, dir });
+		if (DIR_CHANGERS.has(root)) dirs = possibleDirs(root, unit.slice(1), dirs, made);
+		else {
+			for (const dir of dirs) out.push({ unit, dir });
+			noteMade(unit, dirs, made);
+		}
 	}
 	return out;
+}
+
+// ---------------------------------------------------------------------------
+// Places auto writes without asking
+// ---------------------------------------------------------------------------
+
+/**
+ * Temp entries that are never "new": caches of code that gets loaded again (pi compiles its extensions into
+ * `jiti`, so a write there can change pi-keeper itself) and other sessions' working dirs.
+ */
+const RESERVED_TEMP = /^(jiti|node-compile-cache|pi-.*|claude-.*)$/;
+
+/** The top-level name under the OS temp dir that `path` is in or is; undefined outside it, or when temp holds the project. */
+function tempTop(path: string, ctx: PathContext): { dir: string; name: string } | undefined {
+	const temp = resolve(tmpdir());
+	// a TMPDIR that is "/", home, or holds the project or pi's dir gives no allowance
+	if (temp === dirname(temp) || [homedir(), ctx.cwd, ctx.agentDir].some((held) => held !== undefined && isInside(realpathLoose(resolve(held)), realpathLoose(temp)))) return undefined;
+	if (path === temp || !isInside(path, temp)) return undefined;
+	const name = relative(temp, path).split(sep)[0] ?? "";
+	return name === "" || name === ".." || RESERVED_TEMP.test(name) ? undefined : { dir: join(temp, name), name };
+}
+
+/** True for a temp entry that does not exist yet. */
+function isAbsent(path: string): boolean {
+	try {
+		lstatSync(path);
+		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
+/**
+ * Auto only: a write target that needs no ask although it is outside the project. A new temp entry, or one this
+ * session created (still the user's own, not a link, and not leading elsewhere); the session plan file; a
+ * subagent report.
+ */
+export function isAutoWritable(target: string, ctx: PathContext): boolean {
+	if (ctx.tempEntries === undefined) return false;
+	const resolved = resolvePath(target, ctx.cwd);
+	if (ctx.planFile !== undefined && resolved === resolve(ctx.planFile)) return true;
+	if (isInsideSubagentArtifactDir(target, ctx)) return !isSecretFile(resolved, ctx);
+	const top = tempTop(resolved, ctx);
+	if (top === undefined || isSecretFile(resolved, ctx)) return false;
+	if (isAbsent(top.dir)) return true;
+	if (!ctx.tempEntries.includes(top.name)) return false;
+	try {
+		const stat = lstatSync(top.dir);
+		return !stat.isSymbolicLink() && stat.uid === process.getuid?.() && isInside(realpathLoose(resolved), realpathLoose(top.dir));
+	} catch {
+		return false;
+	}
+}
+
+/** A write target word of a command run in `dir`, judged by isAutoWritable when it can be resolved. */
+function autoWritableWord(word: string, ctx: PathContext, dir: string | null | undefined): boolean {
+	if (ctx.tempEntries === undefined || dir === null || /[$`*?[{]/.test(word)) return false;
+	return isAutoWritable(resolvePath(word, dir ?? ctx.cwd), ctx);
+}
+
+/** The temp entries a command or a written path would create: remembered once the call is allowed. */
+export function newTempEntries(command: string | undefined, path: string | undefined, ctx: PathContext): string[] {
+	const strict: PathContext = { ...ctx, tempEntries: undefined };
+	const words = command !== undefined ? bashWriteTargets(command, strict, "outside") : path !== undefined ? [path] : [];
+	const names = words.flatMap((word) => {
+		const top = /[$`*?[{]/.test(word) ? undefined : tempTop(resolvePath(word, ctx.cwd), ctx);
+		return top !== undefined && isAbsent(top.dir) ? [top.name] : [];
+	});
+	return [...new Set(names)];
+}
+
+// ---------------------------------------------------------------------------
+// Commands run in another directory (auto mode asks)
+// ---------------------------------------------------------------------------
+
+/** Runners whose flag moves the directory they work in: `git -C d`, `make -C d`, `npm --prefix d`. */
+const DIR_FLAGS: Record<string, readonly string[]> = { git: ["-C"], make: ["-C", "--directory"], env: ["-C", "--chdir"], npm: ["--prefix"], pnpm: ["-C", "--dir"], yarn: ["--cwd"] };
+
+function flaggedDir(unit: readonly string[], dir: string | undefined): string | undefined {
+	const flags = DIR_FLAGS[basename(unit[0] ?? "")];
+	if (flags === undefined) return dir;
+	let at = dir;
+	for (let i = 1; i < unit.length; i++) {
+		const word = unit[i] ?? "";
+		const flag = flags.find((f) => word === f || word.startsWith(`${f}=`));
+		if (flag === undefined) continue;
+		const value = word === flag ? unit[++i] : word.slice(flag.length + 1);
+		if (value !== undefined && !/[$*?[{`]/.test(value) && at !== undefined) at = resolvePath(value, at);
+	}
+	return at;
+}
+
+/** True when `path` is in the project (the cwd, or the git repository it is in), the scratch dir, the OS temp dir or a directory granted for running. */
+function isRunnableDir(path: string, ctx: PathContext): boolean {
+	const real = realpathLoose(path);
+	if (isInside(real, realpathLoose(resolve(ctx.cwd))) || isInTempDir(real)) return true;
+	// started in a subfolder: building from the repository root is still this project
+	const repo = gitRepoRootOf(ctx.cwd);
+	if (repo !== undefined && isInside(real, repo)) return true;
+	const scratch = scratchOf(ctx);
+	if (scratch !== undefined && isInsideScratch(path, scratch)) return true;
+	return (ctx.outsideRunDirs ?? []).some((dir) => isInside(real, dir));
+}
+
+/**
+ * Directories outside the project where a command that is not read-only runs
+ * (`cd ../other && make`, `git -C ~/repo commit`). A read grant never covers
+ * them: running is not reading.
+ */
+export function outsideRunTargets(command: string, ctx: PathContext): string[] {
+	const found = new Set<string>();
+	// `env -C dir cmd` loses its flag when the launcher is stripped, and a file flag names the project it works on
+	const named = [
+		...[...command.matchAll(/\benv\s+(?:-C\s*|--chdir[= ])([^\s;&|'"$]+)/g)].map((m) => m[1] ?? ""),
+		...[...command.matchAll(/\b(?:cargo\b[^;&|]*--manifest-path|docker\s+compose\b[^;&|]*\s(?:-f|--file))[= ]\s*([^\s;&|'"$]+)/g)].map((m) => dirname(m[1] ?? "")),
+	];
+	for (const word of named) {
+		const at = resolvePath(word, ctx.cwd);
+		if (isDirectory(at) && !isRunnableDir(at, ctx)) found.add(realpathLoose(at));
+	}
+	for (const { unit, dir } of unitsWithDirs(command, ctx)) {
+		const at = flaggedDir(unit, dir);
+		if (at === undefined || isRunnableDir(at, ctx)) continue;
+		// git is judged as if the repository were granted: a `log` or `status` there stays a read
+		if (segmentBlocker({ argv: [...unit], globs: unit.map(() => false) }, ctx.cwd, scratchOf(ctx), false, at, undefined, [at]) !== undefined) found.add(realpathLoose(at));
+	}
+	return [...found];
+}
+
+/** The directories a "run commands in <dir>/" grant may name: existing ones, never "/", home or its ancestors. */
+export function runGrantDirs(command: string, ctx: PathContext): string[] | undefined {
+	const dirs = outsideRunTargets(command, ctx);
+	const home = realpathLoose(homedir());
+	const grantable = dirs.filter((dir) => isDirectory(dir) && !isInside(home, dir));
+	return dirs.length > 0 && grantable.length === dirs.length ? grantable : undefined;
+}
+
+/** True when a write or removal target lands inside a directory granted for running commands. */
+function inRunDir(word: string, ctx: PathContext, dir: string | null | undefined): boolean {
+	const dirs = ctx.outsideRunDirs ?? [];
+	if (dirs.length === 0 || dir === null || /[$`*?[{]/.test(word)) return false;
+	const real = realpathLoose(resolvePath(word, dir ?? ctx.cwd));
+	return dirs.some((granted) => real !== granted && isInside(real, granted));
 }
 
 // ---------------------------------------------------------------------------
@@ -3520,7 +3871,16 @@ function unitsWithDirs(command: string, ctx: PathContext): Array<{ unit: string[
 // ---------------------------------------------------------------------------
 
 /** Commands that delete what their operands name. */
-const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred"]);
+const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred", "rimraf", "del", "del-cli"]);
+
+/** `npx rimraf d`, `pnpm dlx rimraf d`: the package runner's words before the tool it runs. */
+function pastPackageRunner(unit: readonly string[]): readonly string[] {
+	const head = basename(unit[0] ?? "");
+	let k = head === "npx" || head === "bunx" ? 1 : (head === "pnpm" || head === "yarn") && unit[1] === "dlx" ? 2 : 0;
+	if (k === 0) return unit;
+	while (k < unit.length && (unit[k] ?? "").startsWith("-")) k++;
+	return unit.slice(k);
+}
 
 /** The operands of a command line: words that aren't flags, and everything after `--`. */
 function operandsOf(args: readonly string[]): string[] {
@@ -3584,6 +3944,76 @@ function gitDestructiveDirs(args: readonly string[], dir: string | undefined): A
 	return [where, ...dirs];
 }
 
+/** Pipeline stages that only pass on lines of their input: the file list comes from further back. */
+const LINE_FILTERS = new Set(["grep", "head", "tail", "sort", "uniq", "tac"]);
+
+/** The paths a producer stage lists, as words to judge; undefined when they can't be known. */
+function producedPaths(argv: readonly string[]): string[] | undefined {
+	const unit = argv[0] === "rtk" ? argv.slice(1) : argv;
+	const name = basename(unit[0] ?? "");
+	const args = unit.slice(1);
+	const operands = args.filter((a) => !a.startsWith("-"));
+	if (name === "find") {
+		// following links can list files anywhere
+		if (args.includes("-L") || args.includes("-follow")) return undefined;
+		const stop = args.findIndex((a) => a.startsWith("-") || a === "(" || a === "!");
+		const roots = args.slice(0, stop === -1 ? args.length : stop);
+		return roots.length > 0 ? roots : ["."];
+	}
+	if (name === "git") return args[0] === "ls-files" || (args[0] === "diff" && args.includes("--name-only")) ? ["."] : undefined;
+	if (name === "ls") return operands.length > 0 ? operands : ["."];
+	// `rg -l pat dir`, `grep -rl pat dir`: the pattern is first, the rest are where the names come from
+	if ((name === "rg" || name === "grep") && args.some((a) => /^(-[a-zA-Z]*l[a-zA-Z]*|--files-with-matches|--files)$/.test(a))) {
+		const roots = args.includes("--files") ? operands : operands.slice(1);
+		return roots.length > 0 ? roots : ["."];
+	}
+	if (name === "echo" || (name === "printf" && operands.every((a) => !a.includes("%")))) return operands;
+	return undefined;
+}
+
+/**
+ * Commands that get their operands from stdin through `xargs`, with the paths
+ * the pipeline feeds them (undefined when those can't be known).
+ */
+function xargsFed(command: string, ctx: PathContext, wanted: (name: string) => boolean): Array<{ name: string; words: string[] | undefined; dir: string | undefined }> {
+	const out: Array<{ name: string; words: string[] | undefined; dir: string | undefined }> = [];
+	const tokens = command.includes("xargs") ? lexLine(command) : null;
+	if (tokens === null) return out;
+	let dir: string | undefined = ctx.cwd;
+	let stages: string[][] = [[]];
+	const flush = (): void => {
+		for (const [k, stage] of stages.entries()) {
+			const x = stage.findIndex((w) => basename(w) === "xargs");
+			if (x === -1) continue;
+			const inner = stripPrefixes(stage.slice(x), stage.slice(x).map(() => false), false)?.argv ?? [];
+			const name = basename(inner[0] === "rtk" ? (inner[1] ?? "") : (inner[0] ?? ""));
+			if (!wanted(name)) continue;
+			let words: string[] | undefined;
+			for (let back = k - 1; back >= 0; back--) {
+				const producer = stages[back] ?? [];
+				const head = basename(producer[0] ?? "");
+				// a filter reading only stdin: no file operand beyond grep's pattern
+				if (back > 0 && LINE_FILTERS.has(head) && producer.slice(1).filter((a) => !a.startsWith("-")).length <= (head === "grep" ? 1 : 0)) continue;
+				words = producedPaths(producer);
+				break;
+			}
+			out.push({ name, words, dir });
+		}
+		const first = stages.length === 1 ? stages[0] : undefined;
+		if (first !== undefined && DIR_CHANGERS.has(basename(first[0] ?? ""))) dir = changedDir(basename(first[0] ?? ""), first.slice(1), dir);
+		stages = [[]];
+	};
+	for (const token of tokens) {
+		if ("word" in token) stages[stages.length - 1]?.push(token.word);
+		else if ("op" in token) {
+			if (token.op === "|" || token.op === "|&") stages.push([]);
+			else flush();
+		}
+	}
+	flush();
+	return out;
+}
+
 /**
  * Targets of deleting or overwriting commands that are outside the project
  * (see destructiveOutside), for auto mode's "asks every time" rule:
@@ -3598,9 +4028,14 @@ function gitDestructiveDirs(args: readonly string[], dir: string | undefined): A
 export function outsideDestructiveTargets(command: string, ctx: PathContext): string[] {
 	const found: string[] = [];
 	const check = (word: string, dir: string | undefined): void => {
-		if (destructiveOutside(word, ctx, dir)) found.push(word);
+		if (destructiveOutside(word, ctx, dir) && !inRunDir(word, ctx, dir)) found.push(word);
 	};
-	for (const { unit, dir } of unitsWithDirs(command, ctx)) {
+	for (const { words, dir } of xargsFed(command, ctx, (name) => REMOVERS.has(name) || name === "truncate" || name === "mv")) {
+		if (words === undefined) found.push("(targets unknown)");
+		else for (const word of words) check(word, dir);
+	}
+	for (const { unit: typed, dir } of unitsWithDirs(command, ctx)) {
+		const unit = pastPackageRunner(typed);
 		const name = basename(unit[0] ?? "");
 		const args = unit.slice(1);
 		if (REMOVERS.has(name)) {
@@ -4328,7 +4763,7 @@ function redirectOutsideTargets(command: string, ctx: PathContext): string[] {
 	const outside = (target: string): boolean => {
 		const known = judged.get(target);
 		if (known !== undefined) return known;
-		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === "outside");
+		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === "outside" && !inRunDir(target, ctx, dir) && !autoWritableWord(target, ctx, dir));
 		judged.set(target, result);
 		return result;
 	};
@@ -4423,6 +4858,13 @@ export function secretUploads(command: string, ctx: PathContext): string[] {
 	const found: string[] = [];
 	for (const { unit, dir } of unitsWithDirs(command, ctx)) {
 		const name = basename(unit[0] ?? "");
+		// `scp -r . host:/x` sends whatever secret the tree holds
+		if (name === "scp" && unit.slice(1).some((a) => /^-[a-zA-Z0-9]*r/.test(a)) && /^[^/]*:/.test(unit.at(-1) ?? "")) {
+			for (const source of unit.slice(1, -1).filter((a) => !a.startsWith("-") && !/^[^/]*:/.test(a))) {
+				const { secrets } = secretFilesUnder(resolvePath(source, dir ?? ctx.cwd), ctx, scanSearch("grep", ["-r", "x"]));
+				found.push(...secrets);
+			}
+		}
 		const files = name === "curl" ? curlUploadFiles(unit.slice(1)) : name === "wget" ? wgetUploadFiles(unit.slice(1)) : [];
 		for (const file of files) {
 			const path = expandHome(file);

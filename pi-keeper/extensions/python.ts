@@ -1344,6 +1344,24 @@ function shadowProblem(runDir: string, names: ReadonlySet<string>): string | und
 	return undefined;
 }
 
+/**
+ * A python3 the hazard scan may parse with: the first on an absolute PATH entry outside the run directory
+ * (never the project's own venv, which agents can write). The script is only parsed, so it need not be the
+ * interpreter the command names.
+ */
+export function hazardInterpreter(pathEnv: string, runDir: string): string | undefined {
+	const dir = resolve(runDir);
+	for (const entry of pathEnv.split(":")) {
+		if (!isAbsolute(entry)) continue;
+		const file = join(entry, "python3");
+		if (!isExecutable(file)) continue;
+		const real = realOr(file);
+		if (inside(file, dir) || inside(real, realOr(dir)) || isKeeperTempPath(file) || isKeeperTempPath(real)) continue;
+		return file;
+	}
+	return undefined;
+}
+
 export function analyzePythonScript(script: string, options: AnalyzeOptions): PythonVerdict {
 	for (const key of Object.keys(options.env)) {
 		if (key.startsWith("PYTHON")) return { ok: false, problem: PYTHON_PROBLEMS.pythonEnv(key) };

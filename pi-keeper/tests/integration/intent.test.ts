@@ -91,7 +91,7 @@ async function expectDenied(h: Harness, tool: string, input: Record<string, unkn
 }
 
 const bash = (command: string): Record<string, unknown> => ({ command });
-const noRemember = (d: DialogRecord): void => assert.ok(!d.options.some((o) => /for this session|in this project/.test(o)), `no remember option: ${JSON.stringify(d.options)}`);
+const noRemember = (d: DialogRecord): void => assert.ok(!d.options.some((o) => /for this session|in this project/.test(o) && !o.startsWith("Yes, allow reads outside")), `no remember option: ${JSON.stringify(d.options)}`);
 
 /** Adds a session rule through "Allow a different command pattern…" > "Type a pattern…" on an `npm test` ask. */
 async function grantSession(h: Harness, pattern: string): Promise<void> {

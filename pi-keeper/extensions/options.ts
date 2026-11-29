@@ -37,6 +37,12 @@ export function projectReadGrantLabel(dirs: readonly string[]): string {
 export function fetchGrantLabel(hosts: readonly string[]): string {
 	return `Yes, and allow fetching from ${hosts.map((h) => sanitizeForTerminal(h)).join(", ")} this session`;
 }
+/** "Yes, allow running commands in <dir>/ this session": a command that is not read-only, run in another directory. */
+export function runGrantLabel(dirs: readonly string[]): string {
+	const shown = dirs.slice(0, 2).map((d) => sanitizeForTerminal(d.endsWith("/") ? d : `${d}/`));
+	const more = dirs.length > 2 ? ` (+${dirs.length - 2} more)` : "";
+	return `Yes, allow running commands in ${shown.join(", ")}${more} this session`;
+}
 /** "Yes, and allow git in <repo>/ this session": a cd into another git repository, for the repo roots it runs git in (see gitGrantRoots). */
 export function gitGrantLabel(roots: readonly string[]): string {
 	const shown = roots.slice(0, 2).map((d) => sanitizeForTerminal(d.endsWith("/") ? d : `${d}/`));
@@ -91,6 +97,8 @@ export interface DialogOptionsInput {
 	projectFetchGrantLabel?: string;
 	/** "Yes, and allow git in <repo>/ this session" label; undefined when no repo grant would remove the ask. */
 	gitGrantLabel?: string;
+	/** `runGrantLabel(...)`; undefined unless the ask is about running in another directory. */
+	runGrantLabel?: string;
 	/** `toolGrantLabel(...)`; undefined unless the call is a tool or gateway call with a grantable key that fell to default mode's fallback. */
 	toolGrantLabel?: string;
 	/** `projectToolGrantLabel(...)`; undefined unless project approvals are on as well. */
@@ -129,6 +137,9 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.fetchGrantLabel !== undefined) primary.push(input.fetchGrantLabel);
 	if (input.projectFetchGrantLabel !== undefined) primary.push(input.projectFetchGrantLabel);
 	if (input.gitGrantLabel !== undefined) primary.push(input.gitGrantLabel);
+	if (input.runGrantLabel !== undefined) primary.push(input.runGrantLabel);
+	// all outside reads for the session, one choice away like the per-directory grant
+	if (input.ruleMatch === "outsideCwdRead") primary.push(ALLOW_OUTSIDE_READS);
 	if (input.toolGrantLabel !== undefined) primary.push(input.toolGrantLabel);
 	if (input.projectToolGrantLabel !== undefined) primary.push(input.projectToolGrantLabel);
 	if (input.loopGlobsGrant === true && input.mode !== "auto") primary.push(input.sharedEdits === true ? ALLOW_LOOP_GLOBS_SHARED : ALLOW_LOOP_GLOBS);
@@ -137,8 +148,6 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	primary.push(REJECT);
 
 	const secondary = input.feedback === false ? [] : [REJECT_WITH_FEEDBACK];
-	// all outside reads for the session: behind More…, the per-directory grant is the first choice
-	if (input.ruleMatch === "outsideCwdRead") secondary.push(ALLOW_OUTSIDE_READS);
 	if (input.hasLadder) secondary.push(OTHER_PATTERN);
 	if (canSwitch) secondary.push(SWITCH_TO_AUTO);
 

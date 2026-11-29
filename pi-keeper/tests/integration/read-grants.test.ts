@@ -62,7 +62,7 @@ describe("directory-scoped outside reads", () => {
 		h.answer(ASK, `Yes, and allow reading from ${data}/ this session`);
 		assert.equal((await h.tool("read", { path: join(data, "a.txt") })).blocked, false);
 		const first = h.dialogs[0];
-		assert.deepEqual(first.options, ["Yes", `Yes, and allow reading from ${data}/ this session`, "No", "More…"]);
+		assert.deepEqual(first.options, ["Yes", `Yes, and allow reading from ${data}/ this session`, "Yes, allow reads outside the working directory for this session", "No", "No, and tell pi what to do instead"]);
 		const count = h.dialogs.length;
 		// sibling, subdirectory, and a bash read: no dialog
 		assert.equal((await h.tool("read", { path: join(data, "sub", "b.txt") })).blocked, false);
@@ -176,9 +176,9 @@ describe("directory-scoped outside reads", () => {
 		await h.session();
 		h.answer(ASK, "Yes");
 		await h.tool("read", { path: "/" });
-		assert.deepEqual(h.dialogs[0].options, ["Yes", "No", "More…"]);
+		assert.deepEqual(h.dialogs[0].options, ["Yes", "Yes, allow reads outside the working directory for this session", "No", "No, and tell pi what to do instead"]);
 		h.answer(ASK, "Yes");
 		await h.tool("bash", { command: "ls ~" });
-		assert.deepEqual(h.dialogs[1].options, ["Yes", "No", "More…"]);
+		assert.deepEqual(h.dialogs[1].options, ["Yes", "Yes, allow reads outside the working directory for this session", "No", "No, and tell pi what to do instead"]);
 	});
 });

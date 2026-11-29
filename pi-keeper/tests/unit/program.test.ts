@@ -91,7 +91,7 @@ table("assignments: near-miss and twin per rule", [
 	// names
 	["_=a; cat $_", { problem: PROBLEMS.nameUnderscore }],
 	["_a=a; cat $_a", { text: "cat a" }],
-	["X=a; cat $X", { problem: PROBLEMS.nameForm("X") }],
+	["XY=a; cat $XY", { problem: PROBLEMS.nameForm("XY") }],
 	["path=a; cat $path", { problem: PROBLEMS.nameSpecial("path") }],
 	["paths=a; cat $paths", { text: "cat a" }],
 	["cdpath=a; cd b", { problem: PROBLEMS.nameSpecial("cdpath") }],
@@ -277,7 +277,7 @@ test("loop limits", () => {
 
 table("for loops: rules on the loop itself", [
 	// names
-	["for X in a; do cat $X; done", { problem: PROBLEMS.nameForm("X") }],
+	["for XY in a; do cat $XY; done", { problem: PROBLEMS.nameForm("XY") }],
 	["for path in a; do cat $path; done", { problem: PROBLEMS.nameSpecial("path") }],
 	["for _ in a; do cat; done", { problem: PROBLEMS.nameUnderscore }],
 	["x=a; for x in b; do cat $x; done", { problem: PROBLEMS.rebind("x") }],
@@ -725,7 +725,7 @@ test("python: a `<<` that is not a python segment keeps its refusal", { skip: ha
 
 test("python: a path that cannot be quoted refuses", { skip: hasPython ? false : "python3 is not installed" }, () => {
 	pyCheck(`python3 -c 'print(open("a b").read())'`, { text: "cat -- 'a b'" });
-	pyCheck(`python3 -c 'print(open("a(1)").read())'`, { problem: PROBLEMS.brackets });
+	pyCheck(`python3 -c 'print(open("a(1)").read())'`, { text: "cat -- 'a(1)'" });
 	pyCheck(`python3 -c 'import glob; print(glob.glob("a b/*"))'`, { problem: PROBLEMS.pyPath("a b/*") });
 });
 

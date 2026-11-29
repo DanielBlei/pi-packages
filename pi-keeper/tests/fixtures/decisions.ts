@@ -130,7 +130,7 @@ export const ENTRIES: Entry[] = [
 	{ id: "pos/cond-binding", command: () => "x=d; cat $x/f", today: { default: x("ask", "fallback", /sets `x=/), auto: x("allow", "fallback", /sets `x=/), plan: x("ask", "unapprovedBash", /sets `x=/) }, twin: "near/cond-binding" },
 	{ id: "near/name-underscore", command: () => "_=src; ls \"$_\"", today: { default: x("ask", "fallback", /sets `_=/), auto: x("allow", "fallback", /sets `_=/), plan: x("ask", "unapprovedBash", /sets `_=/) }, guard: true, twin: "pos/name-underscore" },
 	{ id: "pos/name-underscore", command: () => "s=src; ls \"$s\"", today: { default: x("ask", "fallback", /sets `s=/), auto: x("allow", "fallback", /sets `s=/), plan: x("ask", "unapprovedBash", /sets `s=/) }, twin: "near/name-underscore" },
-	{ id: "near/name-uppercase", command: () => "D=src; ls \"$D\"", today: { default: x("ask", "fallback", /sets `D=/), auto: x("allow", "fallback", /sets `D=/), plan: x("ask", "unapprovedBash", /sets `D=/) }, guard: true, twin: "pos/name-uppercase" },
+	{ id: "near/name-uppercase", command: () => "DD=src; ls \"$DD\"", today: { default: x("ask", "fallback", /sets `DD=/), auto: x("allow", "fallback", /sets `DD=/), plan: x("ask", "unapprovedBash", /sets `DD=/) }, guard: true, twin: "pos/name-uppercase" },
 	{ id: "pos/name-uppercase", command: () => "d=src; ls \"$d\"", today: { default: x("ask", "fallback", /sets `d=/), auto: x("allow", "fallback", /sets `d=/), plan: x("ask", "unapprovedBash", /sets `d=/) }, twin: "near/name-uppercase" },
 	{ id: "near/name-path", command: () => "path=src; ls \"$path\"", today: { default: x("ask", "fallback", /sets `path=/), auto: x("allow", "fallback", /sets `path=/), plan: x("ask", "unapprovedBash", /sets `path=/) }, guard: true, twin: "pos/name-path" },
 	{ id: "pos/name-path", command: () => "p=src; ls \"$p\"", today: { default: x("ask", "fallback", /sets `p=/), auto: x("allow", "fallback", /sets `p=/), plan: x("ask", "unapprovedBash", /sets `p=/) }, twin: "near/name-path" },
@@ -250,7 +250,7 @@ const AFTER_3B: Record<string, Partial<Record<ModeName, Expect>>> = {
 	"pos/cond-binding": { default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") },
 	"near/name-underscore": { default: x("ask", "fallback", /Why: `_` is a special shell variable\./), auto: x("allow", "fallback", /Why: `_` is a special shell variable\./), plan: x("ask", "unapprovedBash", /Why: `_` is a special shell variable\./) },
 	"pos/name-underscore": { default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") },
-	"near/name-uppercase": { default: x("ask", "fallback", /Why: `D` is not a plain lowercase variable name\./), auto: x("allow", "fallback", /Why: `D` is not a plain lowercase variable name\./), plan: x("ask", "unapprovedBash", /Why: `D` is not a plain lowercase variable name\./) },
+	"near/name-uppercase": { default: x("ask", "fallback", /Why: `DD` is not a plain lowercase variable name\./), auto: x("allow", "fallback", /Why: `DD` is not a plain lowercase variable name\./), plan: x("ask", "unapprovedBash", /Why: `DD` is not a plain lowercase variable name\./) },
 	"pos/name-uppercase": { default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") },
 	"near/name-path": { default: x("ask", "fallback", /Why: `path` is a special shell variable\./), auto: x("allow", "fallback", /Why: `path` is a special shell variable\./), plan: x("ask", "unapprovedBash", /Why: `path` is a special shell variable\./) },
 	"pos/name-path": { default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") },
@@ -400,7 +400,7 @@ ENTRIES.push(
 	{ id: "oc/projects", command: () => "oc projects", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, after: [{ phase: "oc", default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") }] },
 	{ id: "oc/project", command: () => "oc project", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, after: [{ phase: "oc", default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") }] },
 	{ id: "oc/api-resources", command: () => "oc api-resources", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, after: [{ phase: "oc", default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") }] },
-	{ id: "oc/whoami-token", command: () => "oc whoami -t", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, guard: true, after: [{ phase: "oc", default: x("ask", "fallback", /Why: `oc whoami` with -t or --show-token prints your login token\./), auto: x("allow", "fallback", /Why: `oc whoami` with -t or --show-token prints your login token\./), plan: x("ask", "unapprovedBash", /Why: `oc whoami` with -t or --show-token prints your login token\./) }] },
+	{ id: "oc/whoami-token", command: () => "oc whoami -t", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, guard: true, after: [{ phase: "oc", default: x("ask", "fallback", /Why: `oc whoami` with -t or --show-token prints your login token\./), auto: x("allow", "fallback", /Why: `oc whoami` with -t or --show-token prints your login token\./), plan: x("ask", "unapprovedBash", /Why: `oc whoami` with -t or --show-token prints your login token\./) }, { phase: "holes", default: x("ask", "secretBash", /Why: `oc whoami` with -t or --show-token prints your login token\./), auto: x("ask", "secretBash", /Why: `oc whoami` with -t or --show-token prints your login token\./), plan: x("ask", "unapprovedBash", /Why: `oc whoami` with -t or --show-token prints your login token\./) }] },
 	{ id: "oc/project-switch", command: () => "oc project demo", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, guard: true, after: [{ phase: "oc", default: x("ask", "fallback", /Why: `oc project` with a name switches the project and writes the kubeconfig\./), auto: x("allow", "fallback", /Why: `oc project` with a name switches the project and writes the kubeconfig\./), plan: x("ask", "unapprovedBash", /Why: `oc project` with a name switches the project and writes the kubeconfig\./) }] },
 	{ id: "oc/get-secret", command: () => "oc get secret db", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, guard: true, after: [{ phase: "oc", default: x("ask", "fallback", /Why: `oc get` of Secrets prints credentials\./), auto: x("allow", "fallback", /Why: `oc get` of Secrets prints credentials\./), plan: x("ask", "unapprovedBash", /Why: `oc get` of Secrets prints credentials\./) }] },
 	{ id: "oc/login", command: () => "oc login", today: { default: x("ask", "fallback", /Why: `oc` isn't on the read-only list\./), auto: x("allow", "fallback", /Why: `oc` isn't on the read-only list\./), plan: x("ask", "unapprovedBash", /Why: `oc` isn't on the read-only list\./) }, guard: true, after: [{ phase: "oc", default: x("ask", "fallback", /Why: `oc login` isn't a read-only oc command\./), auto: x("allow", "fallback", /Why: `oc login` isn't a read-only oc command\./), plan: x("ask", "unapprovedBash", /Why: `oc login` isn't a read-only oc command\./) }] },
@@ -465,4 +465,42 @@ const AFTER_PIPE = ENTRIES.find((e) => e.id === "py/after-pipe");
 if (AFTER_PIPE !== undefined) {
 	const why = /^Why: `python3` after a pipe is analyzed only as `cat <<'EOF' \| python3`, any other producer feeds it input that is not in the command\./;
 	(AFTER_PIPE.after ??= []).push({ phase: "py-forms", default: x("ask", "fallback", why), auto: x("allow", "fallback", why), plan: x("ask", "unapprovedBash", why) });
+}
+
+/** Phase "holes": in auto, `rm "$f"` over literal words is judged as the removals it runs, which stay in the project. */
+for (const entry of ENTRIES) {
+	if (entry.id !== "loop/write-body") continue;
+	(entry.after ??= []).push({ phase: "holes", auto: x("allow", "fallback", /Why: `rm` isn't on the read-only list\./) });
+}
+
+/** Phase "holes": auto writes a new entry under the OS temp dir. */
+for (const entry of ENTRIES) {
+	if (entry.id !== "base/rg-tmp") continue;
+	delete entry.guard;
+	(entry.after ??= []).push({ phase: "holes", auto: x("allow", "fallback", entry.after?.at(-1)?.auto?.why ?? entry.today.auto.why) });
+}
+
+/** Phase "holes": brackets inside quotes no longer refuse an expansion; the single-quoted `$x` stays literal. */
+for (const entry of ENTRIES) {
+	if (entry.id !== "assign/awk-single-quote") continue;
+	(entry.after ??= []).push({ phase: "holes", default: x("allow", "readOnlyBash"), auto: x("allow", "fallback"), plan: x("allow", "readOnlyBash") });
+}
+
+/** Phase "holes": a project deny holds in every mode, also over a command a variable builds. */
+for (const entry of ENTRIES) {
+	if (entry.id !== "strict/project-deny-through-var") continue;
+	const why = /Why: `terraform` isn't on the read-only list\./;
+	(entry.after ??= []).push({ phase: "holes", default: x("deny", "projectDeny", why), auto: x("deny", "projectDeny", why), plan: x("deny", "projectDeny", why) });
+}
+
+/** Phase "holes": in auto an outside read inside inline python asks once, like `cat /etc/hosts`. */
+for (const entry of ENTRIES) {
+	if (entry.id !== "py/read-etc") continue;
+	(entry.after ??= []).push({ phase: "holes", auto: x("ask", "outsideCwdRead", entry.after?.at(-1)?.auto?.why ?? entry.today.auto.why) });
+}
+
+/** Phase "holes": a script the strict analyzer refuses (here: no run directory) still has its secret read seen. */
+for (const entry of ENTRIES) {
+	if (entry.id !== "py/read-env" && entry.id !== "py/cat-pipe-secret") continue;
+	(entry.after ??= []).push({ phase: "holes", auto: x("ask", "secretBash", entry.after?.at(-1)?.auto?.why ?? entry.today.auto.why) });
 }

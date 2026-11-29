@@ -109,6 +109,8 @@ import {
 	fetchGrantHosts,
 	hasRemoval,
 	gitGrantRoots,
+	runGrantDirs,
+	newTempEntries,
 	gitRepoRootOf,
 	isSubagentOutputPath,
 	patternLadder,
@@ -233,6 +235,7 @@ import {
 	fetchGrantLabel,
 	projectFetchGrantLabel,
 	gitGrantLabel,
+	runGrantLabel,
 	toolGrantLabel,
 	projectToolGrantLabel,
 	SWITCH_TO_AUTO,
@@ -384,6 +387,7 @@ const ASK_HINTS: Partial<Record<string, string>> = {
 	outsideCwdRead: "Reads outside the working directory.",
 	outsideCwdBashWrite: "Writes outside the working directory.",
 	outsideCwdDestructive: "Deletes or overwrites outside the working directory, or a target that can't be checked.",
+	outsideCwdRun: "Runs in a directory outside the working directory.",
 	secretSearch: "A recursive search could read secret files (.env, private keys, credential files) that git does not track.",
 	secretUpload: "Uploads a secret file (.env, private key, credential file).",
 	unapprovedBash: "Plan mode: approve only if it is needed to gather context for the plan.",
@@ -654,7 +658,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const hosts = [...grants.fetchHosts, ...(shared?.fetchHosts ?? []), ...project.fetchHosts];
 		// git repos granted in this session, and the parent's (a child): git in them is judged like git in the cwd's repo
 		const gitRepos = [...grants.gitRepos, ...(shared?.gitRepos ?? [])];
-		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan", outsideReadDirs: dirs, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
+		// directories granted for running commands in; running covers reading there
+		const runDirs = [...grants.runDirs, ...(shared?.runDirs ?? [])];
+		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan", outsideReadDirs: [...dirs, ...runDirs], outsideRunDirs: runDirs, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
 	}
 
 	/** The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. */
@@ -845,7 +851,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 	/** This session's own grants (a parent's; what it relays and publishes to its children). */
 	function ownGrants(cwd: string | undefined): SessionGitRules {
-		return { prefixes: grants.prefixes, exact: grants.exact, edits: sessionEdits, outsideReads: grants.outsideReadsAllowed, outsideReadDirs: grants.outsideReadDirs, fetchHosts: grants.fetchHosts, gitRepos: grants.gitRepos, loopGlobs: grants.loopGlobs, pythonWhile: grants.pythonWhile, tools: grants.tools, ...(cwd !== undefined ? { cwd } : {}), ...(parentThinking !== undefined ? { thinking: parentThinking } : {}) };
+		return { prefixes: grants.prefixes, exact: grants.exact, edits: sessionEdits, outsideReads: grants.outsideReadsAllowed, outsideReadDirs: grants.outsideReadDirs, fetchHosts: grants.fetchHosts, gitRepos: grants.gitRepos, runDirs: grants.runDirs, tempEntries: grants.tempEntries, loopGlobs: grants.loopGlobs, pythonWhile: grants.pythonWhile, tools: grants.tools, ...(cwd !== undefined ? { cwd } : {}), ...(parentThinking !== undefined ? { thinking: parentThinking } : {}) };
 	}
 
 	/** This session's thinking level, from the harness (the session's own level wins over the event copy). */
@@ -908,6 +914,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			// the project's trusted BashExact entries apply everywhere (strictest wins in rules.ts)
 			rememberedVerbatim: [...(remote ? [] : grants.verbatim), ...(project.allow.verbatim ?? [])],
 			readOnlyTools: config.readOnlyTools,
+			tempEntries: [...grants.tempEntries, ...(shared?.tempEntries ?? [])],
 			outsideReadsAllowed: grants.outsideReadsAllowed || (shared?.outsideReads ?? false),
 			sessionEdits: sessionEdits || (shared?.edits ?? false),
 			// a background request is judged in the parent, with the parent's own grant (the request carries none)
@@ -1049,6 +1056,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			grantReadDirs: (dirs) => addReadDirs(dirs),
 			grantFetchHosts: (hosts) => addFetchHosts(hosts),
 			grantGitRepos: (roots) => addGitRepos(roots),
+			grantRunDirs: (dirs) => addRunDirs(dirs),
 			grantLoopGlobs: () => {
 				grants.allowLoopGlobs();
 				syncGrants();
@@ -1252,6 +1260,16 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			if (typeof root !== "string" || !isAbsolute(root)) continue;
 			const real = gitRepoRootOf(root);
 			if (real !== undefined) grants.addGitRepo(real);
+		}
+		syncGrants();
+	}
+
+	/** Add granted run directories (deduplicated). Checked again like the read dirs: never "/", home or its ancestors. */
+	function addRunDirs(dirs: readonly string[]): void {
+		for (const dir of dirs) {
+			if (typeof dir !== "string" || !isAbsolute(dir)) continue;
+			const real = readGrantDir(dir, "/");
+			for (const granted of real ?? []) grants.addRunDir(granted);
 		}
 		syncGrants();
 	}
@@ -1760,6 +1778,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// a cd into another git repository (CD_GIT_REASON): offer its repo roots; only where a plain bash ask or the default fallback reaches
 		const gitContext = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? pathContext(ctx, subject) : undefined;
 		const gitRoots = gitContext ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(gitContext), gitContext.gitRepos) : undefined;
+		// a command run in another directory: offer that directory for the session
+		const runDirs = decision.rule?.match === "outsideCwdRun" && call.toolName === "bash" ? runGrantDirs(commandOf(call.input), pathContext(ctx, subject)) : undefined;
 		// a `for` loop over a glob that only the loop-glob grant keeps from running: offer the grant when a dry run with it would allow
 		const loopGlobsOffer = offerLoopGlobs(call, decision, ctx, subject);
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
@@ -1778,6 +1798,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			fetchGrantLabel: hostGrant === undefined ? undefined : fetchGrantLabel(hostGrant),
 			projectFetchGrantLabel: hostGrant === undefined || !config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),
 			gitGrantLabel: gitRoots === undefined ? undefined : gitGrantLabel(gitRoots),
+			runGrantLabel: runDirs === undefined ? undefined : runGrantLabel(runDirs),
 			toolGrantLabel: toolOffer === undefined ? undefined : toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child),
 			projectToolGrantLabel: toolOffer === undefined || !config.projectCommandApprovals ? undefined : projectToolGrantLabel(toolOffer.key, toolOffer.risky),
 			hasLadder: ladder !== undefined,
@@ -1947,6 +1968,21 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			report("project-fetch-hosts");
 			saveFetchHostsToProject(subject, ui, hostGrant);
 			return undefined;
+		}
+		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
+			report("remember-session", { remembered: `commands in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
+			addRunDirs(runDirs);
+			if (relay?.grantRunDirs !== undefined) {
+				try {
+					relay.grantRunDirs(runDirs);
+				} catch {
+					// the local grant stands
+				}
+			}
+			ui.notify(`Commands allowed in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session, the writes they make there included. Dangerous commands and secrets still ask; /permissions lists and removes it.`, "info");
+			// judged again: the rest of the command may still need an answer
+			const again = decide(call, ctx, subject);
+			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
 		}
 		if (gitRoots !== undefined && choice === gitGrantLabel(gitRoots)) {
 			report("remember-session", { remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
@@ -2395,9 +2431,27 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		return run;
 	};
 
+	/** Remember the temp entries an allowed call is about to create, so auto keeps writing there. */
+	function rememberTempEntries(call: ToolCall, ctx: ExtensionContext): void {
+		const path = call.toolName === "write" ? pathOf(call.input) : undefined;
+		if (call.toolName !== "bash" && path === undefined) return;
+		const paths = pathContext(ctx);
+		// the expanded text names what a variable or an inline script writes
+		const program = call.toolName === "bash" ? programOf(commandOf(call.input), paths, true) : undefined;
+		const names = newTempEntries(program?.text, path, paths);
+		if (names.length === 0) return;
+		for (const name of names) grants.addTempEntry(name);
+		syncGrants();
+	}
+
 	pi.on("tool_call", async (event, ctx) => {
 		try {
-			return await judgeToolCall(event, ctx);
+			// what the model asked for, before an approval locks or rewrites the input
+			const asked: ToolCall = { toolName: event.toolName, input: { ...(event.input as object) } };
+			const verdict = await judgeToolCall(event, ctx);
+			// the call has not run yet, so what it creates is still absent
+			if (verdict === undefined) rememberTempEntries(asked, ctx);
+			return verdict;
 		} catch (error) {
 			// an abort (Esc) is not a judgement failure: pi reports it as before
 			if (ctx.signal?.aborted) throw error;
@@ -2884,6 +2938,15 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				label: `[session] fetches from ${sanitizeForTerminal(host)} allowed`,
 				remove: () => {
 					grants.removeFetchHost(host);
+					syncGrants();
+				},
+			});
+		}
+		for (const dir of [...grants.runDirs]) {
+			entries.push({
+				label: `[session] commands in ${sanitizeForTerminal(dir)}/ allowed`,
+				remove: () => {
+					grants.removeRunDir(dir);
 					syncGrants();
 				},
 			});
