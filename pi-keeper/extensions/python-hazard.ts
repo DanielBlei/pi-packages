@@ -105,6 +105,9 @@ class Scan:
             self.lines.append(line)
 
     def dotted(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__import__" and node.args:
+            first = node.args[0]
+            return first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
         if isinstance(node, ast.Name):
             if node.id in self.names:
                 return self.names[node.id]
@@ -173,7 +176,8 @@ class Scan:
         self.emit(("rm -r -- " if recursive else "rm -- ") + (self.path(node) or UNKNOWN))
 
     def run(self, line):
-        self.emit(line if line is not None else "eval " + UNKNOWN)
+        if line is not None:
+            self.emit(line)
 
     def command(self, node):
         if node is None:
@@ -341,7 +345,8 @@ export function pythonHazards(script: string, interpreter: string, pathEnv: stri
 }
 
 function scan(script: string, interpreter: string, pathEnv: string): readonly string[] {
-	const failed = ['eval "$PK_UNRESOLVED"'];
+	// the script could not be looked at at all: ask, as for a delete whose target is unknown
+	const failed = ['rm -- "$PK_UNRESOLVED"'];
 	let neutral: string;
 	try {
 		neutral = mkdtempSync(join(tmpdir(), "pi-keeper-pyan-"));

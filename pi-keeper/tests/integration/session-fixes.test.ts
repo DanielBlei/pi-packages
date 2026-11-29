@@ -1,5 +1,5 @@
 /**
- * Permission-flow fixes (see docs/design.md),
+ * Permission-flow fixes (see docs/adr/),
  * driven through the real extension (tests/mocks/pi.ts): the exact-command
  * remember, scratch deletes, `bash -n`, the read-only tool list, plan-mode
  * wording for unavailable tools, and a child's own output artifact.

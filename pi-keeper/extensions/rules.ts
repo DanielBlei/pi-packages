@@ -14,7 +14,11 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	expandHome,
+	commandUnits,
 	isAutoWritable,
+	resolvePath,
+	isInsideSubagentArtifactDir,
+	isInWorkDir,
 	bashWritesInsideArtifactDirs,
 	isCoveredByPrefixes,
 	isDangerousCommand,
@@ -44,6 +48,7 @@ import {
 } from "./utils.ts";
 import { ANY_TOOL, SUBAGENT_LAUNCH_TOOL } from "./modes.ts";
 import { expandCommand, isPlainShell, pythonHazardLines, writesThroughNewLink, type ExpandOptions, type Program } from "./program.ts";
+import { scriptHazardLines } from "./script-hazard.ts";
 import { findMatchingRule, type ProjectPermissions } from "./project-rules.ts";
 import { anyToolRuleMatches, grantableTool } from "./tool-grants.ts";
 
@@ -111,6 +116,8 @@ export interface EvalContext extends PathContext {
 	readOnlyTools?: ReadonlySet<string>;
 	/** The user allowed reads outside the cwd for the session. */
 	outsideReadsAllowed?: boolean;
+	/** Calls whose secret ask was answered for the session (`secretCallKey`). */
+	secretCalls?: readonly string[];
 	/** The user allowed all edits for this pi session (default mode only lists the matcher). */
 	sessionEdits?: boolean;
 	/** User rules from `.pi/settings.local.json` (allow: trusted rules only). */
@@ -302,9 +309,9 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 		case "planFile":
 			return ctx.planFile !== undefined && isSamePath(pathOf(call.input), ctx.planFile, ctx.cwd);
 		case "protectedPath":
-			return isProtectedPath(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx);
+			return isProtectedPath(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx) && !(isInsideSubagentArtifactDir(pathOf(call.input), ctx) && isAutoWritable(pathOf(call.input), ctx));
 		case "outsideCwd":
-			return isOutsideCwd(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx) && !isAutoWritable(pathOf(call.input), ctx);
+			return isOutsideCwd(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx) && !isAutoWritable(pathOf(call.input), ctx) && !isInWorkDir(pathOf(call.input), ctx);
 		case "outsideCwdRead":
 			if (ctx.outsideReadsAllowed === true) return false;
 			if (call.toolName === "bash") return outsideCwdReadPaths(commandOf(call.input), ctx).length > 0;
@@ -419,7 +426,7 @@ function withoutLinkedScratch<C extends ExpandContext>(command: string, ctx: C):
 /** `withoutLinkedScratch`, and no temp allowance either when the command links and then writes through the link. */
 function withoutLinkedTemp(command: string, ctx: EvalContext): { ctx: EvalContext; program?: Program } {
 	const judged = withoutLinkedScratch(command, ctx);
-	if (judged.ctx.tempEntries === undefined || !writesThroughNewLink(command, ctx.cwd, tmpdir())) return judged;
+	if (judged.ctx.tempEntries === undefined || ![tmpdir(), "/tmp"].some((temp) => writesThroughNewLink(command, ctx.cwd, temp))) return judged;
 	return { ctx: { ...judged.ctx, tempEntries: undefined }, program: judged.program };
 }
 
@@ -457,7 +464,7 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 	const seam: Seam = {
 		everywhere,
 		python() {
-			python ??= call.toolName === "bash" ? pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }).map((command) => ({ toolName: "bash", input: { command } })) : [];
+			python ??= call.toolName === "bash" ? [...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }), ...scriptHazardLines(commandUnits(commandOf(call.input)))].map((command) => ({ toolName: "bash", input: { command } })) : [];
 			return python;
 		},
 		hazard() {
@@ -510,7 +517,7 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 			return call.toolName === "bash" && !allowMatches("readOnlyBash", call, ctx, seam) && !allowMatches("rememberedBash", call, ctx, seam);
 		case "scanner": {
 			// default and plan ask for unread python anyway; auto needs to be told what it does
-			if (seam.everywhere && seam.python().some((line) => body(matcher, line, ctx))) return true;
+			if ((seam.everywhere || matcher === "dangerousBash") && seam.python().some((line) => body(matcher, line, ctx))) return true;
 			const p = seam.hazard();
 			if (p?.plain === true && JUDGED_EXPANDED.has(matcher)) return body(matcher, p.call, ctx);
 			if (body(matcher, call, ctx)) return true;
@@ -567,10 +574,32 @@ function deepFreeze<T>(value: T): T {
 
 /** Decide a tool call: strictest matching rule, else the mode fallback. */
 export function evaluate(mode: ModeRules, globalRules: readonly Rule[], typed: ToolCall, given: EvalContext): Decision {
+	if (given.secretCalls?.includes(secretCallKey(typed, given.cwd)) !== true) return decide(mode, globalRules, typed, given);
+	const skipped = (rule: Rule): boolean => rule.match !== undefined && (SECRET_ASKS.has(rule.match) || rule.match === "unapprovedBash");
+	const rest = decide({ ...mode, rules: mode.rules.filter((rule) => !skipped(rule)) }, globalRules, typed, given);
+	// nothing else speaks against it (only the mode's fallback is left): the user already approved exactly this call
+	return rest.rule === undefined ? { action: "allow" } : rest;
+}
+
+const SECRET_ASKS: ReadonlySet<Matcher> = new Set<Matcher>(["secretFile", "secretBash", "secretSearch", "secretUpload"]);
+
+/** What a session "yes" for a secret covers: this tool with this exact command in this directory, or this file. */
+export function secretCallKey(call: ToolCall, cwd: string): string {
+	return call.toolName === "bash" || call.toolName === "powershell" ? `${call.toolName} ${cwd} ${commandOf(call.input)}` : `${call.toolName} ${resolvePath(pathOf(call.input), cwd)}`;
+}
+
+/** True when the call would ask or be refused for a secret, whatever else is said about it. */
+export function asksForSecret(mode: ModeRules, typed: ToolCall, given: EvalContext): boolean {
+	const rules = mode.rules.filter((rule) => rule.match !== undefined && SECRET_ASKS.has(rule.match));
+	return decide({ fallback: "allow", rules }, [], typed, given).action !== "allow";
+}
+
+function decide(mode: ModeRules, globalRules: readonly Rule[], typed: ToolCall, given: EvalContext): Decision {
 	const call = readSpelling(typed, given.cwd);
 	// auto (what no rule matches runs) has places it writes without asking; no other mode does
 	const auto = mode.fallback === "allow";
-	const moded: EvalContext = { ...given, tempEntries: auto ? (given.tempEntries ?? []) : undefined };
+	// "work in <dir>" is auto's grant; elsewhere the same directories are only read grants
+	const moded: EvalContext = { ...given, tempEntries: auto ? (given.tempEntries ?? []) : undefined, outsideRunDirs: auto ? given.outsideRunDirs : undefined };
 	const { ctx, program } = call.toolName === "bash" ? withoutLinkedTemp(commandOf(call.input), moded) : { ctx: moded, program: undefined };
 	let decision: Decision | undefined;
 	const applicable = [...globalRules, ...mode.rules].filter((rule) => rule.tools.includes(call.toolName) || rule.tools.includes(ANY_TOOL));

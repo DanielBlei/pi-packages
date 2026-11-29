@@ -2,7 +2,7 @@
  * The two channels of model-facing text, composed here so index.ts stays wiring
  * and so the strings can be unit-tested without pi (like rules-line.ts).
  *
- * Why two channels (docs/design.md, "Why the prefix is frozen"): the prompt must be
+ * Why two channels (docs/adr/0008-frozen-prompt-prefix.md, "Why the prefix is frozen"): the prompt must be
  * byte-identical on every run, or the prompt cache is flushed and, behind some
  * gateways, every later request of a session with signed thinking fails.
  * pi composes it from named sections and appends a delta when a section differs,

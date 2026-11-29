@@ -24,7 +24,7 @@ npm test                 # every suite under tests/
 npm run test:unit        # tests/unit: command analysis, per-mode rules, project rules, dialogs, plan approval, read and fetch grants
 npm run test:integration # tests/integration: user flows against a mock pi (no pi process)
 npm run typecheck        # needs the pi peer packages: from the repo root, make install, then make check
-npm run bench            # cost of a load, one tool call and one idle mailbox poll (docs/design.md, section 13)
+npm run bench            # cost of a load, one tool call and one idle mailbox poll (docs/architecture.md, "Cost and performance")
 npm run prompt-weight    # tokens this package injects per mode, and the rulebook warning (caps in tests/unit/prompt-weight.test.ts)
 npm run rulebook-check   # does each installed rule fire where it should, and stay quiet where it must
 npm run rulebook-fires   # how often each rule would have fired over past sessions (--evidence: was it backed?)
@@ -47,10 +47,11 @@ pi host packages and `typebox` are `peerDependencies` only; bundling them
 creates duplicate registries. There is no build step: pi loads TS via `jiti`,
 and `tsconfig.json` is for type checking only. The scripts pass explicit
 globs, so helpers in `tests/mocks/` never run as tests.
-A new rule, prompt or grant names the harm it guards against (Lose, Leak,
-Reach or Disarm, [design.md section 1](design.md#1-mission-and-principles))
-and adds or updates an ADR in [`adr/`](adr/) (Status, Context, Decision,
-Consequences, Alternatives).
+The rules are [ADR 0001](adr/0001-ground-rules.md) and, for subagents,
+[ADR 0009](adr/0009-subagents.md). A behaviour change edits the table, adds a case that must ask and one that must still run to
+`tests/fixtures/policy-cases.ts` (each cites a rule ID), and updates the guide. A
+new rule, prompt or grant names the harm it guards against (Lose, Leak, Reach or
+Disarm).
 
 `tests/integration/intent.test.ts` is the intent shield: one `describe` per
 user-facing promise, asserting only what the user sees; it changes only when
@@ -91,7 +92,7 @@ the repository: `--out` inside a git repository is refused, and the default is
 git -C .. archive <ref> pi-keeper/extensions pi-keeper/prompts pi-keeper/package.json | tar -x -C /tmp/baseline
 npm run replay -- run --session <parent.jsonl> --code /tmp/baseline/pi-keeper --out /tmp/old.jsonl
 npm run replay -- run --session <parent.jsonl> --code . --out /tmp/new.jsonl
-npm run replay -- compare /tmp/old.jsonl /tmp/new.jsonl [--fixture tests/fixtures/decisions.ts]
+npm run replay -- compare /tmp/old.jsonl /tmp/new.jsonl [--fixture tests/fixtures/policy-engine.ts]
 ```
 
 `compare` prints each row (`key | origin | old -> new | old reason`), the totals (recorded
@@ -112,8 +113,8 @@ dir comes from the session's `Scratch dir:` message, or from the single
 
 The module map, event flow, state inventory and "how to change X" cheat sheet
 are in [architecture.md](architecture.md); the reasoning and threat
-model are in [design.md](design.md); the open challenges
+model are in the [ADRs](adr/README.md); the open challenges
 are in [challenges.md](challenges.md).
 
 Directories: `extensions/` (wiring, tables, rules, UI, subagent glue), `prompts/`, `docs/`, `tests/` (`unit/`, `integration/`, `mocks/`) and `scripts/`.
-Docs in `docs/`: guide.md, development.md, architecture.md, design.md, challenges.md, rulebook.md and smoke-background-asks.md.
+Docs in `docs/`: guide.md, development.md, architecture.md, adr/, challenges.md, rulebook.md and smoke-background-asks.md.

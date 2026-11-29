@@ -1,6 +1,6 @@
 # pi-keeper user guide
 
-This is the full guide. The [README](../README.md) has the short version. The reasoning behind the rules is in [docs/design.md](design.md), and the exact lists live in the code (the design doc says where).
+This is the full guide. The [README](../README.md) has the short version. The rules and the reasoning behind them are in the [ADRs](adr/README.md), and the exact lists live in the code ([architecture.md](architecture.md) says where).
 
 ## Modes at a glance
 
@@ -16,21 +16,23 @@ resume.
 | Mode | Footer | Use it for | Runs without asking | Asks | Blocked |
 |---|---|---|---|---|---|
 | `default` | **`● default`** (blue) | everyday work: you approve changes | reads, searches, read-only bash, anything your rules cover, read-only MCP tools and [listed read-only tools](#read-only-tools-from-other-packages) | edits, other bash, other tools | `sudo` & co |
-| `auto` | **`» auto`** (yellow) | a trusted task you are watching | almost everything, deletes and overwrites inside the project included | dangerous commands, destructive commands outside the project, protected paths, writes outside the project, secrets, the first outside read | `sudo` & co |
+| `auto` | **`» auto`** (yellow) | a trusted task you are watching | almost everything, deletes and overwrites inside the project and its repository included | dangerous commands, protected paths, writes and deletes elsewhere, running elsewhere, secrets, the first outside read | `sudo` & co |
 | `plan` | **`≡ plan`** (green) | researching and writing a plan | reads, read-only bash, the plan file, the scratch dir, read-only MCP tools and [listed read-only tools](#read-only-tools-from-other-packages), session rules you granted | other bash (to gather context) | edits, other tools, dangerous commands, `sudo` & co |
 
 ### What each mode allows
 
 | | `default` | `auto` | `plan` |
 |---|---|---|---|
-| Reads and searches inside the project | runs | runs | runs |
+| Reads and searches in the project (the working directory and its git repository) | runs | runs | runs |
 | Reads outside the project (the temp dir, agent dir, plan file, scratch dir and granted dirs never ask) | asks once | asks once | asks once |
 | Secret files, including searches over them and uploads | asks | asks | asks |
 | File edits and writes in the project | asks | runs (protected paths ask) | blocked (plan file and scratch dir run) |
 | Writes and `mkdir` under a [`/tmp/pi-keeper-*` dir](#pi-keeper-temp-dirs) | runs | runs | own scratch dir only |
 | Read-only bash (`rtk grep`, `git status`, ...) | runs | runs | runs |
 | Other bash (builds, tests, `rm` in the project) | asks | runs (outside the project asks) | asks |
-| Dangerous commands (push, publish, deploy, history rewrite, download-and-run) | asks | asks | blocked |
+| Temp (`$TMPDIR`, `/tmp`): new entries and what the session created | asks | runs | asks or blocked |
+| Dangerous commands (push, publish, deploy, history rewrite, download-and-run, changes to a cluster or to your machine) | asks | asks | blocked |
+| Cluster login, new project, switching project or context | asks | runs | asks |
 | Network fetches with `curl` or `wget` | asks (allowed hosts run) | runs | asks (allowed hosts run) |
 | Subagents (with pi-subagents) | runs | runs | runs |
 
@@ -164,6 +166,10 @@ Subagents share these grants with their parent.
   link, a `cp` or `mv` that lands on a planted link, and a command that links or
   unpacks into scratch (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`,
   `unzip`, `rsync`) and then writes under it.
+- **Secret asks** offer *Yes, and allow exactly this call this session*: that
+  command in that directory, or that file. A secret named by a flag
+  (`-o jsonpath-file=.env`) counts as reading it, and printing a token or an
+  OAuth object counts too. A token sent in a request header does not ask.
 - **Secrets:** `.env`, private keys, credential stores (`~/.ssh`, `~/.aws`,
   `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials`, container and agent-tool
   login files, ...). Not caught: another tool call running at the same moment
@@ -355,7 +361,7 @@ as the rejection reason and it keeps working. Parallel tool calls show their
 dialogs one at a time. After you approve a call its input is locked: if
 another extension changes it afterwards the call fails instead of running
 something you didn't see (the one exception is this package's own `rtk
-rewrite`; see the design doc).
+rewrite`; see [architecture.md](architecture.md)).
 
 When a dialog opens in the TUI the terminal rings (BEL plus an OSC 777/99
 desktop notification with a fixed label, never the command). Set
@@ -614,40 +620,39 @@ optional.
 
 ## Auto mode
 
-For a task you trust and are watching: **use at your own risk inside the
-project, but anything destructive outside it asks every time.** Everything
-runs except the ask list: dangerous commands, deletes and overwrites outside
-the project, protected paths (`.git/`, `.pi/`, shell rc files, ...), writes
-outside the project, secrets, running anything but a read in another
-directory, and the first outside read. Inside the project
-`rm -rf src`, `git checkout -- src` and `sed -i` run silently. There is no
-classifier: it is an accident guard, not a sandbox. `curl -d @data.json
-https://...`, `make deploy` or a script that does something dangerous inside
-will run. For unattended runs use a container or VM.
+For a task you trust and are watching. The project (your working directory and
+the git repository it is in) and temp are handed over, so work there flows:
+`rm -rf src`, `git checkout -- src` and `sed -i` run silently. Auto asks when it
+**identifies a danger**: a dangerous command, a write, delete or run somewhere
+else, a protected path (`.git/`, `.pi/`, shell rc files, ...), a secret, and the
+first outside read. Something merely unknown is not a danger: `eval "$x"`,
+`$cmd`, `tee $OUT` and `git $x` run. A visible delete with an unknown target
+(`rm -rf $X`, `oc delete $x`) asks. There is no classifier: it is an accident
+guard, not a sandbox. `curl -d @data.json https://...`, `make deploy` or a
+script that does something dangerous inside will run. For unattended runs use a
+container or VM. The rules are [ADR 0001](adr/0001-ground-rules.md).
 
-**Running in another directory.** `cd ../other && make`, `git -C ~/repo
-commit`: *Yes, allow running commands in `<dir>/` this session* covers that
-directory and below, subagents included, with the writes those commands make
-there (the write and edit tools still ask); `/permissions` removes it. Dangerous
-commands, secrets and writes that leave `<dir>` still ask. The git repository
-your session started in counts as the project.
+**Working in another directory.** An ask about running, writing or deleting
+elsewhere offers *Yes, allow working in `<dir>/` this session*. Auto then treats
+that directory and below like the project (read, write, run, delete), subagents
+included; `/permissions` removes it. Dangerous commands, secrets, protected paths
+and anything outside `<dir>` still ask. `/`, your home directory and the temp
+root are never offered. In default and plan mode the directory only grants
+reading.
 
-**Temp dir.** Auto writes without asking to an entry of the OS temp dir that
-does not exist yet, and afterwards to what the session created. Anything that
-was already there asks, as do `jiti` (pi's compiled extensions),
-`node-compile-cache`, `pi-*`, `claude-*`, links into temp and every delete.
-Not offered when the temp dir holds the project. The session plan file and
-subagent report dirs are writable from bash too.
+**Temp.** Auto creates entries in `$TMPDIR` and `/tmp` without asking, and
+changes or deletes what the session created. What was already there asks, as do
+`jiti` (pi's compiled extensions), `node-compile-cache`, `pi-*`, `claude-*` and
+links into temp. Not offered when temp holds the project. The session plan file
+and subagent report folders are writable too.
 
-**Inline python.** pi-keeper reads the script (it never runs it) and asks when
-it visibly writes or deletes outside, runs a dangerous command, reads a secret
-or outside file, prints the environment, or deletes or runs something it
-cannot resolve (`exec`, `os.remove(name)`). A write to a path it cannot
-resolve runs, like `tee $OUT`. Names bound once to a literal and loops over a
-literal `glob` are resolved. `node`, `deno`, `perl` and `ruby` one-liners ask
-for child processes, secret reads, and deletes or writes that may leave the
-project. Not seen: `uv run` scripts from a file, script files (`python3 x.py`, planned
-for 0.1.5), obfuscated code and writes made inside libraries.
+**Inline code.** For `python3 -c`, `node -e`, `perl`, `ruby` and `deno`
+one-liners, pi-keeper reads the script (it never runs it) and gives what it
+visibly does the same answer as the shell command: a write or delete outside, a
+dangerous command, a secret or outside read, an environment dump. A delete whose
+target it cannot name asks. What it cannot read otherwise runs. Not seen: `uv
+run` scripts from a file, script files (`python3 x.py`, planned for 0.1.5),
+obfuscated code and writes made inside libraries.
 
 Links are followed: the secret, protected-path and outside-project checks also judge a symlink by where it points, so a link in the project to a secret, to `.git/` or to a file outside the project asks.
 
@@ -681,10 +686,9 @@ The files in `prompts/` are pi-keeper's own mode text, not commands.
 With [pi-subagents](https://www.npmjs.com/package/pi-subagents) loaded
 (`pi -e <pi-subagents> -e ./pi-keeper`, in either order), its child
 agents follow your mode: plan → children run in plan (read-only, no plan
-file); default → children run in default. An auto parent's children run in
-default too, unless you turn on **Subagents follow auto mode** with `/keeper`: then
-they run in auto as well — but only while their asks can reach your dialog
-(see below). The mode is fixed per launch and nested subagents inherit it;
+file); default → children run in default; auto → children run in auto too, while
+their asks can reach your dialog (see below). Turn **Subagents follow auto mode**
+off in `/keeper` to run an auto parent's children in default. The mode is fixed per launch and nested subagents inherit it;
 switching mode in the parent applies to the next launch.
 
 ### Workflow and parallel children
@@ -935,7 +939,7 @@ The tabs are: **Settings**, with two headings — *Project approvals*
 `subagent-thinking`, `background-ask-popup`, `background-ask-timeout`). `readOnlyTools`
 and `modeInstructions` take lists and long strings, so you edit them in the file by hand.
 
-- **Subagents follow auto mode** (`subagents-follow-auto`, default **off**): when on,
+- **Subagents follow auto mode** (`subagents-follow-auto`, default **on**): when on,
   children of an auto parent run in auto mode themselves — edits and
   commands inside the project run without asking, dangerous commands,
   secrets and protected paths still ask through your dialog as usual.
@@ -1140,7 +1144,7 @@ rendering.
   request prefix. Claude's signed thinking blocks are bound to that prefix, and
   a changed prefix can end a session on a custom `anthropic-messages` provider
   with a 400.
-  Why that matters and how it works: [docs/design.md](design.md) ("Why
+  Why that matters and how it works: [ADR 0008](adr/0008-frozen-prompt-prefix.md) ("Why
   the prefix is frozen"). Residual: an MCP server connecting mid-session still
   adds tools, and that does change the prefix.
 - **Where the mode comes from:** the system prompt holds one constant block

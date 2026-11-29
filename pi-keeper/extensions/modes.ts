@@ -396,6 +396,8 @@ export const PRIVILEGE_REASON =
  * subcommand or flag restrictions are validated further in utils.ts.
  */
 export const READ_ONLY_BASH_COMMANDS: string[] = [
+	// `crontab -l` only (see segmentBlocker)
+	"crontab",
 	// File inspection (less/more excluded: interactive `!` shell escapes; they are INTERPRETERS)
 	"cat",
 	"head",
@@ -753,6 +755,9 @@ export const READ_ONLY_GH_GROUPS = ["pr", "issue", "run", "repo", "release"];
 export const READ_ONLY_GH_SUBCOMMANDS = ["view", "list", "diff", "status", "checks"];
 
 /** kubectl subcommands that only query the cluster. */
+/** Two-word kubectl and oc subcommands that only print. */
+export const READ_ONLY_KUBECTL_PAIRS = new Set(["config current-context", "config get-contexts", "rollout status", "rollout history"]);
+
 export const READ_ONLY_KUBECTL_SUBCOMMANDS = ["get", "describe", "logs", "top", "explain", "version", "api-resources"];
 
 /** docker / podman subcommands that only query the engine. */
@@ -1149,35 +1154,6 @@ function runsDestructiveSql(args: string[]): boolean {
 	return args.some((a) => /\b(DROP\s+(TABLE|DATABASE|SCHEMA|VIEW|INDEX|ROLE|USER)\b|TRUNCATE\s+\S|DELETE\s+FROM\b)/i.test(a));
 }
 
-/** A path in a one-liner that may leave the project or change what governs it. */
-function mayLeaveProject(path: string): boolean {
-	if (path === "" || /^~|(^|\/)\.\.(\/|$)/.test(path)) return true;
-	if (/(^|\/)(\.git|\.husky|\.vscode|\.idea|\.devcontainer|\.pi|\.ssh)(\/|$)|(^|\/)\.(bashrc|zshrc|profile|bash_profile|zshenv|gitconfig|npmrc|envrc)$/.test(path)) return true;
-	return path.startsWith("/") && !path.startsWith("/tmp/");
-}
-
-/**
- * A `node`/`perl`/`ruby`/`deno` one-liner that starts programs, deletes or renames something other than a
- * plain project path, or writes to a path that may leave the project. Deletes and writes of plain relative
- * paths run, like the same commands in the shell.
- */
-function runsDestructiveScript(args: string[]): boolean {
-	return args.some((a, k) => {
-		if (!/^(-e|-p|-E|--eval|--print|eval)$/.test(args[k - 1] ?? "")) return false;
-		if (/child_process/.test(a)) return true;
-		const removers = /\b(rm|rmdir|unlink|truncate|rename|rmtree|rm_rf|rm_r|remove_dir|remove_entry|rmSync|rmdirSync|unlinkSync|truncateSync|renameSync|Deno\.remove|Deno\.removeSync)\b/g;
-		const named = [...a.matchAll(removers)].length;
-		if (named > 0) {
-			// every mention must be a call on a literal that stays in the project (an alias or a variable asks)
-			const calls = [...a.matchAll(/\b(?:rm|rmdir|unlink|truncate|rename|rmtree|rm_rf|rm_r|remove_dir|remove_entry|Deno\.remove)(?:Sync)?\s*\(?\s*(["'`])([^"'`$]*)\1/g)];
-			if (calls.length < named || calls.some((c) => mayLeaveProject(c[2] ?? "") || (c[2] ?? "").startsWith("/"))) return true;
-		}
-		if (!/\b(writeFile|appendFile|createWriteStream|cp|copyFile|symlink|link|chmod|chown)(Sync)?\s*\(|File\.write/.test(a)) return false;
-		if (/homedir|process\.env|\$ENV|ENV\[/.test(a)) return true;
-		return [...a.matchAll(/(["'`])((?:~|\/|\.)[^"'`]*)\1/g)].some((m) => mayLeaveProject(m[2] ?? ""));
-	});
-}
-
 export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	git: (args) => isDangerousGit(args),
 	npm: (args) => hasAny(args, ["publish", "unpublish", "deprecate"]) || isGlobalInstall(args) || (args[0] === "config" && (args[1] === "set" || args[1] === "delete")),
@@ -1195,8 +1171,8 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	terragrunt: (args) => hasAny(args, ["apply", "destroy", "run-all"]),
 	pulumi: (args) => hasAny(args, ["up", "destroy"]),
 	cdk: (args) => hasAny(args, ["deploy", "destroy"]),
-	kubectl: (args) => hasAny(args, KUBE_WRITE_VERBS) || execRemoves(args),
-	oc: (args) => hasAny(args, KUBE_WRITE_VERBS) || execRemoves(args),
+	kubectl: (args) => writesCluster(args) || execRemoves(args),
+	oc: (args) => writesCluster(args) || execRemoves(args),
 	helm: (args) => hasAny(args, ["install", "upgrade", "uninstall", "delete", "rollback"]),
 	aws: (args) => args.some((a) => /^(delete|remove|terminate|destroy)/.test(a) || a === "rm" || a === "rb") || args.includes("--delete"),
 	gcloud: (args) => args.some((a) => /^(delete|remove)/.test(a)),
@@ -1221,16 +1197,10 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	mysql: (args) => runsDestructiveSql(args),
 	mariadb: (args) => runsDestructiveSql(args),
 	sqlite3: (args) => runsDestructiveSql(args),
-	node: (args) => runsDestructiveScript(args),
-	nodejs: (args) => runsDestructiveScript(args),
-	deno: (args) => runsDestructiveScript(args),
-	perl: (args) => runsDestructiveScript(args),
-	ruby: (args) => runsDestructiveScript(args),
-	pip: (args) => args[0] === "config" && (args[1] === "set" || args[1] === "unset"),
-	pip3: (args) => args[0] === "config" && (args[1] === "set" || args[1] === "unset"),
+	pip: (args) => pipChangesMachine(args),
+	pip3: (args) => pipChangesMachine(args),
 	// installing or removing a pi extension changes what runs in every later session
 	pi: (args) => ["install", "remove", "uninstall", "update"].includes(args[0] ?? ""),
-	bun: (args) => runsDestructiveScript(args),
 	dd: () => true,
 	shutdown: () => true,
 	reboot: () => true,
@@ -1268,8 +1238,6 @@ export const DANGEROUS_RAW_PATTERNS: RegExp[] = [
 	/\|&?\s*(\S*\/)?(ba|z|da|k|fi)?sh\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*s\b/,
 	// shell or source reading a process substitution (`bash <(…)`, `. <(…)`)
 	/(^|[\s;&|(])(\S*\/)?((ba|z|da|k|fi)?sh|source|\.)\s+(-[a-zA-Z]+\s+)*<\(/,
-	// eval of a substitution: the text that runs is only known at run time
-	/(^|[;&|\n({]|\b(then|do|else)\s)\s*eval\s+[^;&|\n]*(\$\(|`)/,
 	// rm whose target comes from command substitution
 	/\brm\b[^;&|\n]*(\$\(|`)/,
 ];
@@ -1308,6 +1276,18 @@ function ghWords(args: string[]): string[] {
 }
 
 const KUBE_WRITE_VERBS = ["apply", "create", "delete", "replace", "patch", "edit", "scale", "drain", "cordon", "rollout", "taint"];
+
+/** A kubectl or oc verb that changes the cluster; `rollout status` and `rollout history` only print. */
+function writesCluster(args: string[]): boolean {
+	const prints = args.some((a, k) => a === "rollout" && READ_ONLY_KUBECTL_PAIRS.has(`rollout ${args[k + 1] ?? ""}`));
+	return hasAny(args, prints ? KUBE_WRITE_VERBS.filter((verb) => verb !== "rollout") : KUBE_WRITE_VERBS);
+}
+
+/** `pip config set`, or an install outside the environment in use (`--user`, `--break-system-packages`). */
+function pipChangesMachine(args: string[]): boolean {
+	if (args[0] === "config") return args[1] === "set" || args[1] === "unset";
+	return args.includes("install") && hasAny(args, ["--user", "--break-system-packages"]);
+}
 
 function hasAny(args: string[], words: string[]): boolean {
 	return args.some((a) => words.includes(a));

@@ -12,7 +12,7 @@ import type { ProjectPermissions } from "../../extensions/project-rules.ts";
 import { MATCHER_KIND, bashWhy, evaluate, type Action, type EvalContext, type Matcher, type ModeRules } from "../../extensions/rules.ts";
 import { parsePattern } from "../../extensions/project-rules.ts";
 import { createScratchDir } from "../../extensions/utils.ts";
-import { ENTRIES, type Entry, type FixtureEnv } from "../fixtures/decisions.ts";
+import { ENTRIES, type Entry, type FixtureEnv } from "../fixtures/policy-engine.ts";
 
 const AGENT_DIR = `${homedir()}/.pi/agent`;
 const PLAN_FILE = `${AGENT_DIR}/plans/project-2026-10-04-120000-ab12.md`;

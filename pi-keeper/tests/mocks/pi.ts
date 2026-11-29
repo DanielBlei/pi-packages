@@ -46,8 +46,9 @@ export interface Sandbox {
 	cleanup(): void;
 }
 
-export function makeSandbox(): Sandbox {
-	const root = mkdtempSync(join(tmpdir(), "pdf-flows-"));
+/** `base`: where the sandbox is created. Give one outside the temp dir when "outside the project" must not look like temp. */
+export function makeSandbox(base = tmpdir()): Sandbox {
+	const root = mkdtempSync(join(base, "pdf-flows-"));
 	const cwd = join(root, "project");
 	const agentDir = join(root, "agent");
 	const tmp = join(root, "tmp");
@@ -279,6 +280,8 @@ export interface Harness {
 	thinkingLevelSelected(level: string): Promise<void>;
 
 	answer(title: RegExp | string, choice: Choice): void;
+	/** Drops scripted answers no dialog used. */
+	clearAnswers(): void;
 	assertNoPendingAnswers(): void;
 
 	session(reason?: "startup" | "reload" | "new" | "resume" | "fork"): Promise<void>;
@@ -746,6 +749,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		activeTools: () => [...activeTools],
 
 		answer: (title, choice) => void queue.push({ title, choice }),
+		clearAnswers: () => void queue.splice(0),
 		assertNoPendingAnswers() {
 			assert.deepEqual(
 				queue.map((a) => `${String(a.title)} -> ${JSON.stringify(a.choice)}`),

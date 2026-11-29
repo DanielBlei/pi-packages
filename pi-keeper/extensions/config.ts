@@ -15,7 +15,7 @@
  * they are rejected here with a warning, and rules.ts ignores them whatever
  * this says.
  *
- * `subagentsFollowAuto` (default false) lets subagents of an auto-mode parent run in
+ * `subagentsFollowAuto` (default true) runs subagents of an auto-mode parent in
  * auto mode too, as long as their permission asks can reach the user; `/keeper`
  * toggles it and saves it here.
  * `projectExactCommands` (default true) adds "Yes, and always allow this exact
@@ -203,10 +203,10 @@ export function parseConfig(text: string): KeeperConfig {
 			else warnings.push(`readOnlyTools: ignored ${JSON.stringify(entry)} (not a plain tool name)`);
 		}
 	}
-	let subagentsFollowAuto = false;
+	let subagentsFollowAuto = true;
 	const rawAuto = (value as { subagentsFollowAuto?: unknown }).subagentsFollowAuto;
 	if (typeof rawAuto === "boolean") subagentsFollowAuto = rawAuto;
-	else if (rawAuto !== undefined) warnings.push("subagentsFollowAuto must be true or false; using false");
+	else if (rawAuto !== undefined) warnings.push("subagentsFollowAuto must be true or false; using true");
 	let projectExactCommands = true;
 	const rawExact = (value as { projectExactCommands?: unknown }).projectExactCommands;
 	if (typeof rawExact === "boolean") projectExactCommands = rawExact;
@@ -260,7 +260,7 @@ export function parseConfig(text: string): KeeperConfig {
 }
 
 function fallback(warnings: string[]): KeeperConfig {
-	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: false, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
+	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: true, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
 }
 
 /** Background asks are on in this process: the setting, and the env kill switch not set to "0". */

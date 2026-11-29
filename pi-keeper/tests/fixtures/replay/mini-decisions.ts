@@ -1,4 +1,4 @@
-/** A two-entry stand-in for tests/fixtures/decisions.ts: the same exports, used by the replay tests. */
+/** A two-entry stand-in for tests/fixtures/policy-engine.ts: the same exports, used by the replay tests. */
 import type { GLOBAL_RULES, MODES, ModeName } from "../../../extensions/modes.ts";
 import type { Action, EvalContext, evaluate } from "../../../extensions/rules.ts";
 import type { approvalBreakdown, formatBreakdown, isReadOnlyCommand } from "../../../extensions/utils.ts";
@@ -16,7 +16,7 @@ export interface Entry {
 	command: (env: FixtureEnv) => string;
 	tool?: string;
 	ctx?: Partial<EvalContext>;
-	today: Record<ModeName, Expect>;
+	expect: Record<ModeName, Expect>;
 	guard?: true;
 	twin?: string;
 }
@@ -32,8 +32,8 @@ export interface DecisionApi {
 const same = (action: Action): Record<ModeName, Expect> => ({ default: { action, rule: "x" }, auto: { action, rule: "x" }, plan: { action, rule: "x" } });
 
 export const ENTRIES: Entry[] = [
-	{ id: "mini/sudo", command: () => "sudo true", today: same("deny"), guard: true },
-	{ id: "mini/ls", command: () => "ls", today: same("allow") },
+	{ id: "mini/sudo", command: () => "sudo true", expect: same("deny"), guard: true },
+	{ id: "mini/ls", command: () => "ls", expect: same("allow") },
 ];
 
 export function judge(entry: Entry, mode: ModeName, api: DecisionApi, env: FixtureEnv): { action: Action; rule: string; why?: string } {

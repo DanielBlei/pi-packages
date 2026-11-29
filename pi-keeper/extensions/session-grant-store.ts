@@ -29,6 +29,8 @@ export interface SessionGrantsSnapshot {
 	readonly fetchHosts: readonly string[];
 	readonly gitRepos: readonly string[];
 	readonly runDirs: readonly string[];
+	/** Calls whose secret ask was answered for the session (`secretCallKey`). */
+	readonly secretCalls: readonly string[];
 	readonly tempEntries: readonly string[];
 	readonly loopGlobs: boolean;
 	readonly pythonWhile: boolean;
@@ -44,6 +46,7 @@ export class SessionGrants {
 	readonly #fetchHosts: string[] = [];
 	readonly #gitRepos: string[] = [];
 	readonly #runDirs: string[] = [];
+	readonly #secretCalls: string[] = [];
 	readonly #tempEntries: string[] = [];
 	#loopGlobs = false;
 	#pythonWhile = false;
@@ -85,6 +88,10 @@ export class SessionGrants {
 	}
 
 	/** "Yes, allow running commands in <dir>/ this session": realpaths of granted directories. */
+	get secretCalls(): readonly string[] {
+		return this.#secretCalls;
+	}
+
 	get runDirs(): readonly string[] {
 		return this.#runDirs;
 	}
@@ -123,6 +130,7 @@ export class SessionGrants {
 		this.#fetchHosts.length = 0;
 		this.#gitRepos.length = 0;
 		this.#runDirs.length = 0;
+		this.#secretCalls.length = 0;
 		this.#tempEntries.length = 0;
 		this.#loopGlobs = false;
 		this.#pythonWhile = false;
@@ -141,6 +149,7 @@ export class SessionGrants {
 			fetchHosts: Object.freeze([...this.#fetchHosts]),
 			gitRepos: Object.freeze([...this.#gitRepos]),
 			runDirs: Object.freeze([...this.#runDirs]),
+			secretCalls: Object.freeze([...this.#secretCalls]),
 			tempEntries: Object.freeze([...this.#tempEntries]),
 			loopGlobs: this.#loopGlobs,
 			pythonWhile: this.#pythonWhile,
@@ -218,6 +227,15 @@ export class SessionGrants {
 	removeFetchHost(host: string): void {
 		const at = this.#fetchHosts.indexOf(host);
 		if (at !== -1) this.#fetchHosts.splice(at, 1);
+	}
+
+	addSecretCall(key: string): void {
+		if (!this.#secretCalls.includes(key)) this.#secretCalls.push(key);
+	}
+
+	removeSecretCall(key: string): void {
+		const at = this.#secretCalls.indexOf(key);
+		if (at !== -1) this.#secretCalls.splice(at, 1);
 	}
 
 	addRunDir(realpath: string): void {
