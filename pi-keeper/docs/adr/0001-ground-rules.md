@@ -1,6 +1,6 @@
 # 0001. Ground rules
 
-- **Status:** accepted, 0.1.4
+- **Status:** accepted, 0.2.0
 - **Context:** Rules had been added one hole at a time and were spread over
   several documents that disagreed. Two failures cost the same: a missed harm,
   and a prompt that protects nothing.
@@ -58,7 +58,7 @@ blocked, `no run` ask or deny.
 | **UNKNOWN-1** | Danger visible, target unknown (`rm $X`, `oc delete $x`, `os.remove(name)`) | ask | ask | no run |
 | **UNKNOWN-2** | Nothing dangerous identified (`eval "$x"`, `$cmd`, `tee $OUT`, `git $x`, `exec(code)`) | ask | run | no run |
 | **CODE-1** | Inline `python`, `node`, `perl`, `ruby`, `deno`: a visible effect gets the same answer as the shell version | per effect | per effect | per effect |
-| **CODE-2** | Script files are not read (until 0.1.5) | ask | run | ask |
+| **CODE-2** | Script files are not read (until 0.2.1) | ask | run | ask |
 | **UI-1** | A session "yes" is in the main list of a dialog, never behind *More…* | all | all | all |
 | **UI-2** | No grant is offered for `/`, home or its ancestors | all | all | all |
 | **UI-3** | Project `ask` and `deny` rules apply in every mode; allow rules allow only what they fully read | all | all | all |

@@ -1,6 +1,6 @@
 # 0006. Unknown commands, expansion and inline code
 
-- **Status:** accepted, 0.1.4. Script files deferred to 0.1.5.
+- **Status:** accepted, 0.2.0. Script files deferred to 0.2.1.
 - **Rules:** UNKNOWN-1, UNKNOWN-2, CODE-1, CODE-2, UI-3 ([0001](0001-ground-rules.md))
 
 ## Decision and why
@@ -17,7 +17,7 @@
 - **Inline code is judged by its effects**, the same answer as the shell version,
   whatever the language. Python is parsed with its own `ast`, never run, in an
   isolated interpreter from outside the project.
-- **Script files are not read** until 0.1.5: a file can change between the check
+- **Script files are not read** until 0.2.1: a file can change between the check
   and the run, and tying a scan to the file needs its own design. The first case
   to cover is `python3 /tmp/x.py` the agent just wrote.
 

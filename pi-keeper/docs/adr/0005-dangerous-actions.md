@@ -1,6 +1,6 @@
 # 0005. Dangerous actions, cluster and network
 
-- **Status:** accepted, 0.1.4
+- **Status:** accepted, 0.2.0
 - **Rules:** DANGER-1 to DANGER-6, CLUSTER-1, NET-1 ([0001](0001-ground-rules.md))
 
 ## Decision and why

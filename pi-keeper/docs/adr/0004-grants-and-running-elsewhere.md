@@ -1,6 +1,6 @@
 # 0004. Grants, remembered commands and running elsewhere
 
-- **Status:** accepted, 0.1.4
+- **Status:** accepted, 0.2.0
 - **Rules:** RUN-1 to RUN-3, GRANT-1, UI-1, UI-2 ([0001](0001-ground-rules.md))
 
 ## Decision and why

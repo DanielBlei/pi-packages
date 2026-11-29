@@ -1,6 +1,6 @@
 # 0003. Writing
 
-- **Status:** accepted, 0.1.4
+- **Status:** accepted, 0.2.0
 - **Rules:** WRITE-1 to WRITE-3, TEMP-1, TEMP-2, OUT-1, PROT-1 ([0001](0001-ground-rules.md))
 
 ## Decision and why

@@ -1,6 +1,6 @@
 # 0009. Subagents
 
-- **Status:** accepted, 0.1.4
+- **Status:** accepted, 0.2.0
 - **Context:** Subagents do different work: a `scout` reads, a `worker` writes. A
   child has no UI of its own, and its tool input is as untrusted as the parent's.
 
