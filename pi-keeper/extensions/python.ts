@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, constants, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isKeeperTempPath } from "./utils.ts";
 
 export interface PythonEffects {
@@ -1257,7 +1257,8 @@ function realOr(p: string): string {
 
 function inside(child: string, parent: string): boolean {
 	const rel = relative(parent, child);
-	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+	// `..venv` is an ordinary child: only a whole `..` component leaves the parent
+	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean): Raw {

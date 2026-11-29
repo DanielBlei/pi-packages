@@ -30,8 +30,9 @@ const GOES_BACK = /(Esc goes back|esc back)/;
 const OTHER_PATTERN = "Allow a different command pattern…";
 const FEEDBACK = "No, and tell pi what to do instead";
 const ONLY_ONCE = ["Yes", "No", FEEDBACK];
-/** A secret ask: once, or a session yes for exactly that call (ADR 0002). */
-const SECRET_ASK = ["Yes", "Yes, and allow exactly this call this session", "No", FEEDBACK];
+/** A secret ask: once, or a session yes for that command, or that tool on that file (ADR 0002). */
+const secretAsk = (grant: string): string[] => ["Yes", `Yes, and allow ${grant} this session`, "No", FEEDBACK];
+const SECRET_ASK = secretAsk("exactly this call");
 
 const TMPDIR = process.env.TMPDIR;
 const created: Sandbox[] = [];
@@ -592,7 +593,7 @@ describe("Secrets", () => {
 				["bash", bash("head -1 .env.local")],
 				["bash", bash("cat ~/.ssh/id_rsa")],
 			] as const) {
-				assert.deepEqual((await expectAsk(h, tool, { ...input })).options, SECRET_ASK, `${mode} ${tool}`);
+				assert.deepEqual((await expectAsk(h, tool, { ...input })).options, tool === "read" ? secretAsk("read on this file") : SECRET_ASK, `${mode} ${tool}`);
 			}
 		}
 	});
@@ -653,7 +654,8 @@ describe("Secrets", () => {
 		const sb = sandboxed();
 		write(sb, ".env", "KEY=1\n");
 		const h = await start(sb, "auto");
-		assert.deepEqual((await expectAsk(h, "write", { path: ".env", content: "KEY=2\n" })).options, SECRET_ASK);
+		// the label says how far the yes reaches: any later write of that file, not this content only
+		assert.deepEqual((await expectAsk(h, "write", { path: ".env", content: "KEY=2\n" })).options, secretAsk("write on this file"));
 		await expectAsk(h, "edit", { path: ".env", edits: [{ oldText: "1", newText: "2" }] });
 		await expectAsk(h, "write", { path: "config/.env.production", content: "x\n" });
 		await expectSilent(h, "write", { path: ".env.example", content: "KEY=\n" });

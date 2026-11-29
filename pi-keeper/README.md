@@ -24,7 +24,7 @@ pi install npm:pi-keeper
 | `auto` (yellow) | a trusted task you are watching | almost everything, including deletes inside the project (its git repository) and temp the session created | dangerous commands, protected paths, writes, deletes and runs elsewhere, secrets, the first outside read | `sudo` & co |
 | `plan` (green) | researching and writing a plan | reads, read-only bash, the plan file, the scratch dir | other bash | edits, other tools, dangerous commands, `sudo` & co |
 
-In `default` and `auto`, creating and writing under a `/tmp/pi-keeper-*` dir runs without asking, for the agent and its subagents, when the dir is yours, not group or world writable and reached through no link. Removals, moves, secret files and protected names still ask: see [temp dirs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#pi-keeper-temp-dirs).
+In `default` and `auto`, creating and writing under a `/tmp/pi-keeper-*` dir runs without asking, for the agent and its subagents, when the dir is yours, not group or world writable and reached through no link. Deleting inside the session's own scratch dir also runs (the dir itself is never removed). Removals and moves in other such dirs, secret files and protected names still ask: see [temp dirs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#pi-keeper-temp-dirs).
 
 In plan mode the agent writes a plan file and calls `exit_plan_mode`; you then pick `auto`, or `default` with approval for each edit. The [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#modes-at-a-glance) has the full action-by-action matrix.
 

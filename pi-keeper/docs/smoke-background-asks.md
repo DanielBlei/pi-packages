@@ -44,7 +44,9 @@ the ask server or the popup policy. Each step says what you should see.
 7. **Kill switch.** Start pi with `PI_KEEPER_BACKGROUND_ASKS=0` (or switch
    the setting off in `/keeper`) and launch the same worker. No dialog
    opens; the worker's `touch` is denied at once and it says so in its report.
-8. **Mode follows the parent.** With *Subagents follow auto mode* on (the default, `/keeper`), switch the parent to `auto` (Alt+M) and launch a background
+8. **Mode follows the parent.** Turn background asks back on first (restart without
+   `PI_KEEPER_BACKGROUND_ASKS=0`, or switch the setting on). With *Subagents follow auto mode*
+   on (the default, `/keeper`), switch the parent to `auto` (Alt+M) and launch a background
    worker that edits a file inside the project. It runs the edit with no
    dialog (auto). Have it also run `git push` or read `.env`: that one opens
    the dialog.

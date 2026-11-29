@@ -102,6 +102,8 @@ import {
 import { PROBLEMS } from "./program.ts";
 import { PYTHON_PROBLEMS } from "./python.ts";
 import {
+	UNCHECKED_TREE,
+	tempIdentity,
 	commandEffects,
 	createScratchDir,
 	deriveCommandPrefixes,
@@ -220,7 +222,7 @@ import {
 	targetOf,
 } from "./telemetry.ts";
 import {
-	ALLOW_SECRET_CALL,
+	secretGrantLabel,
 	ALLOW_EDITS,
 	ALLOW_EDITS_SHARED,
 	ALLOW_PYTHON_WHILE,
@@ -441,6 +443,7 @@ function askHint(match: string | undefined, command: string, paths: PathContext,
 	}
 	if (match === "secretUpload") {
 		const file = secretUploads(command, paths)[0];
+		if (file?.endsWith(UNCHECKED_TREE)) return `Uploads \`${file.slice(0, -UNCHECKED_TREE.length)}\`, which may hold secret files: it is too large or unreadable to check.`;
 		if (file !== undefined) return `Uploads the secret file \`${file}\`.`;
 	}
 	return ASK_HINTS[match];
@@ -1296,6 +1299,32 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		syncGrants();
 	}
 
+	/**
+	 * A session grant has one owner, so that removing it removes it: a subagent hands it to its parent and keeps no
+	 * copy of its own; the session itself (or a child whose parent can't take it) holds it here.
+	 */
+	function shareGrant(toParent: (() => void) | undefined, keep: () => void): void {
+		if (toParent !== undefined) {
+			try {
+				toParent();
+				return;
+			} catch {
+				// the parent could not take it: hold it here
+			}
+		}
+		keep();
+	}
+
+	/** The tool and command or file of a `secretCallKey`, for /permissions. */
+	function secretCallLabel(key: string): string {
+		try {
+			const [, tool, ...what] = JSON.parse(key) as string[];
+			return `${tool} ${what.at(-1) ?? ""}`;
+		} catch {
+			return key;
+		}
+	}
+
 	function addSecretCalls(keys: readonly string[]): void {
 		for (const key of keys) if (typeof key === "string") grants.addSecretCall(key);
 		syncGrants();
@@ -1720,7 +1749,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const evalCtx = evalContext(ctx, subject);
 			const mode = MODES[subject.mode].permissions;
 			if (!asksForSecret(mode, call, evalCtx)) return undefined;
-			const key = secretCallKey(call, subject.cwd);
+			const key = secretCallKey(mode, call, subject.cwd);
 			const granted = { ...evalCtx, secretCalls: [...(evalCtx.secretCalls ?? []), key] };
 			return evaluate(mode, GLOBAL_RULES, call, granted).action === "allow" ? key : undefined;
 		} catch {
@@ -1830,7 +1859,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
 		// a tool that is not built in, or a gateway call, that fell to default mode's fallback: offer its key for the session and the project
 		const toolOffer = call.toolName !== "bash" && decision.rule === undefined && subject.mode === "default" ? grantableTool(call.toolName, call.input, hintsOf(call.toolName)) : undefined;
-		// a secret ask: a session "yes" for exactly this call, offered only when it would settle it (never over a dangerous one)
+		// a secret ask: a session "yes" for this command or file, offered only when it would settle it (never over a dangerous one)
 		const secretKey = offerSecretCall(call, decision, ctx, subject);
 		const { primary, secondary } = dialogOptions({
 			mode: subject.mode,
@@ -1936,29 +1965,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if ((choice === ALLOW_LOOP_GLOBS || choice === ALLOW_LOOP_GLOBS_SHARED) && primary.includes(choice)) {
 			report("remember-session", { remembered: "loops over globs", scope: "session" });
-			grants.allowLoopGlobs();
-			syncGrants();
-			if (relay?.grantLoopGlobs !== undefined) {
-				try {
-					relay.grantLoopGlobs();
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantLoopGlobs === undefined ? undefined : () => relay.grantLoopGlobs?.(), () => {
+				grants.allowLoopGlobs();
+				syncGrants();
+			});
 			ui.notify("Loops over globs allowed for this session (read-only bodies; a match starting with '-', a write or cd earlier in the command, and the scratch dir still ask). /permissions lists and removes it.", "info");
 			return undefined;
 		}
 		if ((choice === ALLOW_PYTHON_WHILE || choice === ALLOW_PYTHON_WHILE_SHARED) && primary.includes(choice)) {
 			report("remember-session", { remembered: "python while loops", scope: "session" });
-			grants.allowPythonWhile();
-			syncGrants();
-			if (relay?.grantPythonWhile !== undefined) {
-				try {
-					relay.grantPythonWhile();
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantPythonWhile === undefined ? undefined : () => relay.grantPythonWhile?.(), () => {
+				grants.allowPythonWhile();
+				syncGrants();
+			});
 			ui.notify("Python `while` loops allowed for this session (a loop may not end or may fill memory; everything else the script does is still judged). /permissions lists and removes it.", "info");
 			return undefined;
 		}
@@ -1983,14 +2002,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (grantDirs !== undefined && choice === readGrantLabel(grantDirs)) {
 			report("outside-read-dirs");
-			addReadDirs(grantDirs);
-			if (relay?.grantReadDirs !== undefined) {
-				try {
-					relay.grantReadDirs(grantDirs);
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantReadDirs === undefined ? undefined : () => relay.grantReadDirs?.(grantDirs), () => addReadDirs(grantDirs));
 			ui.notify(`Reads from ${grantDirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ")} allowed for this session. Secrets still ask; /permissions lists and removes it.`, "info");
 			return undefined;
 		}
@@ -2001,14 +2013,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (hostGrant !== undefined && choice === fetchGrantLabel(hostGrant)) {
 			report("fetch-hosts");
-			addFetchHosts(hostGrant);
-			if (relay?.grantFetchHosts !== undefined) {
-				try {
-					relay.grantFetchHosts(hostGrant);
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantFetchHosts === undefined ? undefined : () => relay.grantFetchHosts?.(hostGrant), () => addFetchHosts(hostGrant));
 			ui.notify(`Fetches (curl/wget GET) from ${hostGrant.map((h) => sanitizeForTerminal(h)).join(", ")} allowed for this session; /permissions lists and removes it.`, "info");
 			return undefined;
 		}
@@ -2017,26 +2022,15 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			saveFetchHostsToProject(subject, ui, hostGrant);
 			return undefined;
 		}
-		if (secretKey !== undefined && choice === ALLOW_SECRET_CALL) {
-			report("remember-session", { remembered: "this exact call, for the secret it reads", scope: "session" });
-			addSecretCalls([secretKey]);
-			try {
-				relay?.grantSecretCalls?.([secretKey]);
-			} catch {
-				// the local grant stands
-			}
+		if (secretKey !== undefined && choice === secretGrantLabel(call.toolName)) {
+			const covered = call.toolName === "bash" || call.toolName === "powershell" ? "this exact command" : `${call.toolName} on this path`;
+			report("remember-session", { remembered: `${covered}, for the secret it touches`, scope: "session" });
+			shareGrant(relay?.grantSecretCalls === undefined ? undefined : () => relay.grantSecretCalls?.([secretKey]), () => addSecretCalls([secretKey]));
 			return undefined;
 		}
 		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
 			report("remember-session", { remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
-			addRunDirs(runDirs);
-			if (relay?.grantRunDirs !== undefined) {
-				try {
-					relay.grantRunDirs(runDirs);
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantRunDirs === undefined ? undefined : () => relay.grantRunDirs?.(runDirs), () => addRunDirs(runDirs));
 			ui.notify(`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`, "info");
 			// judged again: the rest of the command may still need an answer
 			const again = decide(call, ctx, subject);
@@ -2044,14 +2038,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (gitRoots !== undefined && choice === gitGrantLabel(gitRoots)) {
 			report("remember-session", { remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
-			addGitRepos(gitRoots);
-			if (relay?.grantGitRepos !== undefined) {
-				try {
-					relay.grantGitRepos(gitRoots);
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantGitRepos === undefined ? undefined : () => relay.grantGitRepos?.(gitRoots), () => addGitRepos(gitRoots));
 			ui.notify(`Git allowed in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session. Dangerous git commands still ask.`, "info");
 			// judged again: the rest of the command may still need an answer
 			const again = decide(call, ctx, subject);
@@ -2059,14 +2046,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (toolOffer !== undefined && choice === toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child)) {
 			report("remember-session", { remembered: toolOffer.key, scope: "session" });
-			addToolGrant(toolOffer.key);
-			if (relay?.grantTool !== undefined) {
-				try {
-					relay.grantTool(toolOffer.key);
-				} catch {
-					// the local grant stands
-				}
-			}
+			shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(toolOffer.key), () => addToolGrant(toolOffer.key));
 			ui.notify(`Allowed for this session: ${toolOffer.key}${subject.child ? " (the parent and its subagents too)" : " (its subagents too)"}. /permissions lists and removes it.`, "info");
 			return undefined;
 		}
@@ -2489,8 +2469,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		return run;
 	};
 
+	/** Temp entries a call was about to create, by call id, until it has run. */
+	const creating = new Map<string, readonly string[]>();
+
 	/** Remember the temp entries an allowed call is about to create, so auto keeps writing there. */
-	function rememberTempEntries(call: ToolCall, ctx: ExtensionContext): void {
+	function rememberTempEntries(call: ToolCall, ctx: ExtensionContext, toolCallId: string): void {
 		const path = call.toolName === "write" ? pathOf(call.input) : undefined;
 		if (call.toolName !== "bash" && path === undefined) return;
 		const paths = pathContext(ctx);
@@ -2499,8 +2482,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const names = newTempEntries(program?.text, path, paths);
 		if (names.length === 0) return;
 		for (const name of names) grants.addTempEntry(name);
+		creating.set(toolCallId, names);
 		syncGrants();
 	}
+
+	// once it has run: bind each entry to the file it made, so a later file of the same name is not the session's
+	pi.on("tool_result", (event) => {
+		const names = creating.get(event.toolCallId);
+		if (names === undefined) return undefined;
+		creating.delete(event.toolCallId);
+		for (const name of names) grants.settleTempEntry(name, tempIdentity(name));
+		syncGrants();
+		return undefined;
+	});
 
 	pi.on("tool_call", async (event, ctx) => {
 		try {
@@ -2508,7 +2502,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const asked: ToolCall = { toolName: event.toolName, input: { ...(event.input as object) } };
 			const verdict = await judgeToolCall(event, ctx);
 			// the call has not run yet, so what it creates is still absent
-			if (verdict === undefined) rememberTempEntries(asked, ctx);
+			if (verdict === undefined) rememberTempEntries(asked, ctx, event.toolCallId);
 			return verdict;
 		} catch (error) {
 			// an abort (Esc) is not a judgement failure: pi reports it as before
@@ -3002,7 +2996,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		for (const key of [...grants.secretCalls]) {
 			entries.push({
-				label: `[session] secret allowed for: ${sanitizeForTerminal(key).slice(0, 120)}`,
+				label: `[session] secret allowed for: ${sanitizeForTerminal(secretCallLabel(key)).slice(0, 120)}`,
 				remove: () => {
 					grants.removeSecretCall(key);
 					syncGrants();

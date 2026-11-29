@@ -75,10 +75,10 @@ test("default relayless child with no mutation tools states what runs", () => {
 	assert.match(line, /What still runs: reading, searching, read-only commands/);
 });
 
-test("auto child: inside cwd runs unasked, the guarded list depends on the relay", () => {
+test("auto child: inside the project runs unasked, the guarded list depends on the relay", () => {
 	const relayed = childLaneLine({ mode: "auto", relay: true, activeTools: WORKER_TOOLS });
 	assert.match(relayed, /Your lane: auto child with a relay\./);
-	assert.match(relayed, /Edits and commands inside the working directory run without asking/);
+	assert.match(relayed, /Edits and commands inside the project run without asking/);
 	assert.match(relayed, /still ask, relayed to the parent's user/);
 	assert.doesNotMatch(relayed, /fail-closed/);
 

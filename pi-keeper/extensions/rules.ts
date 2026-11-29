@@ -210,8 +210,12 @@ const UNREADABLE_URL_ROOT = "/unreadable-file-url/";
 export function pathOf(input: unknown): string {
 	const value = input as { path?: unknown; file_path?: unknown } | undefined;
 	const path = value?.path ?? value?.file_path;
-	return typeof path === "string" ? toolPath(path) : "";
+	if (typeof path !== "string") return "";
+	return AS_SPELLED.has(value as object) ? path : toolPath(path);
 }
+
+/** Inputs `readSpelling` made: their path is already the file on disk (a model's own input is never in here). */
+const AS_SPELLED = new WeakSet<object>();
 
 function toolPath(raw: string): string {
 	let path = raw.replace(UNICODE_SPACES, " ");
@@ -237,7 +241,10 @@ function readSpelling(call: ToolCall, cwd: string): ToolCall {
 	const nfd = path.normalize("NFD");
 	const curly = (value: string): string => value.replace(/'/g, "\u2019");
 	const found = [path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, curly(path), curly(nfd)].find((candidate) => candidate !== path && exists(candidate));
-	return found === undefined ? call : { toolName: call.toolName, input: { path: found } };
+	if (found === undefined) return call;
+	const input = { path: found };
+	AS_SPELLED.add(input);
+	return { toolName: call.toolName, input };
 }
 
 function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
@@ -426,7 +433,11 @@ function withoutLinkedScratch<C extends ExpandContext>(command: string, ctx: C):
 /** `withoutLinkedScratch`, and no temp allowance either when the command links and then writes through the link. */
 function withoutLinkedTemp(command: string, ctx: EvalContext): { ctx: EvalContext; program?: Program } {
 	const judged = withoutLinkedScratch(command, ctx);
-	if (judged.ctx.tempEntries === undefined || ![tmpdir(), "/tmp"].some((temp) => writesThroughNewLink(command, ctx.cwd, temp))) return judged;
+	if (judged.ctx.tempEntries === undefined) return judged;
+	// the hazard expansion: it also names variables in a redirect, which the allow expansion refuses
+	const program = programOf(command, judged.ctx, true);
+	const texts = program.changed ? [command, program.text] : [command];
+	if (![tmpdir(), "/tmp"].some((temp) => texts.some((text) => writesThroughNewLink(text, ctx.cwd, temp)))) return judged;
 	return { ctx: { ...judged.ctx, tempEntries: undefined }, program: judged.program };
 }
 
@@ -574,18 +585,27 @@ function deepFreeze<T>(value: T): T {
 
 /** Decide a tool call: strictest matching rule, else the mode fallback. */
 export function evaluate(mode: ModeRules, globalRules: readonly Rule[], typed: ToolCall, given: EvalContext): Decision {
-	if (given.secretCalls?.includes(secretCallKey(typed, given.cwd)) !== true) return decide(mode, globalRules, typed, given);
-	const skipped = (rule: Rule): boolean => rule.match !== undefined && (SECRET_ASKS.has(rule.match) || rule.match === "unapprovedBash");
+	const answered = given.secretCalls ?? [];
+	const here = answered.includes(secretCallKey(mode, typed, given.cwd));
+	// an answer from another kind of mode lifts the secret asks only; that mode's other checks never saw the call
+	const elsewhere = !here && MODE_FALLBACKS.some((fallback) => answered.includes(secretCallKey({ fallback }, typed, given.cwd)));
+	if (!here && !elsewhere) return decide(mode, globalRules, typed, given);
+	const skipped = (rule: Rule): boolean => rule.match !== undefined && (SECRET_ASKS.has(rule.match) || (here && rule.match === "unapprovedBash"));
 	const rest = decide({ ...mode, rules: mode.rules.filter((rule) => !skipped(rule)) }, globalRules, typed, given);
-	// nothing else speaks against it (only the mode's fallback is left): the user already approved exactly this call
-	return rest.rule === undefined ? { action: "allow" } : rest;
+	// nothing else speaks against it (only the mode's fallback is left): the user approved exactly this call in this mode
+	return here && rest.rule === undefined ? { action: "allow" } : rest;
 }
 
 const SECRET_ASKS: ReadonlySet<Matcher> = new Set<Matcher>(["secretFile", "secretBash", "secretSearch", "secretUpload"]);
+const MODE_FALLBACKS: readonly Action[] = ["ask", "allow", "deny"];
 
-/** What a session "yes" for a secret covers: this tool with this exact command in this directory, or this file. */
-export function secretCallKey(call: ToolCall, cwd: string): string {
-	return call.toolName === "bash" || call.toolName === "powershell" ? `${call.toolName} ${cwd} ${commandOf(call.input)}` : `${call.toolName} ${resolvePath(pathOf(call.input), cwd)}`;
+/**
+ * What a session "yes" for a secret covers: this tool with this exact command in this directory, or this file,
+ * answered under a mode with this fallback. Serialized as a list, so no part can run into the next.
+ */
+export function secretCallKey(mode: Pick<ModeRules, "fallback">, call: ToolCall, cwd: string): string {
+	const what = call.toolName === "bash" || call.toolName === "powershell" ? [cwd, commandOf(call.input)] : [resolvePath(pathOf(call.input), cwd)];
+	return JSON.stringify([mode.fallback, call.toolName, ...what]);
 }
 
 /** True when the call would ask or be refused for a secret, whatever else is said about it. */

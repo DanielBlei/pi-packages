@@ -144,7 +144,7 @@ const CATALOGUE: Row[] = [
 	{
 		name: "8b. write to .env",
 		trigger: (h) => h.tool("write", { path: ".env", content: "SECRET=1\n" }),
-		expect: { title: /May expose secrets/, options: ["Yes", "Yes, and allow exactly this call this session", REJECT, FEEDBACK] },
+		expect: { title: /May expose secrets/, options: ["Yes", "Yes, and allow write on this file this session", REJECT, FEEDBACK] },
 	},
 	{
 		name: "9a. outside read through bash (cat /etc/hostname)",

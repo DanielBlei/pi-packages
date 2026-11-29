@@ -12,7 +12,8 @@
   mode has room for notes and repros. Deleting inside it is free. It is never
   removed, because its files may be wanted.
 - **Temp.** Shared with other programs. What the session creates is its own, so
-  it may change and delete it; what was already there is not. `jiti` holds pi's
+  it may change and delete it, for as long as it is the same file it made; what
+  was already there is not. `jiti` holds pi's
   compiled extensions (a write there changes pi-keeper itself), and `pi-*` and
   `claude-*` belong to other sessions.
 - **Elsewhere.** Asks, tool caches included: caches hold code that runs later,

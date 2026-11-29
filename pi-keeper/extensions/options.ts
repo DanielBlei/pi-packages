@@ -37,8 +37,15 @@ export function projectReadGrantLabel(dirs: readonly string[]): string {
 export function fetchGrantLabel(hosts: readonly string[]): string {
 	return `Yes, and allow fetching from ${hosts.map((h) => sanitizeForTerminal(h)).join(", ")} this session`;
 }
-/** A secret ask answered for this exact command or file. */
-export const ALLOW_SECRET_CALL = "Yes, and allow exactly this call this session";
+/**
+ * A session "yes" to a secret ask, worded as far as it reaches: that exact command, or for a file tool any later
+ * call of the tool on that path, whatever it reads or writes.
+ */
+export function secretGrantLabel(toolName: string): string {
+	if (toolName === "bash" || toolName === "powershell") return "Yes, and allow exactly this call this session";
+	const what = toolName === "read" || toolName === "write" || toolName === "edit" ? "file" : "path";
+	return `Yes, and allow ${sanitizeForTerminal(toolName)} on this ${what} this session`;
+}
 /** "Yes, allow working in <dir>/ this session": auto treats the directory like the project (read, write, run, delete). */
 export function runGrantLabel(dirs: readonly string[]): string {
 	const shown = dirs.slice(0, 2).map((d) => sanitizeForTerminal(d.endsWith("/") ? d : `${d}/`));
@@ -101,7 +108,7 @@ export interface DialogOptionsInput {
 	gitGrantLabel?: string;
 	/** `runGrantLabel(...)`; undefined unless the ask is about running, writing or deleting in another directory (auto). */
 	runGrantLabel?: string;
-	/** The ask is about a secret and a session "yes" for exactly this call would settle it. */
+	/** The ask is about a secret and a session "yes" (`secretGrantLabel`) would settle it. */
 	secretGrant?: boolean;
 	/** `toolGrantLabel(...)`; undefined unless the call is a tool or gateway call with a grantable key that fell to default mode's fallback. */
 	toolGrantLabel?: string;
@@ -142,7 +149,7 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.projectFetchGrantLabel !== undefined) primary.push(input.projectFetchGrantLabel);
 	if (input.gitGrantLabel !== undefined) primary.push(input.gitGrantLabel);
 	if (input.runGrantLabel !== undefined) primary.push(input.runGrantLabel);
-	if (input.secretGrant === true) primary.push(ALLOW_SECRET_CALL);
+	if (input.secretGrant === true) primary.push(secretGrantLabel(input.toolName));
 	// all outside reads for the session, one choice away like the per-directory grant
 	if (input.ruleMatch === "outsideCwdRead") primary.push(ALLOW_OUTSIDE_READS);
 	if (input.toolGrantLabel !== undefined) primary.push(input.toolGrantLabel);

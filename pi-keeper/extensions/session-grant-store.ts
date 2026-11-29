@@ -102,7 +102,7 @@ export class SessionGrants {
 	}
 
 	addTempEntry(name: string): void {
-		if (!this.#tempEntries.includes(name)) this.#tempEntries.push(name);
+		if (!this.#tempEntries.some((e) => e.split("\0")[0] === name)) this.#tempEntries.push(name);
 	}
 
 	/** "Yes, and allow loops over globs this session": a `for` loop over a glob may be unrolled (the hard limits still ask). */
@@ -227,6 +227,14 @@ export class SessionGrants {
 	removeFetchHost(host: string): void {
 		const at = this.#fetchHosts.indexOf(host);
 		if (at !== -1) this.#fetchHosts.splice(at, 1);
+	}
+
+	/** After the creating call ran: keep the entry with its file's identity, or drop it when nothing was made. */
+	settleTempEntry(name: string, identity: string | undefined): void {
+		const at = this.#tempEntries.findIndex((e) => e.split("\0")[0] === name);
+		if (at === -1) return;
+		if (identity === undefined) this.#tempEntries.splice(at, 1);
+		else this.#tempEntries[at] = `${name}\0${identity}`;
 	}
 
 	addSecretCall(key: string): void {

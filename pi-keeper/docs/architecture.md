@@ -385,7 +385,7 @@ The classifier judges the text as written. A step before it, `programOf` in `ext
 - After a plain shell expansion (variables and loops only: no python, no `<`), `dangerousBash`, `outsideCwdDestructive` and `secretSearch` judge only the expanded text (`JUDGED_EXPANDED`), which says exactly what runs: `rm -rf cw$n` in a loop runs inside the scratch dir instead of asking as an unresolved delete.
 - In auto, the visible effects of inline python are hazard lines too (below).
 
-Cases: `tests/unit/program.test.ts`, `tests/unit/holes.test.ts`.
+Cases: `tests/unit/program.test.ts`, `tests/unit/shell-expansion.test.ts`.
 
 - **Expanded:** a `for` over at most 16 literal words (`MAX_LOOP_WORDS`, at most 64 unrolled bodies), literal assignments to a lowercase or single-capital name (brackets only inside quotes), `cmd < file` as `cat file | cmd`, and an unquoted heredoc into the scratch dir whose body has no `$`, backtick or backslash (treated as quoted; `cat >> f <<EOF` as `>`).
 - **Glob loops** ask once per session (grant `loopGlobs`, offered by `offerLoopGlobs` in `index.ts` only when a dry run with the grant would allow). Hard limits that always ask: a match starting with `-` (unless the glob starts with `./` or contains `/`), an unquoted name with a space, a write or `cd` earlier, a glob in the scratch dir, a body that is not read-only, more than 64 matches (`MAX_GLOB_WORDS`), or none.

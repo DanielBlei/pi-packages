@@ -52,11 +52,11 @@ interface Seen {
 }
 
 /** `h` makes the call; `ui` is where its dialog opens (the parent's, for a subagent). */
-async function judge(h: Harness, ui: Harness, tool: string, input: Record<string, unknown>, answer: RegExp | string): Promise<Seen> {
+async function judge(h: Harness, ui: Harness, tool: string, input: Record<string, unknown>, answer: RegExp | string, id?: string): Promise<Seen> {
 	const base = ui.dialogs.length;
 	ui.clearAnswers();
 	ui.answer(/./, answer);
-	const result = await h.tool(tool, input);
+	const result = await h.tool(tool, input, id === undefined ? {} : { id });
 	ui.clearAnswers();
 	const dialog = ui.dialogs[base];
 	assert.doesNotMatch(result.reason ?? "", /could not judge/, `harness: ${result.reason} (dialog ${dialog?.title})`);
@@ -100,13 +100,18 @@ async function runCase(c: Case, mode: Mode): Promise<Seen> {
 		await h.prompt("go");
 		const run = async (who: Harness, steps: Step[], final: boolean): Promise<Seen | undefined> => {
 			let seen: Seen | undefined;
+			// like pi: a call's result comes after it has run, which here is after the `create` steps that follow it
+			let ran: string | undefined;
+			let calls = 0;
 		for (const [i, step] of steps.entries()) {
 			if ("create" in step) create(fill(step.create, names), step.content ?? "x\n");
 			else if ("link" in step) symlinkSync(fill(step.to, names), fill(step.link, names));
 			else {
 				const input = Object.fromEntries(Object.entries(step.input).map(([k, v]) => [k, typeof v === "string" ? fill(v, names) : v]));
 				const last = final && i === steps.length - 1;
-				seen = await judge(who, h, step.tool, input, last ? "esc" : (step.answer ?? "Yes"));
+				if (ran !== undefined) await who.toolResult(ran);
+				ran = `step-${++calls}`;
+				seen = await judge(who, h, step.tool, input, last ? "esc" : (step.answer ?? "Yes"), ran);
 				if (process.env.POLICY_DEBUG === "1") console.error(`${c.id} [${mode}] step ${i + 1} ${seen.outcome}: ${seen.detail}`);
 			}
 		}

@@ -14,14 +14,16 @@
 - The rules are now written down as ADRs (`docs/adr/`): one table for the session and one for subagents, each
   row tested in every mode.
 - Subagents of an auto session now run in auto by default (while their asks can reach you); turn *Subagents
-  follow auto mode* off in `/keeper` for the previous behaviour.
+  follow auto mode* off in `/keeper` for the previous behaviour. A mistyped value or an unreadable config
+  file counts as off.
 - The git repository your session started in counts as the project, for reading, writing and running.
 - Auto asks before running anything but a read in another directory. *Yes, allow working in `<dir>/` this
   session* (also offered on outside writes and deletes) makes that directory like the project: read, write, run
   and delete. A grant to read outside no longer covers running or writing there.
 - Auto asks only for an identified danger: `eval "$x"`, `$cmd`, `exec()` and unread inline code run. A delete
   with an unknown target still asks.
-- Secret asks offer *Yes, and allow exactly this call this session*.
+- Secret asks offer a session "yes": for that exact command, or for that tool on that file (a `write` yes
+  covers later writes with any content).
 - Temp (`$TMPDIR` and `/tmp`): auto creates entries, and changes and deletes what the session created. What was
   already there, `jiti`, `node-compile-cache`, `pi-*` and `claude-*` still ask.
 - Inline `node`, `perl`, `ruby` and `deno` code is judged like python and the shell, by what it visibly does.
@@ -33,7 +35,22 @@
 
 ### Security
 
-- Auto asks for `oc get oauthaccesstokens`, `-o jsonpath-file=` and `pip install --user`, which ran unasked.
+- Auto no longer misses: `kubectl rollout restart … rollout history`; `node --eval=…`; inline code that moves with
+  `cwd=` or `chdir`; the same inline script run in a second directory; a heredoc line like `EOF ` taken as the end;
+  `Path("src", "/etc/…")`; scripts with more than 64 effects; `echo` words that `xargs` splits; a `cd` into a
+  directory that can't be entered; a project interpreter under a `..name` directory; `git -c … init <elsewhere>`
+  under a remembered `git` rule; and `scp -r` through links, skipped folders or trees too large to check.
+- A read of a name the tool respells (`report PM.txt`) is judged as the file it really opens.
+- A temp entry stays the session's only while it is the file the session created.
+- Removing a grant in `/permissions` removes it for subagents too, and a secret answer given in one mode does not
+  lift another mode's own checks.
+- Auto asks for `oc get oauthaccesstokens`, `-o jsonpath-file=` and `pip install --user` (also as `python -m
+  pip` or `uv pip`), which ran unasked.
+- Auto asks for a `git clone`, `init` or `worktree add` that creates outside the project when a flag's value
+  came before or after the directory, for `find -H`/`-D` deletes outside it, and for a write through a new
+  temp link named by a variable.
+- Inline commands built at run time (`f"rm -rf {d}"`, `"rm -rf " + d`, `["-rf", d]`) or holding several
+  lines are judged like the shell's.
 - `write @/path`, `read @.env` and `file://` paths skipped every file check; they are now read as pi reads them.
 - Auto judges what a variable, loop or redirect expands to (`x=push; git $x`, `d=.git; echo > $d/hooks/x`).
   A project deny holds over such commands in every mode.

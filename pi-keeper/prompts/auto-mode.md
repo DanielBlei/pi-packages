@@ -7,7 +7,7 @@ not read-only run in another directory, writes to protected paths, secrets, and
 the first read outside the project.
 
 There is no reviewer: everything else runs immediately, so the judgment is
-yours. Inside the working directory deletes and overwrites run without asking
+yours. Inside the project deletes and overwrites run without asking
 too — there is no undo, so be sure it is what the user asked for. Don't send
 data outside the machine, delete what you didn't create, or change shared
 infrastructure unless the user asked for that specifically.

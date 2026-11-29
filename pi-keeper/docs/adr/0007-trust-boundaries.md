@@ -49,9 +49,9 @@ rules that run silently. Hence the gate (`extensions/project-rules.ts`,
   `.git/info/exclude` (worktrees and submodules resolved to the common git
   dir; `.gitignore` untouched) so personal permissions don't leak into
   commits.
-- Known limit: in auto mode the model can *remove* `deny`/`ask` rules by
-  editing the file with a command; that loosening needs no review. Added
-  `allow` rules do.
+- Known limit: editing the file asks first, because `.pi/` is a protected path
+  (PROT-1). Once approved, `deny`/`ask` rules can be removed without the trust
+  review; added `allow` rules still need it.
 
 Project `allow` rules are held to the same limits as "Yes, and always allow"
 (no interpreters, runners, removals, privilege commands) so a hand-edited rule

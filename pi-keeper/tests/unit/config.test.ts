@@ -66,7 +66,7 @@ test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no 
 	}
 });
 
-test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: absent or a boolean reads as-is, anything else warns and uses the default", () => {
+test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: absent or a boolean reads as-is, anything else warns", () => {
 	assert.equal(parseConfig("{}").subagentsFollowAuto, true);
 	assert.equal(parseConfig('{"subagentsFollowAuto": true}').subagentsFollowAuto, true);
 	assert.equal(parseConfig('{"subagentsFollowAuto": false}').subagentsFollowAuto, false);
@@ -76,14 +76,15 @@ test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: abse
 	assert.equal(parseConfig("{}").backgroundAutoFallback, false);
 	assert.equal(parseConfig('{"backgroundAutoFallback": true}').backgroundAutoFallback, true);
 	const bad = parseConfig('{"subagentsFollowAuto": "yes", "projectExactCommands": 7, "backgroundAutoFallback": "on"}');
-	assert.equal(bad.subagentsFollowAuto, true);
+	// a mistyped value may have meant "off": subagents don't get auto on a guess
+	assert.equal(bad.subagentsFollowAuto, false);
 	assert.equal(bad.projectExactCommands, true);
 	assert.equal(bad.backgroundAutoFallback, false);
-	assert.deepEqual(bad.warnings, ["subagentsFollowAuto must be true or false; using true", "projectExactCommands must be true or false; using true", "backgroundAutoFallback must be true or false; using false"]);
+	assert.deepEqual(bad.warnings, ["subagentsFollowAuto must be true or false; using false", "projectExactCommands must be true or false; using true", "backgroundAutoFallback must be true or false; using false"]);
 	// one bad key doesn't hide the other
 	const mixed = parseConfig('{"readOnlyTools": ["x_tool"], "subagentsFollowAuto": 7}');
 	assert.deepEqual([...mixed.readOnlyTools], ["x_tool"]);
-	assert.equal(mixed.subagentsFollowAuto, true);
+	assert.equal(mixed.subagentsFollowAuto, false);
 });
 
 test("ccExtensionsPrompt: absent is true, a boolean reads as-is, anything else warns and is true", () => {
@@ -275,4 +276,10 @@ test("modeWorkingRow: default false; true shows the mode in the working row; any
 	assert.equal(parseConfig('{"modeWorkingRow": true}').modeWorkingRow, true);
 	const bad = parseConfig('{"modeWorkingRow": 1}');
 	assert.deepEqual([bad.modeWorkingRow, bad.warnings.length], [false, 1]);
+});
+
+test("a mistyped or unreadable setting does not turn auto subagents back on", () => {
+	assert.equal(parseConfig("{}").subagentsFollowAuto, true);
+	assert.equal(parseConfig('{"subagentsFollowAuto": "false"}').subagentsFollowAuto, false);
+	assert.equal(parseConfig("{ nope").subagentsFollowAuto, false);
 });

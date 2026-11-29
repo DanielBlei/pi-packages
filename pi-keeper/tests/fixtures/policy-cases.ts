@@ -2,7 +2,7 @@
  * Behaviour cases for the rules of docs/adr/0001-ground-rules.md, run through the real `tool_call`
  * handler by tests/integration/policy.test.ts in default, auto and plan. Nothing is executed.
  *
- * Every row cites the rule ids it proves (`covers`) and states what the LAST call must do in each
+ * Every row cites rule ids (`covers`, the first being the one its expectations exercise) and states what the LAST call must do in each
  * mode, as the ADR says. Where the code does not meet a rule yet, `bug` records today's outcome
  * (POLICY_STRICT=1 asserts `expect` instead).
  *
@@ -387,12 +387,13 @@ export const CASES: Case[] = [
 	{ id: "sub/own-report", covers: ["SUB-5"], child: true, steps: [write("{agent}/sessions/s1/subagent-artifacts/outputs/abc/report.md")], expect: all("run") },
 	{ id: "sub/agent-dir-is-not-a-report", covers: ["SUB-5"], child: true, steps: [write("{agent}/settings.json")], expect: dap("ask", "ask", "deny") },
 	{ id: "sub/danger-reaches-user", covers: ["SUB-4"], child: true, steps: [bash("git push")], expect: dap("ask", "ask", "deny"), lacks: ["switch to auto"] },
+	{ id: "sub/harmless-call-needs-no-user", covers: ["SUB-4"], child: true, steps: [bash("git status")], expect: all("run") },
 	{ id: "sub/sudo", covers: ["SUB-4"], child: true, steps: [bash("sudo ls")], expect: all("deny") },
 	{ id: "sub/no-switch-to-auto", covers: ["SUB-6"], child: "follow-off", steps: [write("{project}/a.txt")], expect: dap("ask", "ask", "deny"), lacks: ["switch to auto"] },
-	{ id: "sub/parent-secret-answer-applies", covers: ["SUB-7"], child: true, files: { "{project}/.env": "KEY=1\n" }, parent: [read("{project}/.env", /exactly this call/)], steps: [read("{project}/.env")], expect: all("run") },
+	{ id: "sub/parent-secret-answer-applies", covers: ["SUB-7"], child: true, files: { "{project}/.env": "KEY=1\n" }, parent: [read("{project}/.env", /on this file this session/)], steps: [read("{project}/.env")], expect: all("run") },
 	{ id: "sub/parent-read-grant-applies", covers: ["SUB-7"], child: true, files: { "{outside}/d/a.txt": "x\n" }, parent: [read("{outside}/d/a.txt", /allow reading from/)], steps: [read("{outside}/d/a.txt")], expect: all("run") },
 	{ id: "sub/parent-work-grant-applies", covers: ["SUB-7", "GRANT-1"], child: true, files: { "{outside}/w/": "" }, parent: [bash("cd {outside}/w && make", /allow working/i)], steps: [bash("cd {outside}/w && make")], expect: dap("ask", "run", "ask"), modes: ["auto"] },
-	{ id: "sub/parent-secret-answer-is-exact", covers: ["SUB-7", "SEC-1"], child: true, files: { "{project}/.env": "KEY=1\n", "{project}/.env.prod": "KEY=2\n" }, parent: [read("{project}/.env", /exactly this call/)], steps: [read("{project}/.env.prod")], expect: all("ask") },
+	{ id: "sub/parent-secret-answer-is-exact", covers: ["SUB-7", "SEC-1"], child: true, files: { "{project}/.env": "KEY=1\n", "{project}/.env.prod": "KEY=2\n" }, parent: [read("{project}/.env", /on this file this session/)], steps: [read("{project}/.env.prod")], expect: all("ask") },
 	{ id: "sub/launch", covers: ["SUB-8"], steps: [{ tool: "subagent", input: { agent: "scout", task: "list files" } }], expect: all("run") },
 	{ id: "sub/launch-with-outside-output", covers: ["SUB-8"], steps: [{ tool: "subagent", input: { agent: "worker", task: "x", output: "{outside}/o.md" } }], expect: dap("ask", "ask", "deny") },
 
