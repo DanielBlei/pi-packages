@@ -206,7 +206,7 @@ describe("the no-UI listing and the panel", () => {
 		// Subagents tab, row 0 is Subagents follow auto mode: Enter flips it
 		h.answer(/pi-keeper settings/, { keys: [KEY.tab, KEY.enter, KEY.escape] });
 		await h.command("keeper");
-		assert.equal(saved(sb).subagentsFollowAuto, true);
+		assert.equal(saved(sb).subagentsFollowAuto, false);
 
 		// the timeout row again, but Esc inside the input: no second dialog, nothing saved
 		h.answer(/pi-keeper settings/, { keys: [KEY.tab, ...down(5), KEY.enter, KEY.escape, KEY.escape] });

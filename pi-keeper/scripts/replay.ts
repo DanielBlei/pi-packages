@@ -659,7 +659,7 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	if (JSON.stringify(fo) !== JSON.stringify(fn)) console.log(`\nWARNING: env fingerprints differ between the runs (node, platform, tmpdir, env names or project rules); the comparison may be unsound\n  old: ${fo.length} variant(s); new: ${fn.length} variant(s)`);
 
 	// fixture guard: every `guard: true` entry, in every mode, on both trees
-	const fixturePath = resolve(opts.get("fixture") ?? join(PACKAGE_ROOT, "tests", "fixtures", "decisions.ts"));
+	const fixturePath = resolve(opts.get("fixture") ?? join(PACKAGE_ROOT, "tests", "fixtures", "policy-engine.ts"));
 	const codeOld = opts.get("code-old") ?? (oldRun.meta.code as string | undefined) ?? PACKAGE_ROOT;
 	const codeNew = opts.get("code-new") ?? (newRun.meta.code as string | undefined) ?? PACKAGE_ROOT;
 	console.log("\n# fixture guard");
@@ -670,7 +670,7 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	const fixture = (await import(pathToFileURL(fixturePath).href)) as Fixture;
 	const [apiOld, apiNew] = [decisionApi(await loadTree(codeOld)), decisionApi(await loadTree(codeNew))];
 	const scratch = mkdtempSync(join(tmpdir(), "pi-keeper-"));
-	// the fixture is calibrated with a cwd that does not exist (same as tests/unit/decision-fixture.test.ts):
+	// the fixture is calibrated with a cwd that does not exist (same as tests/unit/policy-engine.test.ts):
 	// a real one would make the inline-python forms analyze and allow, flagging their designed conversions as guard failures
 	const cwd = "/home/user/project";
 	const env = { scratch, cwd };

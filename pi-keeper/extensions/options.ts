@@ -37,11 +37,13 @@ export function projectReadGrantLabel(dirs: readonly string[]): string {
 export function fetchGrantLabel(hosts: readonly string[]): string {
 	return `Yes, and allow fetching from ${hosts.map((h) => sanitizeForTerminal(h)).join(", ")} this session`;
 }
-/** "Yes, allow running commands in <dir>/ this session": a command that is not read-only, run in another directory. */
+/** A secret ask answered for this exact command or file. */
+export const ALLOW_SECRET_CALL = "Yes, and allow exactly this call this session";
+/** "Yes, allow working in <dir>/ this session": auto treats the directory like the project (read, write, run, delete). */
 export function runGrantLabel(dirs: readonly string[]): string {
 	const shown = dirs.slice(0, 2).map((d) => sanitizeForTerminal(d.endsWith("/") ? d : `${d}/`));
 	const more = dirs.length > 2 ? ` (+${dirs.length - 2} more)` : "";
-	return `Yes, allow running commands in ${shown.join(", ")}${more} this session`;
+	return `Yes, allow working in ${shown.join(", ")}${more} this session`;
 }
 /** "Yes, and allow git in <repo>/ this session": a cd into another git repository, for the repo roots it runs git in (see gitGrantRoots). */
 export function gitGrantLabel(roots: readonly string[]): string {
@@ -97,8 +99,10 @@ export interface DialogOptionsInput {
 	projectFetchGrantLabel?: string;
 	/** "Yes, and allow git in <repo>/ this session" label; undefined when no repo grant would remove the ask. */
 	gitGrantLabel?: string;
-	/** `runGrantLabel(...)`; undefined unless the ask is about running in another directory. */
+	/** `runGrantLabel(...)`; undefined unless the ask is about running, writing or deleting in another directory (auto). */
 	runGrantLabel?: string;
+	/** The ask is about a secret and a session "yes" for exactly this call would settle it. */
+	secretGrant?: boolean;
 	/** `toolGrantLabel(...)`; undefined unless the call is a tool or gateway call with a grantable key that fell to default mode's fallback. */
 	toolGrantLabel?: string;
 	/** `projectToolGrantLabel(...)`; undefined unless project approvals are on as well. */
@@ -138,6 +142,7 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.projectFetchGrantLabel !== undefined) primary.push(input.projectFetchGrantLabel);
 	if (input.gitGrantLabel !== undefined) primary.push(input.gitGrantLabel);
 	if (input.runGrantLabel !== undefined) primary.push(input.runGrantLabel);
+	if (input.secretGrant === true) primary.push(ALLOW_SECRET_CALL);
 	// all outside reads for the session, one choice away like the per-directory grant
 	if (input.ruleMatch === "outsideCwdRead") primary.push(ALLOW_OUTSIDE_READS);
 	if (input.toolGrantLabel !== undefined) primary.push(input.toolGrantLabel);

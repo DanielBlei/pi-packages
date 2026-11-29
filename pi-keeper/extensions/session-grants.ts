@@ -71,6 +71,7 @@ export function publishGrants(agentDir: string, sessionId: string, rules: Sessio
 			fetchHosts: rules.fetchHosts ?? [],
 			gitRepos: rules.gitRepos ?? [],
 			runDirs: rules.runDirs ?? [],
+			secretCalls: rules.secretCalls ?? [],
 			tempEntries: rules.tempEntries ?? [],
 			loopGlobs: rules.loopGlobs === true,
 			pythonWhile: rules.pythonWhile === true,
@@ -127,6 +128,7 @@ function parse(file: string): Snapshot | undefined {
 		if (value.fetchHosts !== undefined && !strings(value.fetchHosts)) return undefined;
 		if (value.gitRepos !== undefined && !strings(value.gitRepos)) return undefined;
 		if (value.runDirs !== undefined && !strings(value.runDirs)) return undefined;
+		if (value.secretCalls !== undefined && !strings(value.secretCalls)) return undefined;
 		if (value.tempEntries !== undefined && !strings(value.tempEntries)) return undefined;
 		if (value.loopGlobs !== undefined && typeof value.loopGlobs !== "boolean") return undefined;
 		if (value.pythonWhile !== undefined && typeof value.pythonWhile !== "boolean") return undefined;
@@ -157,6 +159,7 @@ export function readParentGrants(agentDir: string, env: NodeJS.ProcessEnv = proc
 		fetchHosts: snapshot.fetchHosts ?? [],
 		gitRepos: snapshot.gitRepos ?? [],
 		runDirs: snapshot.runDirs ?? [],
+		secretCalls: snapshot.secretCalls ?? [],
 		tempEntries: snapshot.tempEntries ?? [],
 		loopGlobs: snapshot.loopGlobs === true,
 		pythonWhile: snapshot.pythonWhile === true,

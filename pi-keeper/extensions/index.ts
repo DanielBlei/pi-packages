@@ -22,7 +22,7 @@
  * earlier denials are explicitly superseded. The system prompt itself is
  * constant (prompts/contract.md only): a change there flushes the prompt cache
  * and, behind some gateways, fails every later request of a session with
- * signed thinking (docs/design.md, "Why the prefix is frozen").
+ * signed thinking (docs/adr/0008, "Why the prefix is frozen").
  *
  * pi-subagents children: the parent registers child-plan.ts or
  * child-default.ts as a required child extension (subagents-bridge.ts), which
@@ -42,7 +42,7 @@ import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import {
 	BUILTIN_SEARCH_TOOLS,
 	BUILTIN_TOOLS_FLAG,
@@ -78,6 +78,8 @@ import {
 	type DeliveryDetails,
 } from "./prompt-blocks.ts";
 import {
+	asksForSecret,
+	secretCallKey,
 	bashWhy,
 	commandOf,
 	coversCommand,
@@ -110,6 +112,9 @@ import {
 	hasRemoval,
 	gitGrantRoots,
 	runGrantDirs,
+	workDirsOf,
+	outsideCwdBashWrites,
+	outsideDestructiveTargets,
 	newTempEntries,
 	gitRepoRootOf,
 	isSubagentOutputPath,
@@ -215,6 +220,7 @@ import {
 	targetOf,
 } from "./telemetry.ts";
 import {
+	ALLOW_SECRET_CALL,
 	ALLOW_EDITS,
 	ALLOW_EDITS_SHARED,
 	ALLOW_PYTHON_WHILE,
@@ -467,6 +473,20 @@ function describeParts(call: ToolCall): { label: string; main: string; lang?: st
 	const args = JSON.stringify(call.input ?? {});
 	return { label: `${call.toolName} `, main: args.length > 200 ? `${args.slice(0, 200)}…` : args };
 }
+/** The directories a "work in <dir>/" grant would name for an ask about an outside run, write or delete. */
+function workGrantOffer(call: ToolCall, match: string | undefined, paths: PathContext): string[] | undefined {
+	if (match === "outsideCwd") {
+		const path = pathOf(call.input);
+		return workDirsOf([path.startsWith("~") ? path : resolve(paths.cwd, path)], paths);
+	}
+	if (call.toolName !== "bash") return undefined;
+	const command = commandOf(call.input);
+	if (match === "outsideCwdRun") return runGrantDirs(command, paths);
+	if (match === "outsideCwdBashWrite") return workDirsOf(outsideCwdBashWrites(command, paths), paths);
+	if (match === "outsideCwdDestructive") return workDirsOf(outsideDestructiveTargets(command, paths), paths, true);
+	return undefined;
+}
+
 /** The directories an outside read would grant: one per path the call reads. Undefined when none can be named or any is too broad ("/", the home dir). */
 function readGrantDirsOf(call: ToolCall, paths: PathContext): string[] | undefined {
 	const targets = call.toolName === "bash" ? outsideCwdReadPaths(commandOf(call.input), paths) : [pathOf(call.input)];
@@ -660,7 +680,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const gitRepos = [...grants.gitRepos, ...(shared?.gitRepos ?? [])];
 		// directories granted for running commands in; running covers reading there
 		const runDirs = [...grants.runDirs, ...(shared?.runDirs ?? [])];
-		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan", outsideReadDirs: [...dirs, ...runDirs], outsideRunDirs: runDirs, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
+		const secretCalls = [...grants.secretCalls, ...(shared?.secretCalls ?? [])];
+		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan", outsideReadDirs: [...dirs, ...runDirs], outsideRunDirs: runDirs, secretCalls, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
 	}
 
 	/** The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. */
@@ -851,7 +872,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 	/** This session's own grants (a parent's; what it relays and publishes to its children). */
 	function ownGrants(cwd: string | undefined): SessionGitRules {
-		return { prefixes: grants.prefixes, exact: grants.exact, edits: sessionEdits, outsideReads: grants.outsideReadsAllowed, outsideReadDirs: grants.outsideReadDirs, fetchHosts: grants.fetchHosts, gitRepos: grants.gitRepos, runDirs: grants.runDirs, tempEntries: grants.tempEntries, loopGlobs: grants.loopGlobs, pythonWhile: grants.pythonWhile, tools: grants.tools, ...(cwd !== undefined ? { cwd } : {}), ...(parentThinking !== undefined ? { thinking: parentThinking } : {}) };
+		return { prefixes: grants.prefixes, exact: grants.exact, edits: sessionEdits, outsideReads: grants.outsideReadsAllowed, outsideReadDirs: grants.outsideReadDirs, fetchHosts: grants.fetchHosts, gitRepos: grants.gitRepos, runDirs: grants.runDirs, secretCalls: grants.secretCalls, tempEntries: grants.tempEntries, loopGlobs: grants.loopGlobs, pythonWhile: grants.pythonWhile, tools: grants.tools, ...(cwd !== undefined ? { cwd } : {}), ...(parentThinking !== undefined ? { thinking: parentThinking } : {}) };
 	}
 
 	/** This session's thinking level, from the harness (the session's own level wins over the event copy). */
@@ -1057,6 +1078,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			grantFetchHosts: (hosts) => addFetchHosts(hosts),
 			grantGitRepos: (roots) => addGitRepos(roots),
 			grantRunDirs: (dirs) => addRunDirs(dirs),
+			grantSecretCalls: (keys) => addSecretCalls(keys),
 			grantLoopGlobs: () => {
 				grants.allowLoopGlobs();
 				syncGrants();
@@ -1269,8 +1291,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		for (const dir of dirs) {
 			if (typeof dir !== "string" || !isAbsolute(dir)) continue;
 			const real = readGrantDir(dir, "/");
-			for (const granted of real ?? []) grants.addRunDir(granted);
+			if (real !== undefined) grants.addRunDir(real);
 		}
+		syncGrants();
+	}
+
+	function addSecretCalls(keys: readonly string[]): void {
+		for (const key of keys) if (typeof key === "string") grants.addSecretCall(key);
 		syncGrants();
 	}
 
@@ -1469,7 +1496,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 		// The mode text is a conversation message now, not part of the system prompt (a changed
 		// prefix flushes the prompt cache and, behind some gateways, fails every later request of a
-		// session with signed thinking, docs/design.md). Mid-run we steer it so the model sees the
+		// session with signed thinking, docs/adr/0008). Mid-run we steer it so the model sees the
 		// new mode before its next request; when idle we send nothing and the next prompt delivers
 		// it, because a message sent while idle either is buffered unpersisted (nextTurn) or would
 		// repeat the block (steer).
@@ -1684,6 +1711,24 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	}
 
 	/**
+	 * The key a "yes, exactly this call, this session" answer would remember: the call asks for a secret, and a dry
+	 * run with the answer would allow it (so it is never offered over a dangerous, outside or project ask).
+	 */
+	function offerSecretCall(call: ToolCall, decision: Decision, ctx: ExtensionContext, subject: AskSubject): string | undefined {
+		if (decision.action !== "ask") return undefined;
+		try {
+			const evalCtx = evalContext(ctx, subject);
+			const mode = MODES[subject.mode].permissions;
+			if (!asksForSecret(mode, call, evalCtx)) return undefined;
+			const key = secretCallKey(call, subject.cwd);
+			const granted = { ...evalCtx, secretCalls: [...(evalCtx.secretCalls ?? []), key] };
+			return evaluate(mode, GLOBAL_RULES, call, granted).action === "allow" ? key : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	/**
 	 * Whether to offer "allow python `while` loops this session": a bash call whose expansion stops only at
 	 * PYTHON_PROBLEMS.whileNeedsGrant() (judged WITHOUT the grant), and whose dry run WITH the grant would allow.
 	 */
@@ -1778,27 +1823,30 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// a cd into another git repository (CD_GIT_REASON): offer its repo roots; only where a plain bash ask or the default fallback reaches
 		const gitContext = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? pathContext(ctx, subject) : undefined;
 		const gitRoots = gitContext ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(gitContext), gitContext.gitRepos) : undefined;
-		// a command run in another directory: offer that directory for the session
-		const runDirs = decision.rule?.match === "outsideCwdRun" && call.toolName === "bash" ? runGrantDirs(commandOf(call.input), pathContext(ctx, subject)) : undefined;
+		// running, writing or deleting in another directory (auto): offer to work in it for the session
+		const runDirs = subject.mode === "auto" ? workGrantOffer(call, decision.rule?.match, pathContext(ctx, subject)) : undefined;
 		// a `for` loop over a glob that only the loop-glob grant keeps from running: offer the grant when a dry run with it would allow
 		const loopGlobsOffer = offerLoopGlobs(call, decision, ctx, subject);
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
 		// a tool that is not built in, or a gateway call, that fell to default mode's fallback: offer its key for the session and the project
 		const toolOffer = call.toolName !== "bash" && decision.rule === undefined && subject.mode === "default" ? grantableTool(call.toolName, call.input, hintsOf(call.toolName)) : undefined;
+		// a secret ask: a session "yes" for exactly this call, offered only when it would settle it (never over a dangerous one)
+		const secretKey = offerSecretCall(call, decision, ctx, subject);
 		const { primary, secondary } = dialogOptions({
 			mode: subject.mode,
 			toolName: call.toolName,
 			ruleMatch: decision.rule?.match,
-			sessionLabel,
-			projectLabel,
-			exactCommand,
-			projectExactCommands: projectExactOffered,
+			sessionLabel: secretKey === undefined ? sessionLabel : undefined,
+			projectLabel: secretKey === undefined ? projectLabel : undefined,
+			exactCommand: secretKey === undefined && exactCommand,
+			projectExactCommands: secretKey === undefined && projectExactOffered,
 			readGrantLabel: grantDirs === undefined ? undefined : readGrantLabel(grantDirs),
 			projectReadGrantLabel: grantDirs === undefined || !config.projectReadApprovals ? undefined : projectReadGrantLabel(grantDirs),
 			fetchGrantLabel: hostGrant === undefined ? undefined : fetchGrantLabel(hostGrant),
 			projectFetchGrantLabel: hostGrant === undefined || !config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),
 			gitGrantLabel: gitRoots === undefined ? undefined : gitGrantLabel(gitRoots),
 			runGrantLabel: runDirs === undefined ? undefined : runGrantLabel(runDirs),
+			secretGrant: secretKey !== undefined,
 			toolGrantLabel: toolOffer === undefined ? undefined : toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child),
 			projectToolGrantLabel: toolOffer === undefined || !config.projectCommandApprovals ? undefined : projectToolGrantLabel(toolOffer.key, toolOffer.risky),
 			hasLadder: ladder !== undefined,
@@ -1969,8 +2017,18 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			saveFetchHostsToProject(subject, ui, hostGrant);
 			return undefined;
 		}
+		if (secretKey !== undefined && choice === ALLOW_SECRET_CALL) {
+			report("remember-session", { remembered: "this exact call, for the secret it reads", scope: "session" });
+			addSecretCalls([secretKey]);
+			try {
+				relay?.grantSecretCalls?.([secretKey]);
+			} catch {
+				// the local grant stands
+			}
+			return undefined;
+		}
 		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
-			report("remember-session", { remembered: `commands in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
+			report("remember-session", { remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
 			addRunDirs(runDirs);
 			if (relay?.grantRunDirs !== undefined) {
 				try {
@@ -1979,7 +2037,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 					// the local grant stands
 				}
 			}
-			ui.notify(`Commands allowed in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session, the writes they make there included. Dangerous commands and secrets still ask; /permissions lists and removes it.`, "info");
+			ui.notify(`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`, "info");
 			// judged again: the rest of the command may still need an answer
 			const again = decide(call, ctx, subject);
 			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
@@ -2942,9 +3000,18 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				},
 			});
 		}
+		for (const key of [...grants.secretCalls]) {
+			entries.push({
+				label: `[session] secret allowed for: ${sanitizeForTerminal(key).slice(0, 120)}`,
+				remove: () => {
+					grants.removeSecretCall(key);
+					syncGrants();
+				},
+			});
+		}
 		for (const dir of [...grants.runDirs]) {
 			entries.push({
-				label: `[session] commands in ${sanitizeForTerminal(dir)}/ allowed`,
+				label: `[session] work in ${sanitizeForTerminal(dir)}/ allowed`,
 				remove: () => {
 					grants.removeRunDir(dir);
 					syncGrants();
@@ -3260,7 +3327,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.subagentsFollowAuto,
 				name: () => "Subagents follow auto mode",
 				label: () => `Subagents follow auto mode: ${config.subagentsFollowAuto ? "on" : "off"}`,
-				summary: "On: when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In plan mode subagents are always read-only.",
+				summary: "On (default): when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In plan mode subagents are always read-only.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { subagentsFollowAuto: value });
 					if (problem !== undefined) return problem;
@@ -3659,7 +3726,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	// contract (prompts/contract.md). pi renders its prompt from named sections and appends a
 	// delta when a section differs, so a varying section would still be a prefix change — and
 	// a prefix change flushes the prompt cache and, behind some gateways, fails every
-	// later request of a session with signed thinking (docs/design.md). Everything that
+	// later request of a session with signed thinking (docs/adr/0008). Everything that
 	// varies travels as a hidden message instead: the mode text (applyMode steers it
 	// mid-run), the user's rules, the plan file, the lane hint.
 	// pi fires this once per submitted prompt, not per turn and not after a compaction.

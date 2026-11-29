@@ -20,6 +20,7 @@ function withProject(body: (cwd: string, base: string) => void): void {
 		const cwd = join(base, "project");
 		mkdirSync(join(cwd, "src"), { recursive: true });
 		mkdirSync(join(cwd, "conf"));
+		mkdirSync(join(cwd, ".git"));
 		writeFileSync(join(cwd, "src", "a.py"), "x");
 		writeFileSync(join(cwd, "src", "b.py"), "x");
 		writeFileSync(join(cwd, "conf", "id_rsa"), "k");

@@ -198,7 +198,7 @@ export interface LoadRulebookInput {
 	/**
 	 * The content hash last reviewed for a project file, if any. A project rule
 	 * file that instructs the model needs the same one-time review as project
-	 * permission rules (docs/design.md, "Trust boundaries").
+	 * permission rules (docs/adr/0007-trust-boundaries.md, "Trust boundaries").
 	 */
 	readonly trustedHash: (file: string) => string | undefined;
 }

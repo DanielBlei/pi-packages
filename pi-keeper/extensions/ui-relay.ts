@@ -66,6 +66,8 @@ export interface UiRelaySessionRules {
 	gitRepos?: readonly string[];
 	/** Directories granted for running commands in. Optional: an older parent publishes none. */
 	runDirs?: readonly string[];
+	/** Calls whose secret ask the user answered for the session. */
+	secretCalls?: readonly string[];
 	/** Temp entries the parent created. Optional: an older parent publishes none. */
 	tempEntries?: readonly string[];
 	/** "Yes, and allow loops over globs this session" is set. Optional: an older parent publishes none (read as false). */
@@ -111,6 +113,8 @@ export interface UiRelay {
 	grantGitRepos?(roots: readonly string[]): void;
 	/** Add directories to the parent's run grants (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
 	grantRunDirs?(dirs: readonly string[]): void;
+	/** Remember calls whose secret ask a child's user answered for the session. */
+	grantSecretCalls?(keys: readonly string[]): void;
 	/** Set the loops-over-globs grant in the parent session (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
 	grantLoopGlobs?(): void;
 	/** Set the python-while grant in the parent session (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
@@ -140,6 +144,7 @@ function isRelay(value: unknown): value is UiRelay {
 		(candidate.grantFetchHosts === undefined || typeof candidate.grantFetchHosts === "function") &&
 		(candidate.grantGitRepos === undefined || typeof candidate.grantGitRepos === "function") &&
 		(candidate.grantRunDirs === undefined || typeof candidate.grantRunDirs === "function") &&
+		(candidate.grantSecretCalls === undefined || typeof candidate.grantSecretCalls === "function") &&
 		(candidate.grantTool === undefined || typeof candidate.grantTool === "function")
 	);
 }

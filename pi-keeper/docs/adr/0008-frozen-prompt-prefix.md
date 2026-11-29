@@ -1,0 +1,49 @@
+# 0008. Plan mode and the frozen prompt prefix
+
+- **Status:** accepted
+
+## Plan mode
+
+Code and flows: `extensions/plan-approval.ts`, `prompts/plan-mode.md`, `tests/integration/flows.test.ts`. The reasons behind the design:
+
+- The plan renders in the transcript, not in a dialog, so it scrolls, is searchable and survives a resume.
+- `exit_plan_mode` is an approval tool: the model proposes, the user decides. Its result echoes the approved plan, because compaction can lose the incremental edits that built the file.
+- Declining ends the turn, so the model cannot re-ask or push ahead; "keep planning" with feedback is the continue path.
+- The one plan file is the only project-adjacent file writable without a dialog, since the model ticks off steps there while executing.
+
+## Why the prefix is frozen
+
+pi renders the system prompt from named sections and appends a system-message
+delta whenever a section differs (`diffSystemPromptSections`). On a custom
+`anthropic-messages` provider, `supportsMidConvoSystemMessages` defaults to
+false, so that delta is folded into the **leading** system prompt: a prefix
+change, not an append.
+
+A prefix change has a price on any model. Anthropic documents that a change
+to `tools` or `system` invalidates the prompt cache from that level on, and
+that signed thinking blocks must be passed back unmodified, with a stable
+prefix.
+
+Observed on one machine's setup: behind a custom `anthropic-messages` provider, a changed prefix made
+Claude fatal. Extended-thinking blocks are signed and bound to the request
+prefix (the top-level `system`, the `tools` set and every message before the
+block), and a request whose prefix no longer matched was rejected with a 400
+unless the provider may drop the block
+(`thinking.block_binding.prefix_mismatch_behavior`, which needs the
+`thinking-binding-controls` beta). The block stays in the history, so every
+later request failed the same way and the session was unusable; on a gateway
+that rejects the beta there is no `models.json` setting that helps. Every
+other model pays a cache flush for the same change.
+
+So: freeze `system` and `tools`, and append what varies as messages. That is
+also the discipline Anthropic's prompt-caching documentation describes. OpenCode,
+for one, injects plan rules as synthetic user messages "near the tail so the
+cached prefix stays warm". `prefix.test.ts` is what keeps us
+honest about it.
+
+Residual: an MCP server connecting mid-session adds tools, and a tool list we
+do not control is a prefix change. Nothing in this package can prevent that.
+
+## Mode awareness
+
+The system prompt is constant (pi's prompt plus `prompts/contract.md`). The mode block and the user's rules travel as a hidden message, appended only when they change, and a mid-run switch steers the new block so a stale "do not retry" belief is superseded at once. Child lanes are the one place the same wording must match the gate: the lane table lives in `extensions/child-lane.ts`, `tests/integration/child-lanes.test.ts` checks the composed prompt against what the gate does to a gated call, and `tests/unit/mode-prompts.test.ts` checks that every allowed tool and rule is named in the mode prompts.

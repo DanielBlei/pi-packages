@@ -8,8 +8,8 @@ happens to them:
 
 - dangerous commands: git push, history rewrites, publishing, deploys,
   infrastructure changes, download-and-run
-- deleting or overwriting anything outside the working directory, and the
-  same when the target can't be resolved (a `$VAR`)
+- deleting or overwriting anything outside the project (its git repository)
+  and temp, and a delete whose target can't be resolved (a `$VAR`)
 - commands that are not read-only run in another directory
 - writes to protected paths (.git, .pi, shell rc files, tool configuration)
   and writes outside the working directory

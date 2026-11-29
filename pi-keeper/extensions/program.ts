@@ -109,7 +109,7 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 	const pathEnv = options.env.PATH ?? "";
 	const interpreter = hazardInterpreter(pathEnv, options.cwd);
 	// nothing to read it with: unread code asks
-	if (interpreter === undefined) return ['eval "$PK_UNRESOLVED"'];
+	if (interpreter === undefined) return ['rm -- "$PK_UNRESOLVED"'];
 	return [...scripts].flatMap(([script, start]) => {
 		const moves = command.slice(0, start).match(/\bcd\s+(?:'[^']*'|"[^"$`\\]*"|[A-Za-z0-9_.~\/-]+)(?=\s*(?:&&|;|\n))/g) ?? [];
 		const prefix = moves.map((move) => `${move} && `).join("");

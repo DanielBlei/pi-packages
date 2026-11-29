@@ -634,7 +634,8 @@ test("a child writes its own output artifact in every mode; nobody else does", (
 	}
 	// the parent session and other agent-dir files keep their rules
 	assert.equal(run("default", "write", file(ARTIFACT)), "ask");
-	assert.equal(run("auto", "write", file(ARTIFACT)), "ask");
+	// auto writes a report folder, like bash there (WRITE-3)
+	assert.equal(run("auto", "write", file(ARTIFACT)), "allow");
 	assert.equal(run("plan", "write", file(ARTIFACT)), "deny");
 	assert.equal(run("default", "write", file(`${AGENT_DIR}/models.json`), { child: true }), "ask");
 	assert.equal(run("plan", "write", file(`${AGENT_DIR}/models.json`), { child: true }), "deny");

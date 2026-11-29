@@ -1,7 +1,7 @@
 # Challenges
 
 What is still open, limited or unproven in pi-keeper. Problems that are
-solved belong to [design.md](design.md) and are not repeated here.
+solved belong to the [ADRs](adr/README.md) and are not repeated here.
 
 ## Open
 

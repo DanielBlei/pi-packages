@@ -47,6 +47,7 @@ import {
 	READ_ONLY_GH_GROUPS,
 	READ_ONLY_GH_SUBCOMMANDS,
 	READ_ONLY_KUBECTL_SUBCOMMANDS,
+	READ_ONLY_KUBECTL_PAIRS,
 	READ_ONLY_GIT_SUBCOMMANDS,
 	READ_ONLY_PACKAGE_SUBCOMMANDS,
 	READ_ONLY_RTK_SUBCOMMANDS,
@@ -1591,6 +1592,11 @@ const OC_READ_ONLY_SUBCOMMANDS = ["whoami", "status", "projects", "api-versions"
 /** kubectl/oc output formats that read a local template file (`-o go-template-file=path`). */
 const KUBECTL_TEMPLATE_FILE_FORMATS = ["go-template-file", "jsonpath-file", "custom-columns-file"];
 
+/** The local file an argument names through a template format (`jsonpath-file=/etc/passwd`), else the argument. */
+function templateFilePath(word: string): string {
+	return /(?:^|=|-o)(?:go-template-file|jsonpath-file|custom-columns-file)=(.+)$/.exec(word)?.[1] ?? word;
+}
+
 /** An argument naming one of those formats, spaced, glued or long (`-o go-template-file=p`, `--output=go-template-file=p`, `-ogo-template-file=p`). */
 function isTemplateFileArg(arg: string): boolean {
 	const value = arg.replace(/^-{1,2}o(?:utput)?=?/, "");
@@ -1608,6 +1614,11 @@ function kubectlBlocker(root: string, args: string[]): Blocker | undefined {
 	let at = 0;
 	while (at < args.length && /^(-n|--namespace)(=|$)/.test(args[at])) at += args[at].includes("=") ? 1 : 2;
 	const sub = args[at];
+	// two-word subcommands that only print: `config current-context`, `rollout status`
+	if (sub !== undefined && READ_ONLY_KUBECTL_PAIRS.has(`${sub} ${args[at + 1] ?? ""}`)) {
+		const redirected = args.slice(at + 2).some((a) => KUBECTL_CONNECTION_FLAGS.has(a.split("=")[0]) || KUBECTL_UNCHECKED_FLAGS.has(a.split("=")[0]) || /^-s./.test(a) || isTemplateFileArg(a) || /^-[fk]/.test(a) || /^--(filename|kustomize)(=|$)/.test(a));
+		return redirected ? plain(`\`${root} ${sub} ${args[at + 1]}\` with these flags can't be checked`) : undefined;
+	}
 	if (sub === undefined || !(READ_ONLY_KUBECTL_SUBCOMMANDS.includes(sub) || (oc && OC_READ_ONLY_SUBCOMMANDS.includes(sub)))) {
 		return plain(`\`${[root, sub].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
 	}
@@ -1646,7 +1657,8 @@ function kubectlBlocker(root: string, args: string[]): Blocker | undefined {
 /** `docker` / `podman` ps, images, inspect, logs, version, info: the subcommand comes first, and no flag redirects the engine. */
 function containerBlocker(root: string, args: string[]): Blocker | undefined {
 	const sub = args[0];
-	if (sub === undefined || !READ_ONLY_CONTAINER_SUBCOMMANDS.includes(sub)) {
+	const listing = /^(volume|network|image|container)$/.test(sub ?? "") && args[1] === "ls";
+	if (sub === undefined || !(listing || READ_ONLY_CONTAINER_SUBCOMMANDS.includes(sub))) {
 		return plain(`\`${[root, sub].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
 	}
 	// -H / --host / --context / --config / --connection / --url point at another engine or config
@@ -1742,6 +1754,8 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 		case "npm":
 		case "pnpm":
 		case "yarn":
+			// `config list` and `config get <key>` only print; a key that names a credential asks
+			if (args[0] === "config" && (args[1] === "list" || (args[1] === "get" && args.slice(2).every((a) => !a.startsWith("-") && !SECRET_ENV_NAME.test(a))))) return undefined;
 			return args[0] !== undefined && (READ_ONLY_PACKAGE_SUBCOMMANDS[root] ?? []).includes(args[0])
 				? undefined
 				: plain(`\`${[root, args[0]].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
@@ -1750,6 +1764,8 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 			return cwd !== undefined && args.length === 1 && (isInside(resolvePath(args[0], cwd), resolve(cwd)) || cdIntoScratch(args[0], dir ?? cwd, scratch) || inGrantedRepo(resolvePath(args[0], dir ?? cwd), gitRepos))
 				? undefined
 				: plain("`cd` leaves the working directory");
+		case "crontab":
+			return args.length === 1 && args[0] === "-l" ? undefined : plain("`crontab` changes the scheduled jobs (only `crontab -l` is read-only)");
 		case "uniq":
 			// `uniq in out` writes `out`
 			return uniqBlocker(args);
@@ -2471,12 +2487,13 @@ function targetProblem(target: Target, cwd: string | undefined, dir: string | nu
 	if (where === undefined && !/^[/~]/.test(word)) return "unchecked";
 	const resolved = resolvePath(word, where ?? "/");
 	const inScratch = scratch !== undefined && isInsideScratch(resolved, scratch) && !climbsThroughLink(word, where ?? "/");
-	if (DOTDOT.test(word)) {
+	// `..` from a subfolder to elsewhere in the repository, through no link, is judged like any project path
+	if (DOTDOT.test(word) && (isInside(resolved, resolve(cwd)) || !isInProject(resolved, cwd) || climbsThroughLink(word, where ?? "/"))) {
 		// symlinks make `a/../b` unknowable; one that leaves the project anyway is just outside
 		return inScratch || isInside(resolved, resolve(cwd)) ? "unchecked" : "outside";
 	}
 	const real = realpathLoose(resolved);
-	if (!isInside(real, realpathLoose(resolve(cwd))) && !inScratch) return "outside";
+	if (!isInProject(real, cwd) && !inScratch) return "outside";
 	const ctx: PathContext = { cwd: where ?? cwd, scratchDir: ownScratch(scratch), sharedScratch: typeof scratch === "object" };
 	if (isProtectedPath(resolved, ctx) || isProtectedPath(real, ctx)) return "protected";
 	if (isSecretFile(resolved, { cwd: ctx.cwd }) || isSecretFile(real, { cwd: ctx.cwd })) return "secret";
@@ -2928,6 +2945,8 @@ export interface PathContext {
 	 * writes without asking (new temp entries, the plan file and subagent reports from bash).
 	 */
 	tempEntries?: readonly string[];
+	/** Calls whose secret ask was answered for the session (read by `evaluate`). */
+	secretCalls?: readonly string[];
 	/** Directories granted for running commands in ("Yes, allow running commands in <dir>/ this session"). */
 	outsideRunDirs?: readonly string[];
 	/** Realpaths of directories whose contents the user allowed reading for this session (outside-cwd reads only; secrets still ask). */
@@ -2953,13 +2972,16 @@ export interface PathContext {
 function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | undefined, depth = 0): boolean {
 	const [rootPath, ...args] = unit;
 	if (rootPath === undefined) return false;
-	// A variable as the command (`x=sudo; $x rm y`) hides what runs: ask
-	if (rootPath.startsWith("$")) return true;
 	const root = basename(rootPath);
-	// text built at run time and executed can't be checked
-	if (root === "eval" && args.some((a) => a.includes("$") || a.includes("`"))) return true;
 	if (args.some((a) => SAFETY_OFF_FLAGS.has(a))) return true;
-	if (root === "rm" || root === "rmdir") return isDangerousRm(args, ctx.cwd, cwd, ctx.scratchDir);
+	// `$cmd …` or `eval "$x"` names no danger by itself (UNKNOWN-2); what a variable is known to hold is
+	// judged on the expanded text, and privilege commands have their own check
+	if (rootPath.startsWith("$")) return false;
+	if (root === "rm" || root === "rmdir") {
+		const targets = args.filter((a) => !a.startsWith("-"));
+		if (targets.length > 0 && targets.every((target) => ownTempWord(target, ctx, cwd) || inRunDir(target, ctx, cwd ?? null))) return false;
+		return isDangerousRm(args, ctx.cwd, cwd, ctx.scratchDir);
+	}
 	if (root === "find" && args.includes("-delete")) return isDangerousFindDelete(args, ctx.cwd, cwd);
 	if (DANGEROUS_ROOT_PREFIXES.some((p) => root.startsWith(p))) return true;
 	if (DANGEROUS_COMMANDS[root]?.(args) === true) return true;
@@ -3136,7 +3158,7 @@ export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 				if ((root === "ls" || root === "tree") && k > 0 && LISTING_FILTER_OPTIONS.has(unit[k - 1] ?? "")) return false;
 				const inert = quoted.has(word) && isNeverGlobbed(unit, k);
 				if (!quoted.has(word) && ((wideGlobs && /[*?[]/.test(word)) || (oddBracket && word.includes("[")))) return true;
-				return secretCandidates(word, gitObject, root).some((w) => {
+				return secretCandidates(templateFilePath(word), gitObject, root).some((w) => {
 					// a glob under ~ or $HOME is judged on the directory it names, like the same path without a glob
 					const expanded = expandHome(w, homedir(), ctx?.cwd);
 					const capped = !quoted.has(w);
@@ -3355,6 +3377,8 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 		if (name === "oc" || name === "kubectl") {
 			if (pair("config", "view") && has("--raw", "--flatten")) return true;
 			if (pair("create", "token") || pair("sa", "get-token") || pair("serviceaccounts", "get-token")) return true;
+			// OpenShift OAuth objects hold client secrets and access tokens, whatever the output format
+			if ((words.includes("get") || words.includes("describe")) && words.some((word) => /(^|[,/])oauth(clients?|accesstokens?)([.,/]|$)/i.test(word))) return true;
 			const secrets = words.some((word) => /^secrets?(\/|\.|,|$)/.test(word) || word.split(",").some((part) => part === "secret" || part === "secrets"));
 			const printsValues = args.some((a, k) => /^(-o|--output=?)?(yaml|json|jsonpath|go-template|template)/.test(a.replace(/^-o=?/, "")) && (a.startsWith("-") || args[k - 1] === "-o" || args[k - 1] === "--output"));
 			return words.includes("get") && secrets && printsValues;
@@ -3428,7 +3452,8 @@ export function outsideCwdReadPaths(command: string, ctx: PathContext): string[]
 		if (NON_READING_COMMANDS.has(name)) continue;
 		// the command runs outside the cwd (after a `cd`): the directory it reads in
 		if (cwd !== undefined && !isSamePath(cwd, ctx.cwd, ctx.cwd) && isOutsideCwdRead(cwd, ctx)) found.add(cwd);
-		for (const arg of args) {
+		for (const typed of args) {
+			const arg = templateFilePath(typed);
 			const raw = arg.startsWith("-") ? arg.slice(arg.indexOf("=") + 1) : arg;
 			// another account's home is outside whether or not the path exists here
 			if (otherUserTilde(raw)) {
@@ -3735,7 +3760,16 @@ const RESERVED_TEMP = /^(jiti|node-compile-cache|pi-.*|claude-.*)$/;
 
 /** The top-level name under the OS temp dir that `path` is in or is; undefined outside it, or when temp holds the project. */
 function tempTop(path: string, ctx: PathContext): { dir: string; name: string } | undefined {
-	const temp = resolve(tmpdir());
+	const own = resolve(tmpdir());
+	for (const temp of new Set([own, "/tmp"])) {
+		const top = tempTopUnder(temp, path, ctx);
+		// an entry of the other temp dir is remembered by its full path, so equal names don't collide
+		if (top !== undefined) return temp === own ? top : { dir: top.dir, name: top.dir };
+	}
+	return undefined;
+}
+
+function tempTopUnder(temp: string, path: string, ctx: PathContext): { dir: string; name: string } | undefined {
 	// a TMPDIR that is "/", home, or holds the project or pi's dir gives no allowance
 	if (temp === dirname(temp) || [homedir(), ctx.cwd, ctx.agentDir].some((held) => held !== undefined && isInside(realpathLoose(resolve(held)), realpathLoose(temp)))) return undefined;
 	if (path === temp || !isInside(path, temp)) return undefined;
@@ -3766,13 +3800,28 @@ export function isAutoWritable(target: string, ctx: PathContext): boolean {
 	const top = tempTop(resolved, ctx);
 	if (top === undefined || isSecretFile(resolved, ctx)) return false;
 	if (isAbsent(top.dir)) return true;
-	if (!ctx.tempEntries.includes(top.name)) return false;
+	return isOwnTemp(resolved, ctx);
+}
+
+/** An entry of temp this session created, or something inside it: still the user's own, not a link, not leading elsewhere. */
+function isOwnTemp(resolved: string, ctx: PathContext): boolean {
+	const top = tempTop(resolved, ctx);
+	if (top === undefined || ctx.tempEntries?.includes(top.name) !== true || isSecretFile(resolved, ctx)) return false;
 	try {
 		const stat = lstatSync(top.dir);
 		return !stat.isSymbolicLink() && stat.uid === process.getuid?.() && isInside(realpathLoose(resolved), realpathLoose(top.dir));
 	} catch {
 		return false;
 	}
+}
+
+/** A removal word of a command run in `dir` that only names what this session created in temp (auto). */
+function ownTempWord(word: string, ctx: PathContext, dir: string | null | undefined): boolean {
+	if (ctx.tempEntries === undefined || dir === null || /[$`{]/.test(word)) return false;
+	// a glob is judged by the directory in front of it
+	const glob = word.search(/[*?[]/);
+	const path = glob === -1 ? word : word.slice(0, Math.max(word.lastIndexOf("/", glob), 0));
+	return path !== "" && isOwnTemp(resolvePath(path, dir ?? ctx.cwd), ctx);
 }
 
 /** A write target word of a command run in `dir`, judged by isAutoWritable when it can be resolved. */
@@ -3850,7 +3899,7 @@ export function outsideRunTargets(command: string, ctx: PathContext): string[] {
 	return [...found];
 }
 
-/** The directories a "run commands in <dir>/" grant may name: existing ones, never "/", home or its ancestors. */
+/** The directories a "work in <dir>/" grant may name: existing ones, never "/", home or its ancestors. */
 export function runGrantDirs(command: string, ctx: PathContext): string[] | undefined {
 	const dirs = outsideRunTargets(command, ctx);
 	const home = realpathLoose(homedir());
@@ -3858,7 +3907,34 @@ export function runGrantDirs(command: string, ctx: PathContext): string[] | unde
 	return dirs.length > 0 && grantable.length === dirs.length ? grantable : undefined;
 }
 
-/** True when a write or removal target lands inside a directory granted for running commands. */
+/** True when a file tool's path lands inside a directory granted for working in (auto only: the gate drops the grants elsewhere). */
+export function isInWorkDir(target: string, ctx: PathContext): boolean {
+	return inRunDir(target, ctx, undefined);
+}
+
+/**
+ * The directories a "work in <dir>/" grant would need for these outside targets: each one's parent, or the target
+ * itself when it is a repository. Undefined when one can't be named (relative, a variable, a glob), is missing (a
+ * delete must name something that exists; a write, a parent that does), or is too broad to grant.
+ */
+export function workDirsOf(targets: readonly string[], ctx: PathContext, removing = false): string[] | undefined {
+	const home = realpathLoose(homedir());
+	const found = new Set<string>();
+	for (const word of targets) {
+		if (!/^(\/|~\/)/.test(word) || /[$`*?[{]/.test(word)) return undefined;
+		const target = resolvePath(word, ctx.cwd);
+		if (removing && !existsSync(target)) return undefined;
+		const dir = existsSync(join(target, ".git")) ? target : dirname(target);
+		if (!isDirectory(dir)) return undefined;
+		const real = realpathLoose(dir);
+		// "/", home, its ancestors and the temp root itself are too broad
+		if (real === dirname(real) || isInside(home, real) || [tmpdir(), "/tmp"].some((temp) => realpathLoose(temp) === real)) return undefined;
+		found.add(real);
+	}
+	return found.size > 0 ? [...found] : undefined;
+}
+
+/** True when a write or removal target lands inside a directory granted for working in. */
 function inRunDir(word: string, ctx: PathContext, dir: string | null | undefined): boolean {
 	const dirs = ctx.outsideRunDirs ?? [];
 	if (dirs.length === 0 || dir === null || /[$`*?[{]/.test(word)) return false;
@@ -4028,7 +4104,7 @@ function xargsFed(command: string, ctx: PathContext, wanted: (name: string) => b
 export function outsideDestructiveTargets(command: string, ctx: PathContext): string[] {
 	const found: string[] = [];
 	const check = (word: string, dir: string | undefined): void => {
-		if (destructiveOutside(word, ctx, dir) && !inRunDir(word, ctx, dir)) found.push(word);
+		if (destructiveOutside(word, ctx, dir) && !inRunDir(word, ctx, dir) && !ownTempWord(word, ctx, dir)) found.push(word);
 	};
 	for (const { words, dir } of xargsFed(command, ctx, (name) => REMOVERS.has(name) || name === "truncate" || name === "mv")) {
 		if (words === undefined) found.push("(targets unknown)");
@@ -5588,7 +5664,7 @@ function otherUserTilde(word: string): boolean {
 	return tilde !== null && name !== "" && name !== "+" && name !== currentUser();
 }
 
-function resolvePath(path: string, cwd: string): string {
+export function resolvePath(path: string, cwd: string): string {
 	return resolve(cwd, expandHome(path, homedir(), cwd));
 }
 
@@ -5854,16 +5930,23 @@ function isProtectedName(path: string): boolean {
 	return PROTECTED_FILES.has(basename(path));
 }
 
-/** Outside the working directory (ask in auto); the plan file is exempt. A link inside the project that points out of it is outside. */
+/** The project: the working directory, or the git repository it is in (never "/", home or its ancestors). */
+function isInProject(path: string, cwd: string): boolean {
+	if (isInside(path, realpathLoose(resolve(cwd)))) return true;
+	const repo = gitRepoRootOf(cwd);
+	return repo !== undefined && isInside(path, repo);
+}
+
+/** Outside the project (ask in auto); the plan file is exempt. A link inside the project that points out of it is outside. */
 export function isOutsideCwd(target: string, ctx: PathContext): boolean {
 	if (target === "") return false;
 	const resolved = resolvePath(target, ctx.cwd);
 	if (ctx.planFile !== undefined && resolved === resolve(ctx.planFile)) return false;
 	const scratch = scratchOf(ctx);
 	if (scratch !== undefined && isInsideScratch(resolved, scratch)) return false;
-	if (!isInside(resolved, resolve(ctx.cwd))) return true;
+	if (!isInside(resolved, resolve(ctx.cwd)) && !isInProject(resolved, ctx.cwd)) return true;
 	const real = realTarget(resolved);
-	return real !== undefined && !isInside(real, realpathLoose(resolve(ctx.cwd)));
+	return real !== undefined && !isInProject(real, ctx.cwd);
 }
 
 export interface SecretContext {

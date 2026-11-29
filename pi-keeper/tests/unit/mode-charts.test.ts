@@ -1,5 +1,5 @@
 /**
- * Ties the Mermaid flowcharts in docs/design.md ("Behavior at a glance") to
+ * Ties the Mermaid flowcharts in docs/architecture.md ("Behavior at a glance") to
  * the rule tables in modes.ts: per mode and per layer (deny / ask / allow) the
  * rules named in the chart must be exactly the rules in `MODES`, and the
  * fallback must match. Names and layers only, not arrows; whether Mermaid
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GLOBAL_RULES, MODES, READ_TOOLS, type ModeName } from "../../extensions/modes.ts";
 import type { Action, Rule } from "../../extensions/rules.ts";
-import { chartsInFile, DESIGN, subgraphs, tags } from "../../scripts/charts/lib.ts";
+import { chartsInFile, CHARTS_DOC, subgraphs, tags } from "../../scripts/charts/lib.ts";
 
 const ACTIONS: readonly Action[] = ["deny", "ask", "allow"];
 const CHARTS = ["core", "ask", "default", "auto", "plan"] as const;
@@ -33,15 +33,17 @@ function assertSame(where: string, expected: string[], found: string[]): void {
 	assert.deepEqual({ missing, stale }, { missing: [], stale: [] }, `${where}: the chart and modes.ts differ (missing = in modes.ts, not in the chart; stale = in the chart, not in modes.ts)`);
 }
 
-/** The design.md charts by name; every block must carry its `%% chart: <name>` tag, once. */
+/** The architecture.md charts by name; every block must carry its `%% chart: <name>` tag, once. */
 const all = new Map<string, string>();
-for (const chart of chartsInFile(DESIGN)) {
-	assert.ok(chart.tagged, `a mermaid block in design.md must start with "%% chart: <name>", got: ${chart.source.split("\n")[0]}`);
+for (const chart of chartsInFile(CHARTS_DOC)) {
+	// the other diagrams in that file (sequence diagrams) are not tied to the rule tables
+	if (!/^(%% chart: \w+\n)?flowchart /.test(chart.source)) continue;
+	assert.ok(chart.tagged, `a mermaid block in architecture.md must start with "%% chart: <name>", got: ${chart.source.split("\n")[0]}`);
 	assert.ok(!all.has(chart.name), `two charts named ${chart.name}`);
 	all.set(chart.name, chart.source);
 }
 
-test("design.md has every chart exactly once", () => {
+test("architecture.md has every chart exactly once", () => {
 	assert.deepEqual([...all.keys()].sort(), [...CHARTS].sort());
 });
 

@@ -1,0 +1,36 @@
+# 0003. Writing
+
+- **Status:** accepted, 0.1.4
+- **Rules:** WRITE-1 to WRITE-3, TEMP-1, TEMP-2, OUT-1, PROT-1 ([0001](0001-ground-rules.md))
+
+## Decision and why
+
+- **Project and repository.** Under version control, so auto writes and deletes
+  there (`rm -rf src` runs). The repository counts, not only the directory pi
+  started in: in a monorepo, root files are part of the same work.
+- **Scratch.** Each session gets a scratch dir, writable in every mode, so plan
+  mode has room for notes and repros. Deleting inside it is free. It is never
+  removed, because its files may be wanted.
+- **Temp.** Shared with other programs. What the session creates is its own, so
+  it may change and delete it; what was already there is not. `jiti` holds pi's
+  compiled extensions (a write there changes pi-keeper itself), and `pi-*` and
+  `claude-*` belong to other sessions.
+- **Elsewhere.** Asks, tool caches included: caches hold code that runs later,
+  and writing to one by name is rare.
+- **Protected paths.** Hooks, `.git/config`, `.pi/` and shell rc files change how
+  later commands behave, so they ask even inside a handed-over folder.
+- **Plan mode** writes only the plan file and scratch: it is research.
+- **Links.** A path is not judged by its text alone when the kernel would go
+  elsewhere: a `..` that cancels a symlink, a dangling link, or a write through a
+  link made earlier in the same command. Parallel calls are checked before any
+  runs, so a link made by one is invisible to another; only an OS sandbox would
+  close that. The analysis assumes bash.
+
+## Alternatives
+
+- **All of temp writable.** Lets the agent change `jiti` or another session's dir.
+- **Never delete in temp.** Cleaning up your own build dir would prompt: no harm.
+- **Codex CLI** `workspace-write` lets commands write the workspace and the temp
+  dir by default (recall). **Claude Code** auto-approves its own plan and memory
+  files and limits file tools to the working directories plus
+  `additionalDirectories` (verified).

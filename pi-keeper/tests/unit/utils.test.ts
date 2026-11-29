@@ -579,11 +579,6 @@ test("dangerous commands are detected (accident guard)", () => {
 		"rm -rf .git",
 		"mv x .husky/pre-commit",
 		"tee .mcp.json",
-		// a variable as the command hides what runs
-		"x=sudo; $x rm y",
-		"$CMD --flag",
-		"\"$TOOL\" run",
-		"${RUNNER} build",
 		// keywords / flag clusters
 		"if true; then git push; fi",
 		"{ git push; }",
@@ -605,6 +600,11 @@ test("dangerous commands are detected (accident guard)", () => {
 		assert.equal(isDangerousCommand(command, CTX), true, `should be dangerous: ${command}`);
 	}
 	const safe = [
+		// nothing dangerous identified (UNKNOWN-2); `x=sudo; $x …` is denied by the privilege check, not this one
+		"x=sudo; $x rm y",
+		"$CMD --flag",
+		"\"$TOOL\" run",
+		"${RUNNER} build",
 		"git status",
 		"git commit -m 'msg'",
 		"git checkout -b feat",

@@ -56,7 +56,7 @@ test("unusable files fall back to the defaults with one warning", () => {
 test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no warning", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdf-config-"));
 	try {
-		assert.deepEqual(loadConfig(dir), { readOnlyTools: defaults, subagentsFollowAuto: false, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: 0, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: 300000, backgroundAskPopup: "always", subagentThinking: "follow", commandColors: undefined, warnings: [] });
+		assert.deepEqual(loadConfig(dir), { readOnlyTools: defaults, subagentsFollowAuto: true, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: 0, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: 300000, backgroundAskPopup: "always", subagentThinking: "follow", commandColors: undefined, warnings: [] });
 		writeFileSync(join(dir, CONFIG_FILE), '{"readOnlyTools": ["x_tool"]}');
 		assert.deepEqual([...loadConfig(dir).readOnlyTools], ["x_tool"]);
 		writeFileSync(join(dir, CONFIG_FILE), "{broken");
@@ -67,7 +67,7 @@ test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no 
 });
 
 test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: absent or a boolean reads as-is, anything else warns and uses the default", () => {
-	assert.equal(parseConfig("{}").subagentsFollowAuto, false);
+	assert.equal(parseConfig("{}").subagentsFollowAuto, true);
 	assert.equal(parseConfig('{"subagentsFollowAuto": true}').subagentsFollowAuto, true);
 	assert.equal(parseConfig('{"subagentsFollowAuto": false}').subagentsFollowAuto, false);
 	assert.equal(parseConfig("{}").projectExactCommands, true);
@@ -76,14 +76,14 @@ test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: abse
 	assert.equal(parseConfig("{}").backgroundAutoFallback, false);
 	assert.equal(parseConfig('{"backgroundAutoFallback": true}').backgroundAutoFallback, true);
 	const bad = parseConfig('{"subagentsFollowAuto": "yes", "projectExactCommands": 7, "backgroundAutoFallback": "on"}');
-	assert.equal(bad.subagentsFollowAuto, false);
+	assert.equal(bad.subagentsFollowAuto, true);
 	assert.equal(bad.projectExactCommands, true);
 	assert.equal(bad.backgroundAutoFallback, false);
-	assert.deepEqual(bad.warnings, ["subagentsFollowAuto must be true or false; using false", "projectExactCommands must be true or false; using true", "backgroundAutoFallback must be true or false; using false"]);
+	assert.deepEqual(bad.warnings, ["subagentsFollowAuto must be true or false; using true", "projectExactCommands must be true or false; using true", "backgroundAutoFallback must be true or false; using false"]);
 	// one bad key doesn't hide the other
 	const mixed = parseConfig('{"readOnlyTools": ["x_tool"], "subagentsFollowAuto": 7}');
 	assert.deepEqual([...mixed.readOnlyTools], ["x_tool"]);
-	assert.equal(mixed.subagentsFollowAuto, false);
+	assert.equal(mixed.subagentsFollowAuto, true);
 });
 
 test("ccExtensionsPrompt: absent is true, a boolean reads as-is, anything else warns and is true", () => {

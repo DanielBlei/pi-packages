@@ -692,7 +692,9 @@ describe("flow 5: session edits", () => {
 			h.answer(PERMISSION, "Yes");
 			const input = tool === "edit" ? edit(path) : { path, content: "SECRET=1\n" };
 			assert.equal((await h.tool(tool, input)).blocked, false);
-			assert.deepEqual(h.dialogs.at(-1)?.options, ["Yes", "No", "No, and tell pi what to do instead"]);
+			// .env also offers a session yes for exactly this call
+			const secret = String((input as { path?: string }).path).endsWith(".env");
+			assert.deepEqual(h.dialogs.at(-1)?.options, ["Yes", ...(secret ? ["Yes, and allow exactly this call this session"] : []), "No", "No, and tell pi what to do instead"]);
 		}
 		assert.equal(h.dialogs.length, 3);
 		h.assertNoPendingAnswers();

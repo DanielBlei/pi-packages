@@ -11,18 +11,29 @@
 
 ### Changed
 
-- Auto asks before running anything but a read in another directory (`cd ../other && make`, `git -C ~/repo
-  commit`), with *Yes, allow running commands in `<dir>/` this session*. Your project's own git repository counts
-  as the project. A grant to read outside no longer covers running or writing there.
-- *Yes, allow reads outside the working directory for this session* is in the main list, not behind *More…*.
-- Auto writes without asking to new entries in the OS temp dir (and to the ones the session created), and from
-  bash to the session plan file and subagent report dirs. Existing temp entries, `jiti`, `node-compile-cache`,
-  `pi-*` and `claude-*` still ask; so do deletes.
+- The rules are now written down as ADRs (`docs/adr/`): one table for the session and one for subagents, each
+  row tested in every mode.
+- Subagents of an auto session now run in auto by default (while their asks can reach you); turn *Subagents
+  follow auto mode* off in `/keeper` for the previous behaviour.
+- The git repository your session started in counts as the project, for reading, writing and running.
+- Auto asks before running anything but a read in another directory. *Yes, allow working in `<dir>/` this
+  session* (also offered on outside writes and deletes) makes that directory like the project: read, write, run
+  and delete. A grant to read outside no longer covers running or writing there.
+- Auto asks only for an identified danger: `eval "$x"`, `$cmd`, `exec()` and unread inline code run. A delete
+  with an unknown target still asks.
+- Secret asks offer *Yes, and allow exactly this call this session*.
+- Temp (`$TMPDIR` and `/tmp`): auto creates entries, and changes and deletes what the session created. What was
+  already there, `jiti`, `node-compile-cache`, `pi-*` and `claude-*` still ask.
+- Inline `node`, `perl`, `ruby` and `deno` code is judged like python and the shell, by what it visibly does.
+- Read-only: `crontab -l`, `npm config get`, `docker volume ls`, `kubectl config current-context`,
+  `oc rollout status`.
 - Fewer false asks: single capital variables (`P=/dir`) and quoted brackets expand; `rm "$n"` loops and
   `grep -r x $p` are judged on what they expand to.
+- *Yes, allow reads outside the working directory for this session* is in the main list, not behind *More…*.
 
 ### Security
 
+- Auto asks for `oc get oauthaccesstokens`, `-o jsonpath-file=` and `pip install --user`, which ran unasked.
 - `write @/path`, `read @.env` and `file://` paths skipped every file check; they are now read as pi reads them.
 - Auto judges what a variable, loop or redirect expands to (`x=push; git $x`, `d=.git; echo > $d/hooks/x`).
   A project deny holds over such commands in every mode.

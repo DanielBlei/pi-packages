@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const DESIGN = join(PACKAGE_ROOT, "docs", "design.md");
+export const CHARTS_DOC = join(PACKAGE_ROOT, "docs", "architecture.md");
 
 export interface Chart {
 	/** From the `%% chart: <name>` first line, else `chart-<n>`. */

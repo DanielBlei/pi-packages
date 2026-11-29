@@ -53,18 +53,18 @@ afterEach(() => {
 const registered = (h: Harness): string | undefined => (root[REGISTRY_KEY] as Store | undefined)?.bySession.get(h.sessionId)?.[0]?.path;
 
 describe("parent: children load this extension in the parent's mode", () => {
-	it("registers child-default at start; auto keeps it, plan swaps to child-plan, shutdown clears it", async () => {
+	it("registers child-default at start; auto swaps to child-auto, plan swaps to child-plan, shutdown clears it", async () => {
 		const h = await startPi({ sandbox: sandboxed() });
 		await h.session();
 		assert.equal(registered(h), entryFile("default"));
 		assert.deepEqual((root[REGISTRY_KEY] as Store).bySession.get(h.sessionId), [{ id: "pi-keeper", path: entryFile("default"), requireForAllRunners: true }]);
 
 		await h.command("mode", "auto");
-		assert.equal(registered(h), entryFile("default"));
+		assert.equal(registered(h), entryFile("auto"));
 		await h.command("mode", "plan");
 		assert.equal(registered(h), entryFile("plan"));
 		await h.command("mode", "auto");
-		assert.equal(registered(h), entryFile("default"));
+		assert.equal(registered(h), entryFile("auto"));
 
 		await h.shutdown();
 		assert.equal(registered(h), undefined);
@@ -115,9 +115,8 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		assert.doesNotMatch(bare.modeBlocks().at(-1) ?? "", /scout = explorer/);
 	});
 
-	it("with subagentsFollowAuto on, auto registers child-auto; plan and default are unchanged", async () => {
+	it("by default auto registers child-auto; plan and default are unchanged", async () => {
 		const sb = sandboxed();
-		writeFileSync(join(sb.agentDir, "pi-keeper.json"), '{"subagentsFollowAuto": true}');
 		const h = await startPi({ sandbox: sb });
 		await h.session();
 		assert.equal(registered(h), entryFile("default"));
@@ -131,22 +130,22 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		assert.equal(registered(h), entryFile("default"));
 	});
 
-	it("/keeper subagents-follow-auto on re-registers without a restart; off goes back; the file follows", async () => {
+	it("/keeper subagents-follow-auto off re-registers without a restart; on goes back; the file follows", async () => {
 		const sb = sandboxed();
 		const h = await startPi({ sandbox: sb });
 		await h.session();
 		await h.command("mode", "auto");
-		assert.equal(registered(h), entryFile("default"));
-		await h.command("keeper", "subagents-follow-auto on");
 		assert.equal(registered(h), entryFile("auto"));
-		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, true);
-		assert.ok(h.notifications.some((n) => /Subagents follow auto mode: on/.test(n.message)));
 		await h.command("keeper", "subagents-follow-auto off");
 		assert.equal(registered(h), entryFile("default"));
 		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, false);
+		assert.ok(h.notifications.some((n) => /Subagents follow auto mode: off/.test(n.message)));
+		await h.command("keeper", "subagents-follow-auto on");
+		assert.equal(registered(h), entryFile("auto"));
+		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, true);
 		// the setting applies in auto only: default and plan registrations don't move
 		await h.command("mode", "plan");
-		await h.command("keeper", "subagents-follow-auto on");
+		await h.command("keeper", "subagents-follow-auto off");
 		assert.equal(registered(h), entryFile("plan"));
 	});
 
@@ -154,7 +153,7 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		const sb = sandboxed();
 		const h = await startPi({ sandbox: sb });
 		await h.session();
-		await h.command("keeper", "subagents-follow-auto off");
+		await h.command("keeper", "subagents-follow-auto on");
 		assert.ok(h.notifications.some((n) => /\(unchanged\)/.test(n.message)));
 		// nothing to save: the file is not even created
 		assert.equal(existsSync(join(sb.agentDir, "pi-keeper.json")), false);
@@ -190,11 +189,11 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		assert.ok(h.notifications.some((n) => /Usage: \/keeper subagents-follow-auto <on\|off>/.test(n.message)));
 		assert.deepEqual(
 			h.complete("keeper", "subagents-f"),
-			[{ value: "subagents-follow-auto ", label: "subagents-follow-auto", description: "Subagents follow auto mode: off" }],
+			[{ value: "subagents-follow-auto ", label: "subagents-follow-auto", description: "Subagents follow auto mode: on" }],
 		);
 		assert.deepEqual(h.complete("keeper", "subagents-follow-auto o"), [
-			{ value: "subagents-follow-auto on", label: "on", description: "Subagents follow auto mode: off" },
-			{ value: "subagents-follow-auto off", label: "off", description: "Subagents follow auto mode: off" },
+			{ value: "subagents-follow-auto on", label: "on", description: "Subagents follow auto mode: on" },
+			{ value: "subagents-follow-auto off", label: "off", description: "Subagents follow auto mode: on" },
 		]);
 		assert.equal(h.complete("keeper", "subagents-follow-auto on x"), null);
 	});
@@ -204,10 +203,10 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		const h = await startPi({ sandbox: sb, ui: "none" });
 		await h.session();
 		await h.command("keeper");
-		assert.ok(h.notifications.some((n) => /Subagents follow auto mode: off/.test(n.message) && /Usage: \/keeper/.test(n.message)));
+		assert.ok(h.notifications.some((n) => /Subagents follow auto mode: on/.test(n.message) && /Usage: \/keeper/.test(n.message)));
 		// the argument form still works headless
-		await h.command("keeper", "subagents-follow-auto on");
-		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, true);
+		await h.command("keeper", "subagents-follow-auto off");
+		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, false);
 	});
 
 	it("the panel toggles on Enter and Esc closes it", async () => {
@@ -218,8 +217,8 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		// Subagents tab, row 0: Subagents follow auto mode
 		h.answer(/pi-keeper settings/, { keys: [KEY.tab, KEY.enter, KEY.escape] });
 		await h.command("keeper");
-		assert.equal(registered(h), entryFile("auto"));
-		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, true);
+		assert.equal(registered(h), entryFile("default"));
+		assert.equal(JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")).subagentsFollowAuto, false);
 	});
 });
 

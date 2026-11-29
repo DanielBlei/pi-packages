@@ -1,0 +1,30 @@
+# 0004. Grants, remembered commands and running elsewhere
+
+- **Status:** accepted, 0.1.4
+- **Rules:** RUN-1 to RUN-3, GRANT-1, UI-1, UI-2 ([0001](0001-ground-rules.md))
+
+## Decision and why
+
+- **Running elsewhere asks.** A command that is not read-only, run outside the
+  project (`cd`, `pushd`, `git -C`, `make -C`, `npm --prefix`), runs code and can
+  write anywhere in that tree. A read grant never covers it: its label says read.
+- **Two levels of folder grant:** *read* and *work in*. "Work in `<dir>`" means
+  auto treats it like the project; one clear answer instead of separate grants
+  for running, writing and deleting.
+- **A grant covers only what its label says.**
+- **Remembered commands.** A stored prefix names a command, not a flag set.
+  Prefix matching on flags is unsound (`tsc --noEmit *` would cover
+  `--outDir x`), so only the exact choice names flags. Interpreters, runners and
+  removals are never remembered as prefixes: a prefix over `python` or `rm`
+  grants arbitrary code. Shell keywords are never a remembered root, so a loop is
+  remembered as its exact text. Project rules apply in default mode only,
+  because planning should not inherit standing write permissions.
+
+## Alternatives
+
+- **Treat a read grant as a run grant.** The label misleads.
+- **Separate run, write and delete grants.** More precise, many more prompts.
+- **Claude Code** treats a `cd` outside the working directories as needing its
+  own Read rule and extends the boundary with `additionalDirectories`
+  (verified). **OpenCode** checks a shell's working directory against
+  `external_directory`, allowed by default (verified).

@@ -1,5 +1,5 @@
 /**
- * The invariant this package exists for (docs/design.md, "Why the prefix is frozen"): the request
+ * The invariant this package exists for (docs/adr/0008-frozen-prompt-prefix.md, "Why the prefix is frozen"): the request
  * prefix — pi's system prompt plus the tool list — is byte-identical in every mode and
  * on every run, and everything that varies is appended to the conversation instead.
  *
