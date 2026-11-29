@@ -1,6 +1,6 @@
 # 0002. Reading and secrets
 
-- **Status:** accepted, 0.1.4
+- **Status:** accepted, 0.2.0
 - **Rules:** READ-1, READ-2, SEC-1, PATH-1 ([0001](0001-ground-rules.md))
 
 ## Decision and why

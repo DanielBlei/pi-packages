@@ -651,7 +651,7 @@ one-liners, pi-keeper reads the script (it never runs it) and gives what it
 visibly does the same answer as the shell command: a write or delete outside, a
 dangerous command, a secret or outside read, an environment dump. A delete whose
 target it cannot name asks. What it cannot read otherwise runs. Not seen: `uv
-run` scripts from a file, script files (`python3 x.py`, planned for 0.1.5),
+run` scripts from a file, script files (`python3 x.py`, planned for 0.2.1),
 obfuscated code and writes made inside libraries.
 
 Links are followed: the secret, protected-path and outside-project checks also judge a symlink by where it points, so a link in the project to a secret, to `.git/` or to a file outside the project asks.
