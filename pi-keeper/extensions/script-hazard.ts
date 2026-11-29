@@ -16,6 +16,9 @@ const MKDIR = String.raw`\b(?:mkdir|mkdirSync|mkdir_p|make_path)`;
 const READ = String.raw`\b(?:readFile|readFileSync|createReadStream|readTextFile(?:Sync)?|File\.read|IO\.read|File\.readlines)`;
 const EXEC = String.raw`\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|system|popen|Deno\.Command)`;
 
+/** A command string: unlike a path it may hold `$`, escapes and newlines. */
+const COMMAND = String.raw`(["'\`])((?:(?!\1)[^\\]|\\[\s\S])*)\1`;
+
 /** The home directory as these languages spell it, in front of a literal: rewritten to `~` so the path checks see it. */
 const HOME = String.raw`(?:require\(\s*["'](?:node:)?os["']\s*\)\.homedir\(\)|os\.homedir\(\)|homedir\(\)|process\.env\.HOME|ENV\[["']HOME["']\]|\$ENV\{["']?HOME["']?\}|Dir\.home|Deno\.env\.get\(["']HOME["']\))`;
 
@@ -46,22 +49,87 @@ function calls(script: string, names: string): Array<{ first: string | undefined
 	return found;
 }
 
-function commandLines(script: string): string[] {
+/** `text` with an unknown value appended, quoted to fit where it lands in the shell line. */
+function withUnknown(text: string): string {
+	let quote = "";
+	for (let k = 0; k < text.length; k++) {
+		const c = text[k] ?? "";
+		if (c === "\\" && quote !== "'") k++;
+		else if (quote === "" && (c === "'" || c === '"')) quote = c;
+		else if (c === quote) quote = "";
+	}
+	return text + (quote === "'" ? `'${UNKNOWN}'` : quote === '"' ? "$PK_UNRESOLVED" : UNKNOWN);
+}
+
+function unescaped(body: string): string {
+	return body.replace(/\\([\s\S])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c));
+}
+
+/** A `+` (perl: `.`) after a literal: more of the string follows. */
+const CONCATENATED = /^\s*(\+|\.(?![A-Za-z_]))/;
+
+/**
+ * A command string as shell lines: escapes decoded, interpolated and concatenated parts unknown. None when the
+ * program itself is unknown, which names no danger (UNKNOWN-2).
+ */
+function shellLines(quote: string, body: string, rest: string): string[] {
+	const interpolation = quote === "`" ? /\$\{[^}]*\}/ : quote === '"' ? /#\{[^}]*\}/ : undefined;
+	const parts = interpolation === undefined ? [body] : body.split(interpolation);
+	const concatenated = CONCATENATED.test(rest);
+	if (concatenated) parts.push("");
+	let line = "";
+	for (const [k, part] of parts.entries()) {
+		if (k > 0) {
+			if (!/^\s*\S+\s/.test(line)) return concatenated && parts.length === 2 ? [line] : [];
+			line = withUnknown(line);
+		}
+		line += unescaped(part);
+	}
+	// the literal start alone still names what it names: `"git push" + extra`
+	return concatenated && parts.length === 2 ? [line, unescaped(body)] : [line];
+}
+
+/** One literal argument as a shell word; an interpolated one is unknown. */
+function argumentWord(quote: string, body: string): string {
+	return quote !== "'" && /\$\{?[A-Za-z_]|#\{/.test(body) ? UNKNOWN : word(unescaped(body));
+}
+
+/**
+ * The arguments after a program: an array, or further arguments. One that isn't a literal is unknown; a bare name
+ * counts only when the program takes its arguments that way (`system("rm", f)`, not `exec("ls -l", options)`).
+ */
+function argumentsAfter(rest: string, bare: boolean): string[] {
+	const array = /^\s*,\s*\[([^\]]*)\]/.exec(rest);
+	if (array !== null) {
+		return [...(array[1] ?? "").matchAll(new RegExp(String.raw`${COMMAND}|[^\s,][^,]*`, "g"))].map((a) => (a[1] === undefined ? UNKNOWN : argumentWord(a[1], a[2] ?? "")));
+	}
+	const args: string[] = [];
+	// an options object (`{ cwd: … }`, `chdir: …`) and a callback are not arguments
+	const next = new RegExp(String.raw`^\s*,\s*(?:${COMMAND}|[$@]?[A-Za-z_][\w.]*(?![\w.]|\s*[:(=]))`);
+	for (let at = rest, m = next.exec(at); m !== null; at = at.slice(m[0].length), m = next.exec(at)) {
+		if (m[1] !== undefined) args.push(argumentWord(m[1], m[2] ?? ""));
+		else if (bare) args.push(UNKNOWN);
+		else break;
+	}
+	return args;
+}
+
+function commandLines(script: string, interpreter: string): string[] {
 	const lines: string[] = [];
-	for (const m of script.matchAll(new RegExp(String.raw`${EXEC}\s*\(?\s*${LITERAL}`, "g"))) {
-		const program = m[2] ?? "";
-		// `spawn("git", ["push", "origin"])`, `system("git", "push")`: the literal words after the program
+	for (const m of script.matchAll(new RegExp(String.raw`${EXEC}\s*\(?\s*${COMMAND}`, "g"))) {
 		const rest = script.slice(m.index + m[0].length);
-		const list = /^\s*,\s*\[?([^\])]*)/.exec(rest)?.[1] ?? "";
-		const args = [...list.matchAll(new RegExp(LITERAL, "g"))].map((a) => word(a[2] ?? ""));
-		lines.push([program, ...args].join(" "));
+		const [program, ...alone] = shellLines(m[1] ?? "", m[2] ?? "", rest);
+		if (program === undefined) continue;
+		// `spawn("git", ["push", "origin"])`, `system("git", "push")`: the words after the program
+		lines.push([program, ...argumentsAfter(rest, !/\s/.test(program.trim()))].join(" "), ...alone);
 	}
 	// perl and ruby backquotes run a command
-	for (const m of script.matchAll(/(?:^|[=;(,]\s*)`([^`$#{}]+)`/g)) lines.push(m[1] ?? "");
+	const quoted = interpreter === "perl" || interpreter === "ruby" ? /(?:^|[=;(,]\s*)`([^`]+)`/g : /(?:^|[=;(,]\s*)`([^`$#{}]+)`/g;
+	for (const m of script.matchAll(quoted)) lines.push(...(interpreter === "ruby" ? shellLines('"', m[1] ?? "", "") : [m[1] ?? ""]));
 	return lines;
 }
 
-function effects(typed: string): string[] {
+function effects(typed: string, interpreter: string): string[] {
 	const script = expandHomeSpellings(typed);
 	const lines: string[] = [];
 	const removed = calls(script, REMOVE);
@@ -77,7 +145,11 @@ function effects(typed: string): string[] {
 	for (const m of script.matchAll(new RegExp(String.raw`File\.open\s*\(\s*${LITERAL}\s*,\s*["'][wa]`, "g"))) lines.push(`touch -- ${word(m[2] ?? "")}`);
 	for (const m of script.matchAll(/open\s*\(?[^,;]*,\s*["']>{1,2}["']\s*,\s*["']([^"'$]+)["']/g)) lines.push(`touch -- ${word(m[1] ?? "")}`);
 	for (const m of script.matchAll(/open\s*\(?[^,;]*,\s*["']>{1,2}\s*([^"'$\s][^"'$]*)["']/g)) lines.push(`touch -- ${word(m[1] ?? "")}`);
-	return [...lines, ...commandLines(script)];
+	const all = [...lines, ...commandLines(script, interpreter)];
+	// `process.chdir(d)`, `Dir.chdir`, perl `chdir` and a `cwd: d` option move where those effects land:
+	// each is also judged from there
+	const moves = [...script.matchAll(new RegExp(String.raw`(?:\bchdir\s*\(?|\bcwd\s*:|\bchdir\s*:)\s*(?:${LITERAL}|([^\s,;)}\]]+))`, "g"))].map((m) => (m[2] === undefined ? UNKNOWN : word(m[2])));
+	return [...all, ...moves.flatMap((move) => all.map((line) => `cd ${move} && ${line}`))];
 }
 
 /** The script of a unit that runs inline code (`node -e s`, `perl -ne s`, `deno eval s`), or undefined. */
@@ -88,7 +160,10 @@ function inlineScript(unit: readonly string[]): string | undefined {
 	if (name === "deno") return args[0] === "eval" ? args.slice(1).find((a) => !a.startsWith("-")) : undefined;
 	const flag = name === "perl" || name === "ruby" ? /^-[a-zA-Z0-9]*[eE]$/ : /^(-e|-p|--eval|--print)$/;
 	const at = args.findIndex((a) => flag.test(a));
-	return at === -1 ? undefined : args[at + 1];
+	if (at !== -1) return args[at + 1];
+	// node and bun also take the code attached: `--eval=code`, `--print=code`
+	const attached = args.find((a) => /^--(eval|print)=/.test(a));
+	return attached?.slice(attached.indexOf("=") + 1);
 }
 
 /**
@@ -101,7 +176,8 @@ export function scriptHazardLines(units: ReadonlyArray<readonly string[]>): stri
 	for (const unit of units) {
 		if ((unit[0] === "cd" || unit[0] === "pushd") && unit[1] !== undefined) moves += `cd ${word(unit[1])} && `;
 		const script = inlineScript(unit);
-		if (script !== undefined) lines.push(...effects(script).map((line) => moves + line));
+		const interpreter = (unit[0] ?? "").slice((unit[0] ?? "").lastIndexOf("/") + 1);
+		if (script !== undefined) lines.push(...effects(script, interpreter).map((line) => moves + line));
 	}
 	return lines;
 }

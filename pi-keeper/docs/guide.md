@@ -166,15 +166,18 @@ Subagents share these grants with their parent.
   link, a `cp` or `mv` that lands on a planted link, and a command that links or
   unpacks into scratch (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`,
   `unzip`, `rsync`) and then writes under it.
-- **Secret asks** offer *Yes, and allow exactly this call this session*: that
-  command in that directory, or that file. A secret named by a flag
+- **Secret asks** offer a session "yes". For a command it reads *Yes, and allow
+  exactly this call this session* and covers that command in that directory. For
+  a file tool it reads, say, *Yes, and allow write on this file this session* and
+  covers every later call of that tool on that file, whatever the content. A secret named by a flag
   (`-o jsonpath-file=.env`) counts as reading it, and printing a token or an
   OAuth object counts too. A token sent in a request header does not ask.
 - **Secrets:** `.env`, private keys, credential stores (`~/.ssh`, `~/.aws`,
   `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials`, container and agent-tool
   login files, ...). Not caught: another tool call running at the same moment
-  that creates a link, a shell other than bash, a script in another language (`node -e`) or
-  python pi-keeper cannot read, which auto runs unasked. `shopt -s dotglob` or
+  that creates a link, a shell other than bash, and what inline code does that
+  pi-keeper cannot see (a path built at run time, a library call), which auto
+  runs unasked. `shopt -s dotglob` or
   `GLOBIGNORE=` makes any unquoted glob ask.
   So do a recursive or hidden-file search over a tree that holds one (`grep -r
   KEY .`, `rg --hidden KEY`), an upload of one (`curl -d @.env URL`, even in
@@ -221,10 +224,10 @@ never lets anything run or write outside. `/`, your home
 directory and its ancestors are never offered as a directory grant.
 `/permissions` lists and removes each granted directory. The plan file, the
 scratch dir and pi's agent dir never ask, and neither does reading the OS
-temp dir (pi's truncated-output files included): that covers reads only, so
-writes and removals there still ask (except as under
-[pi-keeper temp dirs](#pi-keeper-temp-dirs)), a secret there still asks, and a
-link is judged by the file it points to.
+temp dir (pi's truncated-output files included): that covers reads only. Writes
+and removals there ask, except under [pi-keeper temp dirs](#pi-keeper-temp-dirs)
+and, in auto mode, for entries the session creates ([Auto mode](#auto-mode)). A
+secret there still asks, and a link is judged by the file it points to.
 
 A `cd` that leaves the working directory is not an outside read: changing
 directory names a directory, not a file it reads. It asks as an ordinary
@@ -949,8 +952,9 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   (see [Background subagents](#background-subagents)). A child whose asks
   cannot reach you (background asks off, or a parent without a UI) stays in
   default mode — unless `background-auto-fallback` is on — so nothing runs auto with
-  nobody watching. Turning the setting on or off applies to the next
-  launch.
+  nobody watching. A value that isn't `true` or `false`, or a config file that
+  can't be read or parsed, counts as off. Turning the setting on or off applies
+  to the next launch.
 - **Subagent thinking** (`subagent-thinking`: `follow` or `role`, default **follow**):
   a child's thinking level. `follow`: the higher of the child's own level (its
   agent file's `thinking`, as configured: `medium` for `scout`, `high` for

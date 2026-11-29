@@ -1199,6 +1199,8 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	sqlite3: (args) => runsDestructiveSql(args),
 	pip: (args) => pipChangesMachine(args),
 	pip3: (args) => pipChangesMachine(args),
+	// `uv pip …`, global flags before `pip` included
+	uv: (args) => args.includes("pip") && pipChangesMachine(args.slice(args.indexOf("pip") + 1)),
 	// installing or removing a pi extension changes what runs in every later session
 	pi: (args) => ["install", "remove", "uninstall", "update"].includes(args[0] ?? ""),
 	dd: () => true,
@@ -1279,14 +1281,25 @@ const KUBE_WRITE_VERBS = ["apply", "create", "delete", "replace", "patch", "edit
 
 /** A kubectl or oc verb that changes the cluster; `rollout status` and `rollout history` only print. */
 function writesCluster(args: string[]): boolean {
-	const prints = args.some((a, k) => a === "rollout" && READ_ONLY_KUBECTL_PAIRS.has(`rollout ${args[k + 1] ?? ""}`));
-	return hasAny(args, prints ? KUBE_WRITE_VERBS.filter((verb) => verb !== "rollout") : KUBE_WRITE_VERBS);
+	let at = 0;
+	while (args[at]?.startsWith("-")) at += /^(-n|--namespace|--context|--cluster|--user|--kubeconfig|-s|--server)$/.test(args[at] ?? "") ? 2 : 1;
+	if (args[at] === "rollout" && READ_ONLY_KUBECTL_PAIRS.has(`rollout ${args[at + 1] ?? ""}`)) return false;
+	return hasAny(args, KUBE_WRITE_VERBS);
 }
 
-/** `pip config set`, or an install outside the environment in use (`--user`, `--break-system-packages`). */
+/** `pip config set`, or an install outside the environment in use (`--user`, `--break-system-packages`, uv's `--system`). */
 function pipChangesMachine(args: string[]): boolean {
 	if (args[0] === "config") return args[1] === "set" || args[1] === "unset";
-	return args.includes("install") && hasAny(args, ["--user", "--break-system-packages"]);
+	return args.includes("install") && hasAny(args, ["--user", "--break-system-packages", "--system"]);
+}
+
+/** `python -m pip …` and `python3.12 -mpip …`: the arguments pip gets, else undefined. */
+export function pipModuleArgs(root: string, args: string[]): string[] | undefined {
+	if (!/^python(\d+(\.\d+)?)?$/.test(root)) return undefined;
+	const at = args.findIndex((a) => a === "-m" || a === "-mpip");
+	if (at === -1) return undefined;
+	if (args[at] === "-mpip") return args.slice(at + 1);
+	return args[at + 1] === "pip" ? args.slice(at + 2) : undefined;
 }
 
 function hasAny(args: string[], words: string[]): boolean {

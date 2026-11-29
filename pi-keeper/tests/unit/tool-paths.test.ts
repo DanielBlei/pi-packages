@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -27,6 +27,9 @@ test("`@` and file:// spellings meet the same checks as the plain path", () => {
 });
 
 test("the read tool's curly-quote retry is judged by the file it opens", () => {
-	writeFileSync(join(cwd, "k’.pem"), "x");
-	assert.equal(judge("auto", "read", "k'.pem"), "ask");
+	// neither spelling looks secret by name: only the file the retry finds does
+	writeFileSync(join(cwd, ".env"), "K=1\n");
+	assert.equal(judge("auto", "read", "kim's notes"), "allow", "nothing to retry into yet");
+	symlinkSync(join(cwd, ".env"), join(cwd, "kim’s notes"));
+	assert.equal(judge("auto", "read", "kim's notes"), "ask");
 });

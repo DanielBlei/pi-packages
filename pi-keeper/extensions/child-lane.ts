@@ -108,9 +108,9 @@ export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: 
 
 	// auto
 	const guarded = relayed
-		? "Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the working directory, and first reads outside it still ask, relayed to the parent's user. " + outcome
-		: `Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the working directory, and first reads outside it are denied instead (fail-closed): do not retry, and do not probe variants, the gate is the same for all of them. ${ESCALATION}`;
-	return `Your lane: ${name}. Edits and commands inside the working directory run without asking — inside it, deleting and overwriting has no undo. ${guarded}`;
+		? "Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the project, and first reads outside it still ask, relayed to the parent's user. " + outcome
+		: `Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the project, and first reads outside it are denied instead (fail-closed): do not retry, and do not probe variants, the gate is the same for all of them. ${ESCALATION}`;
+	return `Your lane: ${name}. Edits and commands inside the project run without asking — inside it, deleting and overwriting has no undo. ${guarded}`;
 }
 
 /**

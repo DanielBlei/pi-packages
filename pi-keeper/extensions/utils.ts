@@ -22,14 +22,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, opendirSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, opendirSync, readdirSync, readlinkSync, realpathSync, statSync, accessSync, constants as fsConstants } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
 
 import {
 	COMMAND_ARITY,
 	COMMAND_RUNNERS,
 	DANGEROUS_COMMANDS,
+	pipModuleArgs,
 	DANGEROUS_RAW_PATTERNS,
 	DANGEROUS_ROOT_PREFIXES,
 	FILE_WRITERS,
@@ -1708,11 +1709,16 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 	if (isShellSyntaxCheck(basename(root), args, argGlobs)) return undefined;
 	// exec flags first: a remembered prefix (`tar`, `rsync`) must not cover them
 	const execName = basename(root);
+	const exec = execFlag(execName, args);
+	if (exec !== undefined) return execBlock(writeFlagReason(execName, exec));
+	// git's own exec refusals (`-c`, `--exec-path`) come first too: a write target must not stand in for them
+	if (root === "git") {
+		const git = gitBlocker(args, cwd, "git", gitRepos);
+		if (git?.effect === "exec") return git;
+	}
 	// writers outside the two tables: judged by the paths they name, so a rule covers them only inside the project
 	const named = namedWriteTargets(execName, args, argGlobs);
 	if (named !== undefined) return writeBlock(`\`${execName}\` isn't on the read-only list`, execName, named);
-	const exec = execFlag(execName, args);
-	if (exec !== undefined) return execBlock(writeFlagReason(execName, exec));
 	if (execName === "sed") {
 		// also `/usr/bin/sed`: a saved `sed` rule must never cover exec-capable sed
 		const sedGlob = args.find((_, k) => argGlobs[k]);
@@ -1754,8 +1760,8 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 		case "npm":
 		case "pnpm":
 		case "yarn":
-			// `config list` and `config get <key>` only print; a key that names a credential asks
-			if (args[0] === "config" && (args[1] === "list" || (args[1] === "get" && args.slice(2).every((a) => !a.startsWith("-") && !SECRET_ENV_NAME.test(a))))) return undefined;
+			// npm hides tokens, so `config list` and `config get <key>` only print; a key that names a credential asks
+			if (root === "npm" && args[0] === "config" && (args[1] === "list" || (args[1] === "get" && args.slice(2).every((a) => !a.startsWith("-") && !SECRET_ENV_NAME.test(a))))) return undefined;
 			return args[0] !== undefined && (READ_ONLY_PACKAGE_SUBCOMMANDS[root] ?? []).includes(args[0])
 				? undefined
 				: plain(`\`${[root, args[0]].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
@@ -2242,6 +2248,13 @@ function writeOutTargets(formats: readonly Target[]): Target[] {
  * `perl -i`, `gzip`, `git init`, `find -fprint` and the like. undefined when
  * this call of the command writes nothing by these shapes.
  */
+/** The flags of the git subcommands below that take the next word as their value. */
+const GIT_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+	init: new Set(["-b", "--initial-branch", "--template", "--separate-git-dir", "--object-format", "--ref-format"]),
+	clone: new Set(["-o", "--origin", "-b", "--branch", "-u", "--upload-pack", "-c", "--config", "-j", "--jobs", "--depth", "--shallow-since", "--shallow-exclude", "--reference", "--reference-if-able", "--separate-git-dir", "--template", "--server-option", "--filter", "--bundle-uri", "--ref-format", "--revision"]),
+	worktree: new Set(["-b", "-B", "--reason"]),
+};
+
 function namedWriteTargets(name: string, args: string[], globs: boolean[]): Target[] | undefined {
 	const at = (k: number): Target => ({ word: args[k] ?? "", glob: globs[k] === true });
 	const operands: Target[] = [];
@@ -2299,7 +2312,11 @@ function namedWriteTargets(name: string, args: string[], globs: boolean[]): Targ
 			while (i < args.length && (args[i] ?? "").startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i] ?? "") ? 2 : 1;
 			const sub = args[i];
 			const words: Target[] = [];
-			for (let k = i + 1; k < args.length; k++) if (!(args[k] ?? "").startsWith("-")) words.push(at(k));
+			for (let k = i + 1; k < args.length; k++) {
+				const arg = args[k] ?? "";
+				if (GIT_VALUE_FLAGS[sub ?? ""]?.has(arg)) k++;
+				else if (!arg.startsWith("-")) words.push(at(k));
+			}
 			if (sub === "init") return words.length > 0 ? words.slice(-1) : undefined;
 			if (sub === "clone") return words.length > 1 ? words.slice(-1) : undefined;
 			if (sub === "worktree" && args[i + 1] === "add") return words.slice(1, 2);
@@ -2985,6 +3002,8 @@ function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | undefin
 	if (root === "find" && args.includes("-delete")) return isDangerousFindDelete(args, ctx.cwd, cwd);
 	if (DANGEROUS_ROOT_PREFIXES.some((p) => root.startsWith(p))) return true;
 	if (DANGEROUS_COMMANDS[root]?.(args) === true) return true;
+	const pip = pipModuleArgs(root, args);
+	if (pip !== undefined && DANGEROUS_COMMANDS.pip?.(pip) === true) return true;
 	// rtk proxies the command after it (`rtk kubectl apply`, `rtk git push`)
 	if (root === "rtk" && depth < 3) {
 		const inner = rtkInnerUnits(args, depth).map((u) => stripPrefixes(u, u.map(() => false), false)?.argv ?? u);
@@ -3022,9 +3041,21 @@ function possibleDirs(root: string, args: string[], dirs: ReadonlyArray<string |
 	for (const dir of dirs) {
 		const changed = changedDir(root, args, dir);
 		next.add(changed);
-		if (changed !== undefined && !made.has(changed) && !isDirectory(changed)) next.add(dir);
+		if (changed !== undefined && !made.has(changed) && !canEnter(changed)) next.add(dir);
 	}
-	return [...next].slice(0, MAX_POSSIBLE_DIRS);
+	const all = [...next];
+	// the last one is where the command line started: after any number of failed `cd`s the shell is still there
+	return all.length > MAX_POSSIBLE_DIRS ? [...all.slice(0, MAX_POSSIBLE_DIRS - 1), all[all.length - 1]] : all;
+}
+
+/** True when `cd` into `path` would succeed. */
+function canEnter(path: string): boolean {
+	try {
+		accessSync(path, fsConstants.X_OK);
+		return isDirectory(path);
+	} catch {
+		return false;
+	}
 }
 
 /** Records what a `mkdir` creates, so a later `cd` into it counts as working. */
@@ -3093,9 +3124,7 @@ function isDangerousRm(args: string[], projectCwd: string, cwd: string | undefin
  * -delete` inside the cwd is fine.
  */
 function isDangerousFindDelete(args: string[], projectCwd: string, cwd: string | undefined): boolean {
-	const end = args.findIndex((a) => a.startsWith("-") || a === "(" || a === "!");
-	const paths = args.slice(0, end === -1 ? args.length : end);
-	return (paths.length > 0 ? paths : ["."]).some((p) => {
+	return findRoots(args).some((p) => {
 		if (p.includes("$")) return true;
 		if (cwd === undefined && !/^[/~]/.test(p)) return true;
 		const resolved = resolvePath(p, cwd ?? "/");
@@ -3389,6 +3418,7 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 			return pair("configure", "get") && words.some((word) => /secret|token/i.test(word));
 		}
 		if (name === "git") return pair("credential", "fill");
+		if (name === "yarn" || name === "pnpm") return pair("config", "get") && words.slice(words.indexOf("get") + 1).some((word) => SECRET_ENV_NAME.test(word));
 		// BSD-style `e` shows each process's environment (`ps eww`, `ps auxe`); `-e` just lists every process
 		if (name === "ps") return words.some((word) => /^[auxwfe]*e[auxwfe]*$/.test(word));
 		if (/^(node|nodejs|bun|deno|perl|ruby)$/.test(name)) return args.some((a, k) => /^(-e|-p|--eval|--print|eval)$/.test(args[k - 1] ?? "") && (readsEnvironment(a) || namesSecretFile(a, ctx)));
@@ -3672,12 +3702,12 @@ function withoutLeaders(segment: Segment): Segment {
  * (outside the project, or a protected path), including those in `$(…)`,
  * `sh -c`, `eval` and compound bodies.
  */
-function bashWriteTargets(command: string, ctx: PathContext, want: TargetProblem, depth = 0): string[] {
+function bashWriteTargets(command: string, ctx: PathContext, want: TargetProblem, depth = 0, resolved?: string[]): string[] {
 	const trimmed = command.trim();
 	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH || depth > 4) return [];
 	const { text, inner } = unsubstituted(maskForAnalysis(trimmed, scratchOf(ctx)));
 	// a substitution runs its own commands: judged like a line of their own
-	const found: string[] = inner.flatMap((script) => bashWriteTargets(script, ctx, want, depth + 1));
+	const found: string[] = inner.flatMap((script) => bashWriteTargets(script, ctx, want, depth + 1, resolved));
 	// protected redirect targets are caught by the protected-path scan of the whole line
 	if (want === "outside") found.push(...redirectOutsideTargets(text, ctx));
 	const parsed = tokenize(text, scratchOf(ctx));
@@ -3686,19 +3716,29 @@ function bashWriteTargets(command: string, ctx: PathContext, want: TargetProblem
 	const dirs = segmentDirs(tokens, ctx.cwd);
 	// a command a launcher runs (`env cp a /etc/x`, `ionice cp a /etc/x`) is judged the same way
 	const judge = (segment: Segment, dir: string | null | undefined, level: number): void => {
-		const blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
+		let blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
+		if (blocker !== undefined && blocker.effect !== "write") {
+			// `git -c x=y init ~/d` is refused for its flag; it still writes the path it names
+			const stripped = stripPrefixes(segment.argv, segment.globs, true);
+			const [root, ...args] = stripped?.argv ?? [];
+			const named = root === undefined ? undefined : namedWriteTargets(basename(root), args, (stripped?.globs ?? []).slice(1));
+			if (named !== undefined) blocker = writeBlock("writes", basename(root ?? ""), named);
+		}
 		if (blocker?.effect === "write" && Array.isArray(blocker.targets)) {
 			const scratch = scratchOf(ctx);
 			const landed = landingTargets(blocker, ctx.cwd, dir, scratch);
 			if (want === "outside" && landed.throughLinks !== undefined) found.push(landed.throughLinks.path);
 			for (const target of [...blocker.targets, ...landed.extra]) {
 				if (targetProblem(target, ctx.cwd, dir, scratchForWriter(blocker.label, scratch)) !== want) continue;
-				if (want === "protected" || !(inRunDir(target.word, ctx, dir) || (blocker.label !== "ln" && autoWritableWord(target.word, ctx, dir)))) found.push(target.word);
+				if (want === "protected" || !(inRunDir(target.word, ctx, dir, true) || (blocker.label !== "ln" && autoWritableWord(target.word, ctx, dir)))) {
+					found.push(target.word);
+					if (dir !== null && !/[$`*?[{]/.test(target.word)) resolved?.push(resolvePath(target.word, dir ?? ctx.cwd));
+				}
 			}
 		}
 		const [root = "", ...args] = segment.argv;
 		if (parsed !== null && (SHELLS.has(basename(root)) || root === "eval")) {
-			for (const script of nestedScripts([root, ...args])) found.push(...bashWriteTargets(script, ctx, want, depth + 1));
+			for (const script of nestedScripts([root, ...args])) found.push(...bashWriteTargets(script, ctx, want, depth + 1, resolved));
 		}
 		if (level < 4) for (const argv of runnerInner(segment.argv)) judge({ argv, globs: argv.map(() => false) }, dir, level + 1);
 	};
@@ -3806,12 +3846,25 @@ export function isAutoWritable(target: string, ctx: PathContext): boolean {
 /** An entry of temp this session created, or something inside it: still the user's own, not a link, not leading elsewhere. */
 function isOwnTemp(resolved: string, ctx: PathContext): boolean {
 	const top = tempTop(resolved, ctx);
-	if (top === undefined || ctx.tempEntries?.includes(top.name) !== true || isSecretFile(resolved, ctx)) return false;
+	const entry = top === undefined ? undefined : ctx.tempEntries?.find((e) => e.split("\0")[0] === top.name);
+	if (top === undefined || entry === undefined || isSecretFile(resolved, ctx)) return false;
+	const created = entry.split("\0")[1];
+	if (created !== undefined && created !== tempIdentity(top.name)) return false;
 	try {
 		const stat = lstatSync(top.dir);
 		return !stat.isSymbolicLink() && stat.uid === process.getuid?.() && isInside(realpathLoose(resolved), realpathLoose(top.dir));
 	} catch {
 		return false;
+	}
+}
+
+/** What identifies the file behind a recorded temp entry, or undefined when there is none. */
+export function tempIdentity(name: string): string | undefined {
+	try {
+		const stat = lstatSync(isAbsolute(name) ? name : join(tmpdir(), name));
+		return `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
+	} catch {
+		return undefined;
 	}
 }
 
@@ -3833,9 +3886,19 @@ function autoWritableWord(word: string, ctx: PathContext, dir: string | null | u
 /** The temp entries a command or a written path would create: remembered once the call is allowed. */
 export function newTempEntries(command: string | undefined, path: string | undefined, ctx: PathContext): string[] {
 	const strict: PathContext = { ...ctx, tempEntries: undefined };
-	const words = command !== undefined ? bashWriteTargets(command, strict, "outside") : path !== undefined ? [path] : [];
-	const names = words.flatMap((word) => {
-		const top = /[$`*?[{]/.test(word) ? undefined : tempTop(resolvePath(word, ctx.cwd), ctx);
+	const targets: string[] = [];
+	if (command !== undefined) {
+		bashWriteTargets(command, strict, "outside", 0, targets);
+		// redirect targets: relative ones are read from the one directory the command's units run in
+		const dirs = [...new Set(unitsWithDirs(command, ctx).map((unit) => unit.dir))];
+		const from = dirs.length === 1 ? dirs[0] : undefined;
+		for (const word of redirectOutsideTargets(command, strict)) {
+			if (/^[/~]/.test(word)) targets.push(resolvePath(word, ctx.cwd));
+			else if (from !== undefined) targets.push(resolvePath(word, from));
+		}
+	} else if (path !== undefined) targets.push(resolvePath(path, ctx.cwd));
+	const names = targets.flatMap((target) => {
+		const top = /[$`*?[{]/.test(target) ? undefined : tempTop(target, ctx);
 		return top !== undefined && isAbsent(top.dir) ? [top.name] : [];
 	});
 	return [...new Set(names)];
@@ -3934,12 +3997,29 @@ export function workDirsOf(targets: readonly string[], ctx: PathContext, removin
 	return found.size > 0 ? [...found] : undefined;
 }
 
-/** True when a write or removal target lands inside a directory granted for working in. */
-function inRunDir(word: string, ctx: PathContext, dir: string | null | undefined): boolean {
+/** True when the whole repository git would act on from `dir` is a granted directory or inside one. */
+function inWorkGrantRepo(dir: string, ctx: PathContext): boolean {
+	const real = realpathLoose(dir);
+	let repo = real;
+	// any enclosing repository counts, however high: git acts on all of it
+	for (let at = real; at !== dirname(at); at = dirname(at)) {
+		if (existsSync(join(at, ".git"))) {
+			repo = at;
+			break;
+		}
+	}
+	return (ctx.outsideRunDirs ?? []).some((granted) => isInside(repo, granted));
+}
+
+/**
+ * True when a write or removal target lands inside a directory granted for working in. `orSelf` also takes the
+ * granted directory itself: writing into it is covered, removing it is not.
+ */
+function inRunDir(word: string, ctx: PathContext, dir: string | null | undefined, orSelf = false): boolean {
 	const dirs = ctx.outsideRunDirs ?? [];
 	if (dirs.length === 0 || dir === null || /[$`*?[{]/.test(word)) return false;
 	const real = realpathLoose(resolvePath(word, dir ?? ctx.cwd));
-	return dirs.some((granted) => real !== granted && isInside(real, granted));
+	return dirs.some((granted) => (orSelf || real !== granted) && isInside(real, granted));
 }
 
 // ---------------------------------------------------------------------------
@@ -4032,9 +4112,7 @@ function producedPaths(argv: readonly string[]): string[] | undefined {
 	if (name === "find") {
 		// following links can list files anywhere
 		if (args.includes("-L") || args.includes("-follow")) return undefined;
-		const stop = args.findIndex((a) => a.startsWith("-") || a === "(" || a === "!");
-		const roots = args.slice(0, stop === -1 ? args.length : stop);
-		return roots.length > 0 ? roots : ["."];
+		return findRoots(args);
 	}
 	if (name === "git") return args[0] === "ls-files" || (args[0] === "diff" && args.includes("--name-only")) ? ["."] : undefined;
 	if (name === "ls") return operands.length > 0 ? operands : ["."];
@@ -4043,7 +4121,8 @@ function producedPaths(argv: readonly string[]): string[] | undefined {
 		const roots = args.includes("--files") ? operands : operands.slice(1);
 		return roots.length > 0 ? roots : ["."];
 	}
-	if (name === "echo" || (name === "printf" && operands.every((a) => !a.includes("%")))) return operands;
+	// xargs splits what it reads on blanks and takes quotes and backslashes: only a plain word is one path
+	if (name === "echo" || (name === "printf" && operands.every((a) => !a.includes("%")))) return operands.every((a) => !/[\s'"\\]/.test(a)) ? operands : undefined;
 	return undefined;
 }
 
@@ -4119,9 +4198,7 @@ export function outsideDestructiveTargets(command: string, ctx: PathContext): st
 		} else if (name === "find") {
 			const execs = args.flatMap((a, j) => (EXEC_FLAGS.has(a) ? [basename(args[j + 1] ?? "")] : []));
 			if (!args.includes("-delete") && !execs.some((c) => REMOVERS.has(c) || c === "truncate" || c === "mv")) continue;
-			const stop = args.findIndex((a) => a.startsWith("-") || a === "(" || a === "!");
-			const paths = args.slice(0, stop === -1 ? args.length : stop);
-			for (const word of paths.length > 0 ? paths : ["."]) check(word, dir);
+			for (const word of findRoots(args)) check(word, dir);
 		} else if (name === "truncate" || name === "mv") {
 			const targets = fileWriterTargets(name, args, args.map(() => false));
 			if (targets === null) {
@@ -4134,7 +4211,7 @@ export function outsideDestructiveTargets(command: string, ctx: PathContext): st
 		} else if (name === "git") {
 			for (const gitDir of gitDestructiveDirs(args, dir)) {
 				if (gitDir === undefined) found.push("(git directory unknown)");
-				else if (destructiveOutside(gitDir, ctx, ctx.cwd)) found.push(gitDir);
+				else if (destructiveOutside(gitDir, ctx, ctx.cwd) && !inWorkGrantRepo(resolvePath(gitDir, ctx.cwd), ctx)) found.push(gitDir);
 			}
 		}
 	}
@@ -4294,7 +4371,8 @@ function uncommittedSecrets(secrets: readonly string[], readable: boolean): stri
  * and symlinks. `limit` is set when a bound was hit: the tree can't be ruled
  * out.
  */
-function secretFilesUnder(root: string, ctx: PathContext, scan: SearchScan): { secrets: string[]; limit: boolean } {
+function secretFilesUnder(root: string, ctx: PathContext, scan: SearchScan, upload = false): { secrets: string[]; limit: boolean } {
+	const walked = new Set<string>();
 	const secrets: string[] = [];
 	const sctx = { cwd: ctx.cwd, agentDir: ctx.agentDir };
 	const fileOk = (name: string): boolean =>
@@ -4307,17 +4385,37 @@ function secretFilesUnder(root: string, ctx: PathContext, scan: SearchScan): { s
 		let listing;
 		try {
 			listing = readdirSync(dir, { withFileTypes: true });
-		} catch {
+		} catch (error) {
+			// a directory an upload would send but the check can't list
+			const code = (error as NodeJS.ErrnoException).code;
+			if (upload && code !== "ENOENT" && code !== "ENOTDIR") limit = true;
 			continue;
 		}
 		for (const entry of listing) {
 			if (++entries > SEARCH_SCAN_ENTRIES) return { secrets, limit: true };
 			const full = join(dir, entry.name);
-			if (entry.isDirectory()) {
-				if (SEARCH_SKIP_DIRS.has(entry.name) || scan.excludeDirs.some((g) => surelyMatches(g, entry.name))) continue;
+			let isDir = entry.isDirectory();
+			let isFile = entry.isFile();
+			// `scp -r` follows links, so an upload is checked through them
+			if (upload && entry.isSymbolicLink()) {
+				try {
+					const stat = statSync(full);
+					isDir = stat.isDirectory();
+					isFile = stat.isFile();
+					if (isDir) {
+						const real = realpathSync(full);
+						if (walked.has(real)) continue;
+						walked.add(real);
+					}
+				} catch {
+					continue;
+				}
+			}
+			if (isDir) {
+				if ((!upload && SEARCH_SKIP_DIRS.has(entry.name)) || scan.excludeDirs.some((g) => surelyMatches(g, entry.name))) continue;
 				if (depth + 1 > SEARCH_SCAN_DEPTH) limit = true;
 				else stack.push({ dir: full, depth: depth + 1 });
-			} else if (entry.isFile() && fileOk(entry.name) && isSecretFile(full, sctx)) secrets.push(full);
+			} else if (isFile && fileOk(entry.name) && isSecretFile(full, sctx)) secrets.push(full);
 		}
 	}
 	return { secrets, limit };
@@ -4727,9 +4825,10 @@ function lsOperands(args: string[]): string[] {
 }
 
 /** The roots a find walks: the paths before its expression (after -H/-L/-P), `.` when none. */
-function findRoots(args: string[]): string[] {
+/** The start paths of a `find`, past its leading options (`-H -L -P -O<n> -D <opts>`); "." when it names none. */
+function findRoots(args: readonly string[]): string[] {
 	let k = 0;
-	while (k < args.length && (args[k] === "-H" || args[k] === "-L" || args[k] === "-P")) k++;
+	while (/^-([HLP]|D|O\d*)$/.test(args[k] ?? "")) k += args[k] === "-D" ? 2 : 1;
 	const roots: string[] = [];
 	for (; k < args.length && !/^[-(!]/.test(args[k] ?? ""); k++) roots.push(args[k] ?? "");
 	return roots.length > 0 ? roots : ["."];
@@ -4839,7 +4938,7 @@ function redirectOutsideTargets(command: string, ctx: PathContext): string[] {
 	const outside = (target: string): boolean => {
 		const known = judged.get(target);
 		if (known !== undefined) return known;
-		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === "outside" && !inRunDir(target, ctx, dir) && !autoWritableWord(target, ctx, dir));
+		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === "outside" && !inRunDir(target, ctx, dir, true) && !autoWritableWord(target, ctx, dir));
 		judged.set(target, result);
 		return result;
 	};
@@ -4930,6 +5029,8 @@ function wgetUploadFiles(args: readonly string[]): string[] {
  * `wget --post-file=.env`; also through `rtk curl`). For the `secretUpload`
  * ask in every mode, auto included. Uploads of other files are untouched.
  */
+export const UNCHECKED_TREE = " (too large or unreadable to check)";
+
 export function secretUploads(command: string, ctx: PathContext): string[] {
 	const found: string[] = [];
 	for (const { unit, dir } of unitsWithDirs(command, ctx)) {
@@ -4937,8 +5038,9 @@ export function secretUploads(command: string, ctx: PathContext): string[] {
 		// `scp -r . host:/x` sends whatever secret the tree holds
 		if (name === "scp" && unit.slice(1).some((a) => /^-[a-zA-Z0-9]*r/.test(a)) && /^[^/]*:/.test(unit.at(-1) ?? "")) {
 			for (const source of unit.slice(1, -1).filter((a) => !a.startsWith("-") && !/^[^/]*:/.test(a))) {
-				const { secrets } = secretFilesUnder(resolvePath(source, dir ?? ctx.cwd), ctx, scanSearch("grep", ["-r", "x"]));
+				const { secrets, limit } = secretFilesUnder(resolvePath(source, dir ?? ctx.cwd), ctx, scanSearch("grep", ["-r", "x"]), true);
 				found.push(...secrets);
+				if (limit && secrets.length === 0) found.push(`${source}${UNCHECKED_TREE}`);
 			}
 		}
 		const files = name === "curl" ? curlUploadFiles(unit.slice(1)) : name === "wget" ? wgetUploadFiles(unit.slice(1)) : [];

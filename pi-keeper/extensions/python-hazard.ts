@@ -19,7 +19,7 @@ import { join } from "node:path";
 
 const SOURCE = String.raw`
 import sys
-import ast, json
+import ast, json, re
 
 UNKNOWN = '"$PK_UNRESOLVED"'
 
@@ -28,10 +28,33 @@ def quote(v):
         return None
     return "'" + v + "'"
 
+# a word of a command's argv: it may hold quotes and newlines, as in ["bash", "-c", script]
+def argument(v):
+    if any(c not in "\n\t" and (ord(c) < 32 or ord(c) > 126) for c in v):
+        return UNKNOWN
+    return "'" + v.replace("'", "'\\''") + "'"
+
+# the quote a shell line is still inside at its end
+def open_quote(text):
+    state, k = "", 0
+    while k < len(text):
+        c = text[k]
+        if c == "\\" and state != "'":
+            k += 2
+            continue
+        if state == "" and c in "'\"":
+            state = c
+        elif c == state:
+            state = ""
+        k += 1
+    return state
+
 class Scan:
     def __init__(self, tree):
         self.tree = tree
         self.lines = []
+        self.overflow = False
+        self.moves = []
         self.names = {}
         self.stars = []
         self.parents = {}
@@ -101,8 +124,13 @@ class Scan:
         return "/".join(parts) or ("/" if pattern.startswith("/") else ".")
 
     def emit(self, line):
-        if line not in self.lines and len(self.lines) < 64:
-            self.lines.append(line)
+        if line in self.lines:
+            return
+        if len(self.lines) >= 64:
+            # too many effects to list: the caller asks rather than judging a part of them
+            self.overflow = True
+            return
+        self.lines.append(line)
 
     def dotted(self, node):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__import__" and node.args:
@@ -130,10 +158,10 @@ class Scan:
                 return self.literal(self.values[node.id], seen + (node.id,))
         if isinstance(node, ast.Call):
             name = self.dotted(node.func)
-            if name in ("os.path.expanduser", "pathlib.Path", "pathlib.PurePath", "str") and node.args:
-                parts = [self.literal(a, seen) for a in node.args]
-                return None if any(p is None for p in parts) else "/".join(parts)
-            if name == "os.path.join" and node.args:
+            if name in ("os.path.expanduser", "str") and node.args:
+                return self.literal(node.args[0], seen)
+            # Path(a, b) joins like os.path.join: an absolute part starts over
+            if name in ("os.path.join", "pathlib.Path", "pathlib.PurePath") and node.args:
                 parts = [self.literal(a, seen) for a in node.args]
                 if any(p is None for p in parts):
                     return None
@@ -150,6 +178,54 @@ class Scan:
             if left is not None and right is not None:
                 return right if right.startswith("/") else left.rstrip("/") + "/" + right
         return None
+
+    # a command string as known text and unknown parts (None): f-strings, "+", "%" and .format()
+    def pieces(self, node, seen=()):
+        value = self.literal(node)
+        if value is not None:
+            return [value]
+        if isinstance(node, ast.Name) and node.id in self.values and node.id not in seen and len(seen) < 8:
+            return self.pieces(self.values[node.id], seen + (node.id,))
+        if isinstance(node, ast.JoinedStr):
+            out = []
+            for part in node.values:
+                out += self.pieces(part.value if isinstance(part, ast.FormattedValue) else part, seen)
+            return out
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            # walked without recursion: a long chain must not fail the whole scan
+            out, stack = [], [node]
+            while stack:
+                at = stack.pop()
+                if isinstance(at, ast.BinOp) and isinstance(at.op, ast.Add):
+                    stack += [at.right, at.left]
+                else:
+                    out += self.pieces(at, seen)
+            return out
+        template, mark = None, None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            template, mark = node.left, r"%(?:\([^)]*\))?[#0 +-]*[\d.*]*[sdrifxa]"
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+            template, mark = node.func.value, r"\{[^{}]*\}"
+        text = None if template is None else self.literal(template)
+        if text is None:
+            return [None]
+        out = []
+        for k, chunk in enumerate(re.split(mark, text)):
+            out += [None, chunk] if k else [chunk]
+        return out
+
+    # the pieces as one shell line; None when the program itself is unknown, which names no danger
+    def shell_line(self, pieces):
+        text = ""
+        for piece in pieces:
+            if piece is not None:
+                text += piece
+                continue
+            if not re.match(r"\s*\S+\s", text):
+                return None
+            state = open_quote(text)
+            text += "'" + UNKNOWN + "'" if state == "'" else "$PK_UNRESOLVED" if state == '"' else UNKNOWN
+        return text or None
 
     def arg(self, node, k, *keywords):
         if len(node.args) > k:
@@ -188,10 +264,9 @@ class Scan:
                 value = self.literal(element)
                 if value is None and k == 0:
                     return self.run(None)
-                words.append(UNKNOWN if value is None else (quote(value) or UNKNOWN))
+                words.append(UNKNOWN if value is None else argument(value))
             return self.run(" ".join(words) if words else None)
-        value = self.literal(node)
-        self.run(value if value is not None and "\n" not in value else None)
+        self.run(self.shell_line(self.pieces(node)))
 
     def call(self, node):
         name = self.dotted(node.func)
@@ -222,7 +297,18 @@ class Scan:
         elif name in ("os.system", "os.popen", "subprocess.getoutput", "subprocess.getstatusoutput"):
             self.command(first)
         elif name in ("subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "subprocess.Popen"):
-            self.command(first)
+            where = next((kw.value for kw in node.keywords if kw.arg == "cwd"), None)
+            if where is None:
+                self.command(first)
+            else:
+                # the command is judged in the directory it runs in
+                before, self.lines = self.lines, []
+                self.command(first)
+                ran, self.lines = self.lines, before
+                for line in ran:
+                    self.emit("cd " + (self.path(where) or UNKNOWN) + " && " + line)
+        elif name in ("os.chdir", "contextlib.chdir"):
+            self.moves.append(self.path(first) or UNKNOWN)
         elif name is not None and (name.startswith("os.exec") or name.startswith("os.spawn") or name.startswith("os.posix_spawn") or name in ("pty.spawn", "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell")):
             self.run(None)
         elif name in ("eval", "exec", "compile", "builtins.eval", "builtins.exec"):
@@ -233,6 +319,8 @@ class Scan:
                 try:
                     inner = Scan(ast.parse(code))
                     inner.visit()
+                    self.overflow = self.overflow or inner.overflow
+                    self.moves += inner.moves
                     for line in inner.lines:
                         self.emit(line)
                 except (SyntaxError, ValueError, RecursionError):
@@ -319,7 +407,12 @@ STARRED = {
 try:
     scan = Scan(ast.parse(sys.stdin.buffer.read()))
     scan.visit()
-    out = scan.lines
+    out = list(scan.lines)
+    # the script moves: each effect is also judged from where it may have moved to
+    for move in scan.moves[:4]:
+        out += ["cd " + move + " && " + line for line in scan.lines if not line.startswith("cd ")]
+    if scan.overflow or len(scan.moves) > 4:
+        out.append("rm -- " + UNKNOWN)
 except (SyntaxError, ValueError, RecursionError, MemoryError):
     # python cannot run it either
     out = []

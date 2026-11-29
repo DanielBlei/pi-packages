@@ -206,7 +206,11 @@ export function parseConfig(text: string): KeeperConfig {
 	let subagentsFollowAuto = true;
 	const rawAuto = (value as { subagentsFollowAuto?: unknown }).subagentsFollowAuto;
 	if (typeof rawAuto === "boolean") subagentsFollowAuto = rawAuto;
-	else if (rawAuto !== undefined) warnings.push("subagentsFollowAuto must be true or false; using true");
+	else if (rawAuto !== undefined) {
+		// the user meant to set it: don't hand subagents auto on a guess
+		subagentsFollowAuto = false;
+		warnings.push("subagentsFollowAuto must be true or false; using false");
+	}
 	let projectExactCommands = true;
 	const rawExact = (value as { projectExactCommands?: unknown }).projectExactCommands;
 	if (typeof rawExact === "boolean") projectExactCommands = rawExact;
@@ -259,8 +263,9 @@ export function parseConfig(text: string): KeeperConfig {
 	return { readOnlyTools: Array.isArray(listed) ? names : new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto, projectExactCommands, backgroundAutoFallback, projectCommandApprovals, projectReadApprovals, ccExtensionsPrompt, modeInstructions, modeFlashSecs, modeStatus, modeWorkingRow, backgroundAsks, backgroundAskTimeoutMs, backgroundAskPopup, subagentThinking, commandColors, warnings };
 }
 
+/** The defaults. A file that is there but unusable may have turned auto subagents off, so they stay off. */
 function fallback(warnings: string[]): KeeperConfig {
-	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: true, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
+	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: warnings.length === 0, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
 }
 
 /** Background asks are on in this process: the setting, and the env kill switch not set to "0". */

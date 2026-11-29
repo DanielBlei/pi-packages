@@ -79,7 +79,7 @@ describe("directory-scoped outside reads", () => {
 			assert.equal((await run()).blocked, false, name);
 			assert.equal(h.dialogs.length, before + 1, `${name} asks`);
 		}
-		assert.match(h.dialogs.at(-1)?.options.join("|") ?? "", /^Yes\|Yes, and allow exactly this call this session\|No/);
+		assert.match(h.dialogs.at(-1)?.options.join("|") ?? "", /^Yes\|Yes, and allow read on this file this session\|No/);
 		h.assertNoPendingAnswers();
 	});
 

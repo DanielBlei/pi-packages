@@ -298,6 +298,8 @@ export interface Harness {
 	compact(options?: { reason?: "manual" | "threshold" | "overflow"; willRetry?: boolean }): Promise<void>;
 	/** Fires `tool_call`. */
 	tool(toolName: string, input: Record<string, unknown>, options?: { id?: string }): Promise<ToolOutcome>;
+	/** The `tool_result` pi sends once call `id` has run. */
+	toolResult(id: string, input?: Record<string, unknown>): Promise<void>;
 	agentEnd(): Promise<void>;
 	/**
 	 * Fires `turn_end` with this assistant message (see `assistantMessage`), applies the
@@ -796,6 +798,9 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			}
 			toolRecords.push({ id, name: toolName, input: { ...input }, blocked: outcome.blocked, at: new Date().toISOString() });
 			return outcome;
+		},
+		async toolResult(id, input = {}) {
+			await fire("tool_result", { toolCallId: id, input, content: [], isError: false });
 		},
 		async agentEnd() {
 			await fire("agent_end", { messages: [] });

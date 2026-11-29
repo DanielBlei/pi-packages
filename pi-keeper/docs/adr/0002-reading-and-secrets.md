@@ -14,7 +14,9 @@
   file, ask even when a rule covers the command. A secret file that git tracks
   is repository content and does not ask in searches.
 - Printing a credential is the same harm as reading the file that holds it.
-- A session "yes" for a secret covers that same file or command only.
+- A session "yes" for a secret covers that same file, or that command in that
+  directory, only. In another mode it lifts the secret warning alone: an answer
+  given in default does not let plan mode run what it would otherwise refuse.
 - Outside reads can be granted per directory, never for `/` or a home ancestor:
   one answer there would cover nearly everything.
 

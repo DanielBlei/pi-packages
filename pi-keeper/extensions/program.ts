@@ -60,11 +60,14 @@ function dequoted(single: string | undefined, double: string | undefined): strin
  */
 function looseScripts(command: string): Array<{ script: string; start: number }> {
 	const found: Array<{ script: string; start: number }> = [];
-	const add = (m: RegExpMatchArray): void => void found.push({ script: dequoted(m[1], m[2]), start: m.index ?? 0 });
+	// the offset is the interpreter's own, so the `cd`s in front of it are all before it
+	const interpreterAt = (text: string): number => Math.max(new RegExp(LOOSE_PYTHON).exec(text)?.index ?? 0, 0);
+	const add = (m: RegExpMatchArray, start = (m.index ?? 0) + interpreterAt(m[0])): void => void found.push({ script: dequoted(m[1], m[2]), start });
 	const flags = String.raw`(?:\s+(?!-c\b)-[A-Za-z]+(?:\s+(?!-)[A-Za-z:._]+)?)*`;
 	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}${flags}\\s+-[A-Za-z]*c\\s*${QUOTED}`, "g"))) add(m);
 	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}[^\\n|;&<]*<<<\\s*${QUOTED}`, "g"))) add(m);
-	for (const m of command.matchAll(new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"))) add(m);
+	// here the script comes first: the pipeline starts at `echo`
+	for (const m of command.matchAll(new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"))) add(m, m.index ?? 0);
 	const lines = command.split("\n");
 	const reads = new RegExp(`(?:${LOOSE_HEAD}${LOOSE_PYTHON}(?=[\\s<])[^\\n|]*<<-?|<<-?[^\\n]*\\|\\s*${LOOSE_PYTHON})`);
 	let offset = 0;
@@ -75,13 +78,15 @@ function looseScripts(command: string): Array<{ script: string; start: number }>
 		const delimiter = reads.test(line) ? /<<(?!<)-?\s*\\?(["']?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line)?.[2] : undefined;
 		if (delimiter === undefined) continue;
 		const body: string[] = [];
-		for (k++; k < lines.length && (lines[k] ?? "").trim() !== delimiter; k++) {
+		const tabbed = line.includes("<<-");
+		const closes = (l: string): boolean => (tabbed ? l.replace(/^\t+/, "") : l) === delimiter;
+		for (k++; k < lines.length && !closes(lines[k] ?? ""); k++) {
 			body.push(lines[k] ?? "");
 			offset += (lines[k] ?? "").length + 1;
 		}
 		offset += (lines[k] ?? "").length + 1;
 		// `<<-` strips leading tabs
-		found.push({ script: body.map((l) => (line.includes("<<-") ? l.replace(/^\t+/, "") : l)).join("\n"), start });
+		found.push({ script: body.map((l) => (tabbed ? l.replace(/^\t+/, "") : l)).join("\n"), start: start + interpreterAt(line) });
 	}
 	return found;
 }
@@ -97,24 +102,24 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 	} catch {
 		// a shape the strict scanner refuses: the loose finder below reads it
 	}
-	const scripts = new Map<string, number>(segments.map((segment) => [segment.script, segment.start]));
-	// the strict scanner's reading wins; the loose finder only adds what it did not take
-	const taken = new Set(segments.map((segment) => segment.script.trim()));
-	for (const { script, start } of looseScripts(command)) {
-		if (taken.has(script.trim())) continue;
-		taken.add(script.trim());
-		scripts.set(script, start);
+	// the `cd`s written before an invocation; the loose finder's offset can be the separator right after one
+	const movesBefore = (start: number): string => {
+		const moves = command.slice(0, start).match(/\bcd\s+(?:'[^']*'|"[^"$`\\]*"|[A-Za-z0-9_.~\/-]+)(?=\s*(?:&&|;|\n|$))/g) ?? [];
+		return moves.map((move) => `${move} && `).join("");
+	};
+	// one entry per script and directory: the two finders usually see the same invocation
+	const runs = new Map<string, { script: string; prefix: string }>();
+	for (const { script, start } of [...segments, ...looseScripts(command)]) {
+		const prefix = movesBefore(start);
+		const key = `${prefix}\0${script.trim()}`;
+		if (!runs.has(key)) runs.set(key, { script, prefix });
 	}
-	if (scripts.size === 0) return [];
+	if (runs.size === 0) return [];
 	const pathEnv = options.env.PATH ?? "";
 	const interpreter = hazardInterpreter(pathEnv, options.cwd);
 	// nothing to read it with: unread code asks
 	if (interpreter === undefined) return ['rm -- "$PK_UNRESOLVED"'];
-	return [...scripts].flatMap(([script, start]) => {
-		const moves = command.slice(0, start).match(/\bcd\s+(?:'[^']*'|"[^"$`\\]*"|[A-Za-z0-9_.~\/-]+)(?=\s*(?:&&|;|\n))/g) ?? [];
-		const prefix = moves.map((move) => `${move} && `).join("");
-		return pythonHazards(script, interpreter, pathEnv).map((line) => prefix + line);
-	});
+	return [...new Set([...runs.values()].flatMap(({ script, prefix }) => pythonHazards(script, interpreter, pathEnv).map((line) => prefix + line)))];
 }
 
 /** Expanding `command` substitutes only shell variables and loops: no python script or `<` input is rewritten. */
@@ -1108,9 +1113,8 @@ function isConstruct(c: { text: string }, u: Unit): boolean {
 /** `text` without its output redirects, for the tokenizer check of a hazard-only expansion. */
 function withoutRedirects(text: string, units: readonly Unit[]): string {
 	let out = text;
-	for (const target of units.flatMap((u) => u.targets).sort((a, b) => b.start - a.start)) {
-		const operator = /(?:^|(?<=\s))?(?:[0-9]+|&)?>{1,2}[|&]?\s*$/.exec(out.slice(0, target.start));
-		if (operator !== null) out = out.slice(0, operator.index) + out.slice(target.end);
+	for (const redirect of units.flatMap((u) => u.redirs).filter((r) => r.kind === "out" && r.target !== undefined).sort((a, b) => b.start - a.start)) {
+		out = out.slice(0, redirect.start) + out.slice(redirect.end);
 	}
 	return out;
 }
@@ -1605,7 +1609,8 @@ function linkDestination(name: string, args: readonly string[]): string | undefi
  */
 function linkNames(name: string, args: readonly string[], dir: string, dest: string): string[] {
 	if (name !== "cp" && name !== "mv" && name !== "ln") return [dest];
-	if (args.some((a) => a === "--no-target-directory" || /^-[A-Za-z]*T/.test(a))) return [dest];
+	const end = args.indexOf("--");
+	if ((end < 0 ? args : args.slice(0, end)).some((a) => a === "--no-target-directory" || /^-[A-Za-z]*T/.test(a))) return [dest];
 	const given = copyDestination(args);
 	let intoDirectory = given?.endsWith("/") === true || optionValue(args, "t", "--target-directory") !== undefined;
 	try {

@@ -1,6 +1,7 @@
 /**
  * Keeps the rule table of docs/adr/0001-ground-rules.md and the two case tables in step: every cited
- * rule id exists, and every rule has a case that stops the call and, where it can, one that lets it run.
+ * rule id exists, and every rule has its own case (the rule cited first) that stops the call and, where it
+ * can, one that lets it run.
  * Run: node --test tests/unit/policy-lint.test.ts
  */
 import { test } from "node:test";
@@ -38,7 +39,8 @@ test("every row cites a rule", () => {
 test("every rule has a case that stops the call and one that lets it run", () => {
 	const missing: string[] = [];
 	for (const rule of RULES) {
-		const outcomes = rows.filter((row) => row.covers.includes(rule)).flatMap((row) => row.outcomes);
+		// a row's first id is the rule its expectations exercise; the others are what it interacts with
+		const outcomes = rows.filter((row) => row.covers[0] === rule).flatMap((row) => row.outcomes);
 		const runs = outcomes.some((o) => o === "run" || o === "allow");
 		const stops = outcomes.some((o) => o !== "run" && o !== "allow");
 		if (!runs && !NO_RUN_SIDE.has(rule)) missing.push(`${rule}: no case that runs`);
