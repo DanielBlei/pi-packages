@@ -124,8 +124,8 @@ test("a project deny rule meets the command a variable builds", () => {
 		assert.equal(decision.action, "deny", mode);
 		assert.equal(decision.rule?.match, "projectDeny", mode);
 	}
-	// auto: no allow came through P, so the answer is today's
-	assert.equal(decide(MODES.auto.permissions, 'd=secrets; cat "$d/k"', { project }).action, "allow");
+	// auto runs what no rule matches, so its checks read P too
+	assert.equal(decide(MODES.auto.permissions, 'd=secrets; cat "$d/k"', { project }).action, "deny");
 });
 
 test("an allow that holds as typed keeps a deny that only P meets away, but not a secret", () => {
@@ -133,10 +133,10 @@ test("an allow that holds as typed keeps a deny that only P meets away, but not 
 	// an exact-command approval never covers a secret read, typed (`cat .env`) or only in P
 	const decision = decide(MODES.default.permissions, command, { rememberedVerbatim: [command] });
 	assert.equal(decision.rule?.match, "secretBash");
-	// any other scanner or deny rule still skips P when an allow holds as typed (viaP is false)
+	// a project deny holds even over an exact-command approval; other scanners still skip P when an allow holds as typed
 	const project: ProjectPermissions = { ...NO_RULES, deny: [denyRule("cat secrets/k *")] };
 	const typed = 'd=secrets; cat "$d/k"';
-	assert.equal(decide(MODES.default.permissions, typed, { project, rememberedVerbatim: [typed] }).action, "allow");
+	assert.equal(decide(MODES.default.permissions, typed, { project, rememberedVerbatim: [typed] }).action, "deny");
 	assert.equal(decide(MODES.default.permissions, typed, { project }).action, "deny");
 });
 

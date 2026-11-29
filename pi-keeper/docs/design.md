@@ -11,19 +11,57 @@ says where. When a list and this text disagree, the code wins.
 whether an action matches the request (there is no classifier), and managing
 credentials.
 
-## 1. Principles
+## 1. Mission and principles
 
-- **Accident guard, not a sandbox.** The package stops a well-meaning model
-  from doing something you didn't intend. It does not contain a hostile one:
-  it can't see through `make deploy`, scripts or aliases, and in auto mode the
-  model can edit the project rules file with a command. Use a container or VM
-  when that matters. Other agent harnesses say the same about rule-based asks.
-- **Fail closed.** Anything that can't be parsed or resolved confidently is
-  not read-only, not covered by a rule, or denied. The one deliberate
-  exception is auto mode's write-outside-the-project check, which lets an
-  unresolvable target (`tee $OUT`) run, because auto is an accident guard
-  and over-asking defeats it; destructive commands (`rm $X`) still fail
-  closed there because the damage can't be undone.
+**Mission.** pi-keeper keeps a well-meaning agent inside what you handed it.
+It asks before the agent loses, leaks, reaches or disarms something you did
+not hand over, and otherwise stays out of the way. It is an accident guard,
+not a sandbox. Decision record: [ADR 0001](adr/0001-mission.md).
+
+**Handed over:** the project (the working directory; for running commands,
+also the git repository it is in), the session scratch dir and trusted
+`/tmp/pi-keeper-*` dirs, in auto the temp entries the session creates, the
+session plan file, subagent report dirs, and what a grant names.
+
+**The four harms.** Every harm ask names one:
+
+| Harm | What it means | Examples |
+|---|---|---|
+| **Lose** | delete, move or overwrite something not handed over | `rm -rf ~/x`, `mv ../other /tmp`, `git reset --hard`, `docker volume rm` |
+| **Leak** | a secret enters the model's context or leaves the machine | `cat .env`, `printenv`, `gh auth token`, `curl -F f=@.env` |
+| **Reach** | change or run things beyond the task: other directories, remote or shared systems | `cd ../other && make`, `git push`, `kubectl apply`, `sudo` |
+| **Disarm** | change what governs later behaviour | `.git/hooks`, `.pi/`, shell rc files, `git config core.hooksPath` |
+
+**Decision test.**
+
+1. No harm applies: auto runs the call. Default still asks for edits and
+   commands no rule covers, because approving each change is what default is;
+   plan stays read-only.
+2. A harm clearly applies: ask (deny where no answer can be right:
+   privilege escalation everywhere, dangerous commands in plan).
+3. Can't tell: in auto, a delete or command whose target or text is
+   unresolved asks (`rm $X`, `eval "$x"`, `os.remove(name)`), and a write
+   whose target is unresolved runs (`tee $OUT`): writes are the common case,
+   and asking for them would defeat auto. Default asks, plan blocks.
+4. A grant covers only what its label says. A read grant reads; running
+   needs its own grant.
+5. A prompt that names no harm is a bug, like a missed harm.
+
+What the checks read is the command as it will run: its text, what variables
+and loops expand to, and the visible effects of inline python. Code in files
+(scripts, Makefiles, package scripts) is not read; that is the accident-guard
+limit, and scanning the scripts the agent writes is planned for 0.1.5.
+
+- **Accident guard, not a sandbox.** It does not contain a hostile model:
+  it can't see through `make deploy`, scripts or aliases, and in auto mode
+  the model can edit the project rules file with a command. Use a container
+  or VM when that matters. Other agent harnesses say the same about
+  rule-based asks.
+- **Allow rules fail closed.** The read-only classifier, remembered rules,
+  grants and the expander allow only what they can read with certainty;
+  anything unparsed or unresolved is not read-only and not covered. Hazard
+  checks follow the decision test instead: when they can't tell, deletes and
+  commands ask and writes run (auto).
 - **Strictest wins.** Several things can apply to one call; the harshest
   decision stands, so adding an allow can never loosen a safety check.
 - **Ask costs less than a mistake, but prompts are a budget.** Common choices
@@ -198,7 +236,7 @@ flowchart TD
     a_deny -- none --> a_ask
     subgraph a_ask["2. Ask layer"]
         a_ask_danger["Dangerous shell command<br/>matcher: dangerousBash"]
-        a_ask_shell["Shell writes or deletes aimed outside the project<br/>matcher: outsideCwdBashWrite<br/>matcher: outsideCwdDestructive"]
+        a_ask_shell["Shell writes or deletes aimed outside the project, and commands run there<br/>matcher: outsideCwdBashWrite<br/>matcher: outsideCwdDestructive<br/>matcher: outsideCwdRun"]
         a_ask_write["Edit or write to a protected path or outside the project<br/>matcher: protectedPath<br/>matcher: outsideCwd"]
         a_ask_read["Read safety: secret files, secret environment variables, secret searches,<br/>uploads of a secret, the first read outside the project<br/>matcher: secretFile<br/>matcher: secretBash<br/>matcher: secretSearch<br/>matcher: secretUpload<br/>matcher: outsideCwdRead"]
     end
@@ -400,9 +438,16 @@ Known limits: a reply is seen after up to about 0.5 s (both sides poll); a paren
 
 A mistake here is a silent action, so the classifier is an allowlist that fails closed: every segment of a compound command must pass, and an unknown flag or an unparsed script is not read-only. Allowing a command means allowing a shape of it (`sort` yes, `sort -o` no). Redirects to files, heredocs and substitution are rejected wholesale by the classifier itself; checksum tools are on the list except with `-c`/`--check`. `xargs` never makes an argument-sensitive tool read-only, because the words it appends are not the ones checked. Code: `isReadOnlyCommand` in `extensions/utils.ts`, tables in `extensions/modes.ts`; cases in `tests/unit/utils.test.ts`.
 
-The classifier judges the text as written. A step before it, `programOf` in `extensions/program.ts`, expands a small provable subset of shell into the copies that would run. Each copy is judged by the same rules, the command runs when every copy is read-only or covered, and a prefix grant covers every copy. For allows and most asks, expansion only adds allows: the scanner and deny matchers consult the expanded text only when an allow came through it (`viaP` in `rules.ts`). The three secret scanners (`SECRET_SCANNERS`) are the exception and read it whenever there is one, in every mode, so `x=.en; cat "${x}v"` and a python read of `.env` ask in auto as well: a secret must not hide behind a construct just because auto has no allow rule for it to come through. Cases: `tests/unit/program.test.ts`.
+The classifier judges the text as written. A step before it, `programOf` in `extensions/program.ts`, expands a small provable subset of shell into the copies that would run. Each copy is judged by the same rules, the command runs when every copy is read-only or covered, and a prefix grant covers every copy. Allow rules read the expanded text strictly; hazard checks read it more widely ([ADR 0002](adr/0002-hazards-read-the-expanded-command.md)):
 
-- **Expanded:** a `for` over at most 16 literal words (`MAX_LOOP_WORDS`, at most 64 unrolled bodies), literal lowercase assignments, `cmd < file` as `cat file | cmd`, and an unquoted heredoc into the scratch dir whose body has no `$`, backtick or backslash (treated as quoted; `cat >> f <<EOF` as `>`).
+- In default and plan, a scanner or deny matcher reads the expanded text when an allow came through it (`viaP` in `rules.ts`). The secret scanners (`SECRET_SCANNERS`) and project denies read it whenever there is one, so `x=.en; cat "${x}v"` asks in every mode.
+- In auto, which has no allow rule for an expansion to come through, every hazard check reads it (`everywhere` on the seam), with output redirects kept (`hazard: true`), so `x=push; git $x` and `d=.git; echo > $d/x` ask.
+- After a plain shell expansion (variables and loops only: no python, no `<`), `dangerousBash`, `outsideCwdDestructive` and `secretSearch` judge only the expanded text (`JUDGED_EXPANDED`), which says exactly what runs: `rm -rf cw$n` in a loop runs inside the scratch dir instead of asking as an unresolved delete.
+- In auto, the visible effects of inline python are hazard lines too (section 9).
+
+Cases: `tests/unit/program.test.ts`, `tests/unit/holes.test.ts`.
+
+- **Expanded:** a `for` over at most 16 literal words (`MAX_LOOP_WORDS`, at most 64 unrolled bodies), literal assignments to a lowercase or single-capital name (brackets only inside quotes), `cmd < file` as `cat file | cmd`, and an unquoted heredoc into the scratch dir whose body has no `$`, backtick or backslash (treated as quoted; `cat >> f <<EOF` as `>`).
 - **Glob loops** ask once per session (grant `loopGlobs`, offered by `offerLoopGlobs` in `index.ts` only when a dry run with the grant would allow). Hard limits that always ask: a match starting with `-` (unless the glob starts with `./` or contains `/`), an unquoted name with a space, a write or `cd` earlier, a glob in the scratch dir, a body that is not read-only, more than 64 matches (`MAX_GLOB_WORDS`), or none.
 - **Inline python** (`python3 -c '...'` or `"..."` when bash passes it on unchanged, `python3 - <<'EOF'`, `cat <<'EOF' | python3 [-]`; `python`, `python3.N` or an absolute path also work, with flags `-uBIEsSq`) is parsed by Python's own `ast` in an isolated interpreter, never run (`extensions/python.ts`). Only allow-listed imports, calls and methods pass. Literal-path reads, non-recursive listings and scratch-dir writes become `cat`/`ls`/`touch` of the same paths, and a recursive name listing (`rglob`, `glob('**/…')`, `os.walk`) becomes `find <root>`: nothing it yields can be folded to a literal, so it never reaches a call that takes a path, and a pattern with a directory part is refused because it could step through a symlink, so the existing read, secret and scratch rules judge them. A `for` over a literal list of names (at most 16, 64 combinations) or over `glob.glob`/`iglob`, `os.listdir`, `Path.glob` or `Path.iterdir` binds the loop variable once per value or, for a listing, to "a match"; the reads become `cat` of the pattern, and the secret, outside-read and symlink checks judge what the pattern matches at check time (dotfile patterns of `listdir`/`iterdir` are expanded against the files present). A write path built from a match asks. `while` asks once per session (grant `pythonWhile`, `offerPythonWhile`). The first-line tail is limited to `2>&1`, `2>/dev/null`, then `|`, `&&`, `||`, `;` and plain words (no quote, backslash, `#`, `$`, backtick or `<`), so bash cannot move the body or bind a redirect to python. Everything else (unknown import, computed path, recursion that reads, `python3 x.py`, `-m`, a double-quoted `-c` that bash would rewrite, any other producer piped into python, an unquoted or `<<-` delimiter, a here-string, python after `cd`, a coding declaration or BOM (python decodes file bytes by the cookie, the shell and `-c` do not, so a utf-7 cookie could hide `os.system`), an interpreter inside the run or scratch dir or a pi-keeper temp dir, in a `shims` directory or on a relative `PATH` entry, a `python` that is not Python 3, a `PYTHON*` variable, a shadowing `json.py` in the project dir, no `python3` on PATH) is not expanded and asks.
 - **Asks on purpose:** `while`/`if`/`case`/functions (control flow is not followed), `$( )` and backticks (output can become options or commands), `cd` out of the working directory, a binding after `&&`/`||` (it may be unset), backslashes or non-ASCII text in an expanded command, and other heredocs.
@@ -425,7 +470,11 @@ Outside plan mode every trusted `/tmp/pi-keeper-*` dir is writable the same way 
 
 ## 9. Auto mode
 
-Auto is "allow everything, except a fixed ask list": the `ask` rules of `MODES.auto` in `extensions/modes.ts`. Nothing judges the action with a second model, so a match asks at once instead of denying and continuing, and the list is an accident guard, not a classifier. Inside the project it is deliberately permissive (`rm -rf src` runs), because the project is under version control. Outside it, destructive commands with unresolvable targets still ask. For unattended runs use a container or VM.
+Auto is "allow everything, except a fixed ask list": the `ask` rules of `MODES.auto` in `extensions/modes.ts`, each a harm from section 1. Nothing judges the action with a second model, so a match asks at once instead of denying and continuing, and the list is an accident guard, not a classifier. Inside the project it is deliberately permissive (`rm -rf src` runs), because the project is under version control. Outside it, deletes and commands with unresolvable targets still ask. For unattended runs use a container or VM.
+
+- **Where auto writes without asking** ([ADR 0003](adr/0003-where-auto-may-write.md)): the project, scratch and trusted pi-keeper temp dirs, a new entry in the OS temp dir and then what the session created there (`isAutoWritable`, `tempEntries`), and from bash the plan file and subagent report dirs. Existing temp entries, reserved names (`jiti`, `node-compile-cache`, `pi-*`, `claude-*`), links and every delete still ask. Only auto has this: `evaluate` sets `tempEntries` when the fallback is allow.
+- **Running elsewhere** ([ADR 0004](adr/0004-running-elsewhere-needs-its-own-grant.md)): a command that is not read-only, run in a directory outside the project (`cd ../x && make`, `git -C`, `make -C`, `npm --prefix`), asks (`outsideCwdRun`) and offers a run grant for that directory. A read grant never covers it. The cwd's own git repository counts as the project here.
+- **Inline python** ([ADR 0005](adr/0005-inline-python-by-visible-effects.md)): `python-hazard.ts` parses the script with python's `ast` (never runs it) and turns its visible effects into shell lines (`rm -r -- 'p'`, `touch -- 'p'`, `cat -- 'p'`, `env`, the text of `os.system`) that only the hazard checks read. An unresolved delete or command becomes one on `"$PK_UNRESOLVED"` and asks; an unresolved write path is left out. Script files (`python3 x.py`) are not read until 0.1.5.
 
 ## 10. Plan mode
 

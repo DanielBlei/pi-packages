@@ -143,6 +143,8 @@ Subagents share these grants with their parent.
   backslashes or non-ASCII text in an expanded command (the shell's reading is
   not certain).
 - **`cd` out of the working directory.** It asks as an ordinary command.
+- **`for` loops, variables:** brackets must be inside quotes, and a variable
+  is lowercase or a single capital (`P=/dir`).
 - **Other heredocs** than the plain scratch-dir one above and the python one.
 - **Python that is not readable ahead of time:** a third-party import
   (`requests`, `pandas`, `subprocess`), `os.system`, `os.environ`, `eval`,
@@ -156,7 +158,8 @@ Subagents share these grants with their parent.
   `cat` with arguments, a word after `-`, `uv run python`, `python2`, python
   after a `cd`, a coding declaration or BOM, a `PYTHON*` variable, and a project dir with a file that would shadow a loaded
   module (such as `json.py`). Nothing is analyzed when the interpreter or the run
-  directory is inside a pi-keeper temp dir.
+  directory is inside a pi-keeper temp dir. Auto still reads such a script for
+  what it visibly does (see [auto mode](#auto-mode)).
 - **Leaving the scratch dir:** `..` after a symlink, a dangling link, a hard
   link, a `cp` or `mv` that lands on a planted link, and a command that links or
   unpacks into scratch (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`,
@@ -206,8 +209,9 @@ A read outside the working directory (the read tool, or bash naming an
 existing outside path such as `cat /etc/hosts` or `ls ~`) asks once. Besides
 *Yes*, the dialog offers *Yes, and allow reading from `<dir>/` this
 session*: that directory and everything below it, nothing above or beside
-it. Secrets inside a granted directory still ask. Behind *More…* is *Yes,
-allow reads outside the working directory for this session*. `/`, your home
+it. Secrets inside a granted directory still ask. The same list has *Yes,
+allow reads outside the working directory for this session*. A read grant
+never lets anything run or write outside. `/`, your home
 directory and its ancestors are never offered as a directory grant.
 `/permissions` lists and removes each granted directory. The plan file, the
 scratch dir and pi's agent dir never ask, and neither does reading the OS
@@ -614,11 +618,36 @@ For a task you trust and are watching: **use at your own risk inside the
 project, but anything destructive outside it asks every time.** Everything
 runs except the ask list: dangerous commands, deletes and overwrites outside
 the project, protected paths (`.git/`, `.pi/`, shell rc files, ...), writes
-outside the project, secrets, and the first outside read. Inside the project
+outside the project, secrets, running anything but a read in another
+directory, and the first outside read. Inside the project
 `rm -rf src`, `git checkout -- src` and `sed -i` run silently. There is no
 classifier: it is an accident guard, not a sandbox. `curl -d @data.json
 https://...`, `make deploy` or a script that does something dangerous inside
 will run. For unattended runs use a container or VM.
+
+**Running in another directory.** `cd ../other && make`, `git -C ~/repo
+commit`: *Yes, allow running commands in `<dir>/` this session* covers that
+directory and below, subagents included, with the writes those commands make
+there (the write and edit tools still ask); `/permissions` removes it. Dangerous
+commands, secrets and writes that leave `<dir>` still ask. The git repository
+your session started in counts as the project.
+
+**Temp dir.** Auto writes without asking to an entry of the OS temp dir that
+does not exist yet, and afterwards to what the session created. Anything that
+was already there asks, as do `jiti` (pi's compiled extensions),
+`node-compile-cache`, `pi-*`, `claude-*`, links into temp and every delete.
+Not offered when the temp dir holds the project. The session plan file and
+subagent report dirs are writable from bash too.
+
+**Inline python.** pi-keeper reads the script (it never runs it) and asks when
+it visibly writes or deletes outside, runs a dangerous command, reads a secret
+or outside file, prints the environment, or deletes or runs something it
+cannot resolve (`exec`, `os.remove(name)`). A write to a path it cannot
+resolve runs, like `tee $OUT`. Names bound once to a literal and loops over a
+literal `glob` are resolved. `node`, `deno`, `perl` and `ruby` one-liners ask
+for child processes, secret reads, and deletes or writes that may leave the
+project. Not seen: `uv run` scripts from a file, script files (`python3 x.py`, planned
+for 0.1.5), obfuscated code and writes made inside libraries.
 
 Links are followed: the secret, protected-path and outside-project checks also judge a symlink by where it points, so a link in the project to a secret, to `.git/` or to a file outside the project asks.
 

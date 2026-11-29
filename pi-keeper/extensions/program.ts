@@ -21,7 +21,8 @@
 
 import { readdirSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { analyzePythonScript, type PythonEffects } from "./python.ts";
+import { analyzePythonScript, hazardInterpreter, type PythonEffects } from "./python.ts";
+import { pythonHazards } from "./python-hazard.ts";
 import { isInsideScratch, isKeeperTempPath, isReadOnlyCommand, launchedCommand, LITERAL_PATH_CHARS, maskScratchHeredocs, MAX_COMMAND_LENGTH, nestedScripts, tokenize, unparseableReason, type Scratch } from "./utils.ts";
 
 export interface ExpandOptions {
@@ -32,12 +33,98 @@ export interface ExpandOptions {
 	globs?: boolean;
 	/** Accept `while` loops in inline python (a session grant). */
 	pythonWhile?: boolean;
+	/** The text is only for hazard checks: output redirects are kept, so `d=.git; echo > $d/x` expands. Allow rules never read it. */
+	hazard?: boolean;
 }
 
 export interface Program {
 	text: string;
 	changed: boolean;
 	problem?: string;
+}
+
+/** Where a command word can start for the loose finder: a separator, a shell's `-c "`, or a runner before it. */
+const LOOSE_HEAD = String.raw`(?:^|[;&|(\n{]\s*|\b(?:ba|z|da)?sh\s+-[a-z]*c\s+["']|\b(?:env|rtk(?:\s+proxy)?|nice|nohup|time|exec|command|xargs|then|do|else|uv\s+run|poetry\s+run|pipenv\s+run|timeout\s+\S+)\s+|\b[A-Za-z_][A-Za-z0-9_]*=\S*\s+)\s*`;
+const LOOSE_PYTHON = String.raw`(?:[A-Za-z0-9_.~\/-]*\/)?(?:i?python[0-9.]*)`;
+const QUOTED = String.raw`(?:'([^']*)'|"((?:\\[^]|[^"\\])*)")`;
+
+/** The text of a quoted word matched by QUOTED (single-quoted is as is; double-quoted loses its escapes). */
+function dequoted(single: string | undefined, double: string | undefined): string {
+	return single ?? (double ?? "").replace(/\\(["\\$`])/g, "$1");
+}
+
+/**
+ * Python source in the shapes the strict scanner refuses (extra words, redirects, unquoted or `<<-`
+ * heredocs, here-strings, `echo … | python3`, `$(…)`, runners). Only for the hazard scan, where finding
+ * too much costs a prompt and finding too little runs unread code.
+ */
+function looseScripts(command: string): Array<{ script: string; start: number }> {
+	const found: Array<{ script: string; start: number }> = [];
+	const add = (m: RegExpMatchArray): void => void found.push({ script: dequoted(m[1], m[2]), start: m.index ?? 0 });
+	const flags = String.raw`(?:\s+(?!-c\b)-[A-Za-z]+(?:\s+(?!-)[A-Za-z:._]+)?)*`;
+	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}${flags}\\s+-[A-Za-z]*c\\s*${QUOTED}`, "g"))) add(m);
+	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}[^\\n|;&<]*<<<\\s*${QUOTED}`, "g"))) add(m);
+	for (const m of command.matchAll(new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"))) add(m);
+	const lines = command.split("\n");
+	const reads = new RegExp(`(?:${LOOSE_HEAD}${LOOSE_PYTHON}(?=[\\s<])[^\\n|]*<<-?|<<-?[^\\n]*\\|\\s*${LOOSE_PYTHON})`);
+	let offset = 0;
+	for (let k = 0; k < lines.length; k++) {
+		const line = lines[k] ?? "";
+		const start = offset;
+		offset += line.length + 1;
+		const delimiter = reads.test(line) ? /<<(?!<)-?\s*\\?(["']?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line)?.[2] : undefined;
+		if (delimiter === undefined) continue;
+		const body: string[] = [];
+		for (k++; k < lines.length && (lines[k] ?? "").trim() !== delimiter; k++) {
+			body.push(lines[k] ?? "");
+			offset += (lines[k] ?? "").length + 1;
+		}
+		offset += (lines[k] ?? "").length + 1;
+		// `<<-` strips leading tabs
+		found.push({ script: body.map((l) => (line.includes("<<-") ? l.replace(/^\t+/, "") : l)).join("\n"), start });
+	}
+	return found;
+}
+
+/**
+ * What the inline python of `command` visibly does, as shell lines (python-hazard.ts), each behind the `cd`s
+ * written before the script so relative paths are judged where it runs. Read by hazard checks only.
+ */
+export function pythonHazardLines(command: string, options: Pick<ExpandOptions, "cwd" | "env">): string[] {
+	let segments: PySegment[] = [];
+	try {
+		segments = scanPython(command);
+	} catch {
+		// a shape the strict scanner refuses: the loose finder below reads it
+	}
+	const scripts = new Map<string, number>(segments.map((segment) => [segment.script, segment.start]));
+	// the strict scanner's reading wins; the loose finder only adds what it did not take
+	const taken = new Set(segments.map((segment) => segment.script.trim()));
+	for (const { script, start } of looseScripts(command)) {
+		if (taken.has(script.trim())) continue;
+		taken.add(script.trim());
+		scripts.set(script, start);
+	}
+	if (scripts.size === 0) return [];
+	const pathEnv = options.env.PATH ?? "";
+	const interpreter = hazardInterpreter(pathEnv, options.cwd);
+	// nothing to read it with: unread code asks
+	if (interpreter === undefined) return ['eval "$PK_UNRESOLVED"'];
+	return [...scripts].flatMap(([script, start]) => {
+		const moves = command.slice(0, start).match(/\bcd\s+(?:'[^']*'|"[^"$`\\]*"|[A-Za-z0-9_.~\/-]+)(?=\s*(?:&&|;|\n))/g) ?? [];
+		const prefix = moves.map((move) => `${move} && `).join("");
+		return pythonHazards(script, interpreter, pathEnv).map((line) => prefix + line);
+	});
+}
+
+/** Expanding `command` substitutes only shell variables and loops: no python script or `<` input is rewritten. */
+export function isPlainShell(command: string): boolean {
+	if (command.includes("<")) return false;
+	try {
+		return scanPython(command).length === 0;
+	} catch {
+		return false;
+	}
 }
 
 /** The loop limits (plan D3). */
@@ -460,7 +547,8 @@ function sitesIn(text: string, word: Word): Site[] {
 // ---------------------------------------------------------------------------
 
 const VALUE_CLASS = LITERAL_PATH_CHARS.replace(",=", "");
-const LITERAL_VALUE = new RegExp(`^(?:([${VALUE_CLASS}]+)|'([${VALUE_CLASS}]+)'|"([${VALUE_CLASS}]+)")$`);
+// a quoted value may hold brackets: it is substituted as is, so an unquoted use of it still refuses
+const LITERAL_VALUE = new RegExp(`^(?:([${VALUE_CLASS}]+)|'([${VALUE_CLASS}(){}]+)'|"([${VALUE_CLASS}(){}]+)")$`);
 const NAME_FORM = /^[a-z_][a-z0-9_]*$/;
 const DENIED_NAMES = new Set([
 	"path",
@@ -526,6 +614,11 @@ function hasOwn(env: object, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(env, key);
 }
 
+/** `text` without its quoted parts and escaped characters: what the shell reads as syntax. An open quote keeps the rest. */
+function unquoted(text: string): string {
+	return text.replace(/\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*"/g, "");
+}
+
 /** Checks of the raw text, before and after expansion. */
 function checkText(text: string): void {
 	if (!/^[\x20-\x7e\n\t]*$/.test(text)) throw new Refusal(PROBLEMS.chars);
@@ -533,7 +626,7 @@ function checkText(text: string): void {
 	if (text.includes("<<")) throw new Refusal(PROBLEMS.heredoc);
 	if (text.includes("$'") || text.includes('$"')) throw new Refusal(PROBLEMS.dollarQuote);
 	if (/\$\{(?![A-Za-z_][A-Za-z0-9_]*\})/.test(text)) throw new Refusal(PROBLEMS.braceOperator);
-	if (/[(){}]/.test(text.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, ""))) throw new Refusal(PROBLEMS.brackets);
+	if (/[(){}]/.test(unquoted(text.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "")))) throw new Refusal(PROBLEMS.brackets);
 	if (/(?:^|[^A-Za-z0-9_])ifs\+?=/i.test(text)) throw new Refusal(PROBLEMS.ifs);
 }
 
@@ -572,7 +665,8 @@ function leadingAssignments(raws: readonly string[]): number {
 
 function checkName(c: Cx, name: string): void {
 	if (name === "_") throw new Refusal(PROBLEMS.nameUnderscore);
-	if (!NAME_FORM.test(name)) throw new Refusal(PROBLEMS.nameForm(name));
+	// a single capital (`P=/dir`) is no shell or bash special; longer capitals may be, so they stay refused
+	if (!NAME_FORM.test(name) && !/^[A-Z]$/.test(name)) throw new Refusal(PROBLEMS.nameForm(name));
 	if (hasOwn(c.env, name)) throw new Refusal(PROBLEMS.nameEnv(name));
 	if (DENIED_NAMES.has(name)) throw new Refusal(PROBLEMS.nameSpecial(name));
 }
@@ -1011,6 +1105,16 @@ function isConstruct(c: { text: string }, u: Unit): boolean {
 }
 
 /** Checks of the expanded text `P`, on its own lexing. */
+/** `text` without its output redirects, for the tokenizer check of a hazard-only expansion. */
+function withoutRedirects(text: string, units: readonly Unit[]): string {
+	let out = text;
+	for (const target of units.flatMap((u) => u.targets).sort((a, b) => b.start - a.start)) {
+		const operator = /(?:^|(?<=\s))?(?:[0-9]+|&)?>{1,2}[|&]?\s*$/.exec(out.slice(0, target.start));
+		if (operator !== null) out = out.slice(0, operator.index) + out.slice(target.end);
+	}
+	return out;
+}
+
 function checkExpanded(c: Cx, expanded: string, scratch: Scratch | undefined): void {
 	if (expanded.length > MAX_COMMAND_LENGTH) throw new Refusal(PROBLEMS.tooLong);
 	checkText(expanded);
@@ -1037,7 +1141,7 @@ function checkExpanded(c: Cx, expanded: string, scratch: Scratch | undefined): v
 	}
 	if (assignWords !== c.assignWords) throw new Refusal(PROBLEMS.newAssignment);
 
-	const tokens = tokenize(expanded, scratch);
+	const tokens = tokenize(c.opts.hazard === true ? withoutRedirects(expanded, lexed.units) : expanded, scratch);
 	if (tokens === null) throw new Refusal(PROBLEMS.notParsed(expanded));
 	if (tokens.length !== lexed.units.length) throw new Refusal(PROBLEMS.mismatch);
 	tokens.forEach((segment, n) => {

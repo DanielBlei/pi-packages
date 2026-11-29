@@ -64,6 +64,10 @@ export interface UiRelaySessionRules {
 	fetchHosts?: readonly string[];
 	/** Realpaths of git repo roots granted for the session ("Yes, and allow git in <repo>/ this session"). Optional: an older parent publishes none. */
 	gitRepos?: readonly string[];
+	/** Directories granted for running commands in. Optional: an older parent publishes none. */
+	runDirs?: readonly string[];
+	/** Temp entries the parent created. Optional: an older parent publishes none. */
+	tempEntries?: readonly string[];
 	/** "Yes, and allow loops over globs this session" is set. Optional: an older parent publishes none (read as false). */
 	loopGlobs?: boolean;
 	/** "Yes, and allow python `while` loops this session" is set. Optional: an older parent publishes none (read as false). */
@@ -105,6 +109,8 @@ export interface UiRelay {
 	grantFetchHosts?(hosts: readonly string[]): void;
 	/** Add git repo roots to the parent's session grants (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
 	grantGitRepos?(roots: readonly string[]): void;
+	/** Add directories to the parent's run grants (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
+	grantRunDirs?(dirs: readonly string[]): void;
 	/** Set the loops-over-globs grant in the parent session (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
 	grantLoopGlobs?(): void;
 	/** Set the python-while grant in the parent session (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
@@ -133,6 +139,7 @@ function isRelay(value: unknown): value is UiRelay {
 		(candidate.grantReadDirs === undefined || typeof candidate.grantReadDirs === "function") &&
 		(candidate.grantFetchHosts === undefined || typeof candidate.grantFetchHosts === "function") &&
 		(candidate.grantGitRepos === undefined || typeof candidate.grantGitRepos === "function") &&
+		(candidate.grantRunDirs === undefined || typeof candidate.grantRunDirs === "function") &&
 		(candidate.grantTool === undefined || typeof candidate.grantTool === "function")
 	);
 }

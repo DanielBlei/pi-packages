@@ -176,10 +176,12 @@ test("the effect program format", { skip }, () => {
 });
 
 test("auto runs every python shape that reads no secret", { skip }, () => {
-	const commands = [HEREDOC, ONE_LINER, `${HEREDOC} 2>&1`, `${ONE_LINER} 2>&1`, "python -c 'print(1)'", "ls | python3 -c 'print(1)'", `python3 -c '${UTF7}'`, `python3 -c 'print(open("/etc/hosts").read())'`, `python3 -c 'import requests'`, `cd src && ${ONE_LINER}`, `python3 -c "print(1)"`, `python3 -c 'open("src/o", "w").write("x")'`, "python3 x.py"];
+	const commands = [HEREDOC, ONE_LINER, `${HEREDOC} 2>&1`, `${ONE_LINER} 2>&1`, "python -c 'print(1)'", "ls | python3 -c 'print(1)'", `python3 -c '${UTF7}'`, `python3 -c 'import requests'`, `cd src && ${ONE_LINER}`, `python3 -c "print(1)"`, `python3 -c 'open("src/o", "w").write("x")'`, "python3 x.py"];
 	for (const command of commands) {
 		assert.deepEqual(decide("auto", command), { action: "allow", rule: "fallback" }, command);
 	}
+	// an outside read asks once, like `cat /etc/hosts`
+	assert.deepEqual(decide("auto", `python3 -c 'print(open("/etc/hosts").read())'`), { action: "ask", rule: "outsideCwdRead" });
 });
 
 test("fix wave: environment leaks, unbounded loops and device reads keep the dialog", { skip }, () => {

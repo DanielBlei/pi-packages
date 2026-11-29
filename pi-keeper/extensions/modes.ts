@@ -271,6 +271,8 @@ export const MODES: Record<ModeName, ModeDefinition> = {
 				// rm, mv, truncate, find -delete, git checkout/clean/... aimed outside the cwd; unlike
 				// the write rule above, a target that can't be resolved (`rm $X`) asks too
 				{ tools: SHELL_TOOLS, match: "outsideCwdDestructive", action: "ask" },
+				// running anything but a read in another directory: a read grant never covers it
+				{ tools: SHELL_TOOLS, match: "outsideCwdRun", action: "ask" },
 				{ tools: WRITE_TOOLS, match: "scratchFile", action: "allow" },
 				{ tools: WRITE_TOOLS, match: "planFile", action: "allow" },
 				{ tools: WRITE_TOOLS, match: "subagentArtifact", action: "allow" },
@@ -1127,25 +1129,74 @@ export const SAFETY_OFF_FLAGS = new Set(["--no-verify", "--insecure", "--dangero
  * (after stripping wrappers/env) and inside `sh -c` / `eval` scripts.
  * `args` excludes the root. Accident guard, not a security boundary.
  */
+/** `exec … rm -r/-f` in a container or pod. */
+function execRemoves(args: string[]): boolean {
+	if (!args.includes("exec")) return false;
+	return args.some((a, k) => /(^|\/)rm$/.test(a) && args.slice(k + 1).some((b) => /^-[a-zA-Z]*[rRf]/.test(b))) || args.some((a) => /\brm\s+-[a-zA-Z]*[rRf]/.test(a));
+}
+
+/** `push`, and what deletes images, volumes or data (`system prune`, `volume rm`, `compose down -v`). */
+function isDangerousContainer(args: string[], valueFlags: Parameters<typeof fromSubcommand>[1]): boolean {
+	const [first, second] = fromSubcommand(args, valueFlags);
+	if (hasAny(fromSubcommand(args, valueFlags).slice(0, 2), ["push"])) return true;
+	if (second === "prune" || execRemoves(args)) return true;
+	if (first === "volume" && second === "rm") return true;
+	return args.includes("compose") && args.includes("down") && hasAny(args, ["-v", "--volumes"]);
+}
+
+/** A literal statement that drops or empties data. */
+function runsDestructiveSql(args: string[]): boolean {
+	return args.some((a) => /\b(DROP\s+(TABLE|DATABASE|SCHEMA|VIEW|INDEX|ROLE|USER)\b|TRUNCATE\s+\S|DELETE\s+FROM\b)/i.test(a));
+}
+
+/** A path in a one-liner that may leave the project or change what governs it. */
+function mayLeaveProject(path: string): boolean {
+	if (path === "" || /^~|(^|\/)\.\.(\/|$)/.test(path)) return true;
+	if (/(^|\/)(\.git|\.husky|\.vscode|\.idea|\.devcontainer|\.pi|\.ssh)(\/|$)|(^|\/)\.(bashrc|zshrc|profile|bash_profile|zshenv|gitconfig|npmrc|envrc)$/.test(path)) return true;
+	return path.startsWith("/") && !path.startsWith("/tmp/");
+}
+
+/**
+ * A `node`/`perl`/`ruby`/`deno` one-liner that starts programs, deletes or renames something other than a
+ * plain project path, or writes to a path that may leave the project. Deletes and writes of plain relative
+ * paths run, like the same commands in the shell.
+ */
+function runsDestructiveScript(args: string[]): boolean {
+	return args.some((a, k) => {
+		if (!/^(-e|-p|-E|--eval|--print|eval)$/.test(args[k - 1] ?? "")) return false;
+		if (/child_process/.test(a)) return true;
+		const removers = /\b(rm|rmdir|unlink|truncate|rename|rmtree|rm_rf|rm_r|remove_dir|remove_entry|rmSync|rmdirSync|unlinkSync|truncateSync|renameSync|Deno\.remove|Deno\.removeSync)\b/g;
+		const named = [...a.matchAll(removers)].length;
+		if (named > 0) {
+			// every mention must be a call on a literal that stays in the project (an alias or a variable asks)
+			const calls = [...a.matchAll(/\b(?:rm|rmdir|unlink|truncate|rename|rmtree|rm_rf|rm_r|remove_dir|remove_entry|Deno\.remove)(?:Sync)?\s*\(?\s*(["'`])([^"'`$]*)\1/g)];
+			if (calls.length < named || calls.some((c) => mayLeaveProject(c[2] ?? "") || (c[2] ?? "").startsWith("/"))) return true;
+		}
+		if (!/\b(writeFile|appendFile|createWriteStream|cp|copyFile|symlink|link|chmod|chown)(Sync)?\s*\(|File\.write/.test(a)) return false;
+		if (/homedir|process\.env|\$ENV|ENV\[/.test(a)) return true;
+		return [...a.matchAll(/(["'`])((?:~|\/|\.)[^"'`]*)\1/g)].some((m) => mayLeaveProject(m[2] ?? ""));
+	});
+}
+
 export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	git: (args) => isDangerousGit(args),
-	npm: (args) => hasAny(args, ["publish", "unpublish", "deprecate"]) || isGlobalInstall(args),
+	npm: (args) => hasAny(args, ["publish", "unpublish", "deprecate"]) || isGlobalInstall(args) || (args[0] === "config" && (args[1] === "set" || args[1] === "delete")),
 	pnpm: (args) => hasAny(args, ["publish"]) || isGlobalInstall(args),
 	yarn: (args) => hasAny(args, ["publish"]) || (args[0] === "global" && args[1] === "add"),
 	cargo: (args) => hasAny(fromSubcommand(args, CARGO_GLOBAL_VALUE_FLAGS, true).slice(0, 1), ["publish", "yank"]),
 	gem: (args) => hasAny(fromSubcommand(args, GEM_GLOBAL_VALUE_FLAGS).slice(0, 1), ["push", "yank"]),
 	poetry: (args) => hasAny(fromSubcommand(args, POETRY_GLOBAL_VALUE_FLAGS).slice(0, 1), ["publish"]),
 	twine: (args) => hasAny(fromSubcommand(args, TWINE_GLOBAL_VALUE_FLAGS).slice(0, 1), ["upload"]),
-	docker: (args) => hasAny(fromSubcommand(args, DOCKER_GLOBAL_VALUE_FLAGS).slice(0, 2), ["push"]),
-	podman: (args) => hasAny(fromSubcommand(args, PODMAN_GLOBAL_VALUE_FLAGS).slice(0, 2), ["push"]),
+	docker: (args) => isDangerousContainer(args, DOCKER_GLOBAL_VALUE_FLAGS),
+	podman: (args) => isDangerousContainer(args, PODMAN_GLOBAL_VALUE_FLAGS),
 	gh: (args) => isDangerousGh(args),
 	terraform: (args) => hasAny(args, ["apply", "destroy"]),
 	tofu: (args) => hasAny(args, ["apply", "destroy"]),
 	terragrunt: (args) => hasAny(args, ["apply", "destroy", "run-all"]),
 	pulumi: (args) => hasAny(args, ["up", "destroy"]),
 	cdk: (args) => hasAny(args, ["deploy", "destroy"]),
-	kubectl: (args) => hasAny(args, KUBE_WRITE_VERBS),
-	oc: (args) => hasAny(args, KUBE_WRITE_VERBS),
+	kubectl: (args) => hasAny(args, KUBE_WRITE_VERBS) || execRemoves(args),
+	oc: (args) => hasAny(args, KUBE_WRITE_VERBS) || execRemoves(args),
 	helm: (args) => hasAny(args, ["install", "upgrade", "uninstall", "delete", "rollback"]),
 	aws: (args) => args.some((a) => /^(delete|remove|terminate|destroy)/.test(a) || a === "rm" || a === "rb") || args.includes("--delete"),
 	gcloud: (args) => args.some((a) => /^(delete|remove)/.test(a)),
@@ -1156,6 +1207,30 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	nc: (args) => args.some((a) => /^-[a-zA-Z]*[le]/.test(a)),
 	ncat: (args) => args.some((a) => /^-[a-zA-Z]*[le]/.test(a)),
 	netcat: (args) => args.some((a) => /^-[a-zA-Z]*[le]/.test(a)),
+	gsutil: (args) => hasAny(args, ["rm", "rb"]) || (args.includes("rsync") && args.includes("-d")),
+	rclone: (args) => hasAny(args, ["sync", "move", "purge", "delete", "deletefile", "rmdir", "rmdirs", "cleanup"]),
+	trash: () => true,
+	"trash-put": () => true,
+	"trash-empty": () => true,
+	gio: (args) => args[0] === "trash" || args[0] === "remove",
+	shred: () => true,
+	dropdb: () => true,
+	"redis-cli": (args) => args.some((a) => /^flush(all|db)$/i.test(a)),
+	curl: (args) => args.some((a, k) => /^(-X|--request=)DELETE$/i.test(a) || ((a === "-X" || a === "--request") && /^DELETE$/i.test(args[k + 1] ?? ""))),
+	psql: (args) => runsDestructiveSql(args),
+	mysql: (args) => runsDestructiveSql(args),
+	mariadb: (args) => runsDestructiveSql(args),
+	sqlite3: (args) => runsDestructiveSql(args),
+	node: (args) => runsDestructiveScript(args),
+	nodejs: (args) => runsDestructiveScript(args),
+	deno: (args) => runsDestructiveScript(args),
+	perl: (args) => runsDestructiveScript(args),
+	ruby: (args) => runsDestructiveScript(args),
+	pip: (args) => args[0] === "config" && (args[1] === "set" || args[1] === "unset"),
+	pip3: (args) => args[0] === "config" && (args[1] === "set" || args[1] === "unset"),
+	// installing or removing a pi extension changes what runs in every later session
+	pi: (args) => ["install", "remove", "uninstall", "update"].includes(args[0] ?? ""),
+	bun: (args) => runsDestructiveScript(args),
 	dd: () => true,
 	shutdown: () => true,
 	reboot: () => true,
@@ -1164,7 +1239,8 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	systemctl: (args) => hasAny(args, ["start", "stop", "restart", "enable", "disable", "mask", "kill", "isolate"]),
 	chmod: (args) => args.some((a) => a === "--recursive" || /^-[a-zA-Z]*R/.test(a) || /^0?777$/.test(a)),
 	chown: (args) => args.some((a) => a === "--recursive" || /^-[a-zA-Z]*R/.test(a)),
-	crontab: (args) => args.some((a) => /^-[a-zA-Z]*[re]/.test(a)) || args.some((a) => !a.startsWith("-")),
+	// `crontab -` (and bare `crontab`) installs what stdin says
+	crontab: (args) => args.length === 0 || args.includes("-") || args.some((a) => /^-[a-zA-Z]*[re]/.test(a)) || args.some((a) => !a.startsWith("-")),
 };
 
 /** Roots matched by prefix (mkfs, mkfs.ext4, ...). */
@@ -1192,6 +1268,8 @@ export const DANGEROUS_RAW_PATTERNS: RegExp[] = [
 	/\|&?\s*(\S*\/)?(ba|z|da|k|fi)?sh\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*s\b/,
 	// shell or source reading a process substitution (`bash <(…)`, `. <(…)`)
 	/(^|[\s;&|(])(\S*\/)?((ba|z|da|k|fi)?sh|source|\.)\s+(-[a-zA-Z]+\s+)*<\(/,
+	// eval of a substitution: the text that runs is only known at run time
+	/(^|[;&|\n({]|\b(then|do|else)\s)\s*eval\s+[^;&|\n]*(\$\(|`)/,
 	// rm whose target comes from command substitution
 	/\brm\b[^;&|\n]*(\$\(|`)/,
 ];
@@ -1262,6 +1340,12 @@ function isDangerousGit(args: string[]): boolean {
 			return rest.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a));
 		case "stash":
 			return rest[0] === "drop" || rest[0] === "clear";
+		case "reflog":
+			return rest[0] === "expire" || rest[0] === "delete";
+		case "gc":
+			return rest.some((a) => /^--prune=(now|all)$/.test(a));
+		case "worktree":
+			return rest[0] === "remove";
 		case "commit":
 			return rest.includes("--amend");
 		case "branch":

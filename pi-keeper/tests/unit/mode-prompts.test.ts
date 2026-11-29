@@ -80,6 +80,7 @@ const GATED: Record<string, { words: RegExp } | { exempt: string }> = {
 	outsideCwdRead: { words: /outside the working directory/i },
 	outsideCwdBashWrite: { words: /outside the working directory/i },
 	outsideCwdDestructive: { words: /outside the working directory/i },
+	outsideCwdRun: { words: /another directory/i },
 	bridgeInactive: { exempt: "parent-only plumbing: the subagent tool is unusable until children load this extension" },
 	projectAsk: { exempt: "project rules are user data, not mode semantics (the rules line states them)" },
 	projectAskTool: { exempt: "project rules are user data, not mode semantics" },

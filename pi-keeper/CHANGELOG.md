@@ -9,8 +9,36 @@
   `node -e` and the text of `echo` / `printf` are no longer expanded against the files on disk. Printing a line
   such as `echo 'shopt -s dotglob'` no longer warns either.
 
+### Changed
+
+- Auto asks before running anything but a read in another directory (`cd ../other && make`, `git -C ~/repo
+  commit`), with *Yes, allow running commands in `<dir>/` this session*. Your project's own git repository counts
+  as the project. A grant to read outside no longer covers running or writing there.
+- *Yes, allow reads outside the working directory for this session* is in the main list, not behind *More…*.
+- Auto writes without asking to new entries in the OS temp dir (and to the ones the session created), and from
+  bash to the session plan file and subagent report dirs. Existing temp entries, `jiti`, `node-compile-cache`,
+  `pi-*` and `claude-*` still ask; so do deletes.
+- Fewer false asks: single capital variables (`P=/dir`) and quoted brackets expand; `rm "$n"` loops and
+  `grep -r x $p` are judged on what they expand to.
+
 ### Security
 
+- `write @/path`, `read @.env` and `file://` paths skipped every file check; they are now read as pi reads them.
+- Auto judges what a variable, loop or redirect expands to (`x=push; git $x`, `d=.git; echo > $d/hooks/x`).
+  A project deny holds over such commands in every mode.
+- Auto judges what inline python visibly does: writes and deletes, `os.system` and `subprocess`, secret,
+  outside and environment reads, `exec` of built text. It ran unchecked when the script could not be analyzed.
+- A `cd` that can fail keeps the earlier directory possible (`cd ~; cd nope || rm -rf a`).
+- Asks now: `rimraf`/`del-cli` outside, `crontab -`, `pi install/remove`, `npm`/`pip config set`,
+  `docker`/`kubectl exec ... rm -rf`, `scp -r` of a tree holding a secret, and secret reads, deletes or
+  outside writes in `node`/`deno`/`perl`/`ruby` one-liners.
+- Asks now: outside writes inside `bash -c`, `eval`, `if`, `{ }` and functions; `mkdir`/`touch`/`cp`/`tar`/
+  `unzip` into `.git/` or `.pi/`; `... | xargs rm` fed from outside the project; more writers (`shuf -o`,
+  `split`, `sponge`, `gzip`, `patch`, `perl -i`, `git init/worktree add/archive -o`, ...), also past a
+  remembered rule; `eval` of built text.
+- Asks now: credential printers (`gh auth token`, `oc whoami -t`, `kubectl get secret -o yaml`, cloud CLI
+  token commands, `git credential fill`, `ps eww`, `node -e` reading the environment) and destructive commands
+  (`docker system prune`, `gsutil rm`, `rclone sync`, `trash`, `shred`, destructive SQL, `curl -X DELETE`, ...).
 - Writes could leave the scratch dir without asking, in plan mode too: through `..` after a symlink
   (`echo > scratch/link/../f`), through a dangling link, and through a link made by the same command
   (`cp -a`, `cp -r`, `mv`, `ln`, `git clone`, `tar -x`, `unzip`, `rsync`, `cpio` or `7z x` into scratch, then

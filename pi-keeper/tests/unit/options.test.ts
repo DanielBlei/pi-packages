@@ -39,18 +39,18 @@ test("protected-path ask: one secondary option, appended without More", () => {
 	assert.deepEqual(secondary, [FEEDBACK]);
 });
 
-test("outside-read ask: the directory grant is primary, all reads sit behind More", () => {
+test("outside-read ask: the directory grant and all reads are both in the main list", () => {
 	const grant = readGrantLabel(["/etc"]);
 	assert.equal(grant, "Yes, and allow reading from /etc/ this session");
 	const { primary, secondary } = dialogOptions({ ...base, toolName: "bash", ruleMatch: "outsideCwdRead", readGrantLabel: grant });
-	assert.deepEqual(primary, ["Yes", grant, "No", "More…"]);
-	assert.deepEqual(secondary, [FEEDBACK, OUTSIDE]);
+	assert.deepEqual(primary, ["Yes", grant, OUTSIDE, "No", FEEDBACK]);
+	assert.deepEqual(secondary, [FEEDBACK]);
 });
 
-test("outside-read ask with no grantable directory: Yes, No, More with the all-reads option", () => {
+test("outside-read ask with no grantable directory: Yes, all reads, No", () => {
 	const { primary, secondary } = dialogOptions({ ...base, toolName: "read", ruleMatch: "outsideCwdRead" });
-	assert.deepEqual(primary, ["Yes", "No", "More…"]);
-	assert.deepEqual(secondary, [FEEDBACK, OUTSIDE]);
+	assert.deepEqual(primary, ["Yes", OUTSIDE, "No", FEEDBACK]);
+	assert.deepEqual(secondary, [FEEDBACK]);
 });
 
 test("readGrantLabel lists and truncates several directories", () => {
