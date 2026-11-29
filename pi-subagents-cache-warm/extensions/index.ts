@@ -78,6 +78,8 @@ import { SubagentTracker } from "./subagents.ts"
 const STATUS_KEY = "subagents-cache-warm"
 /** How long after a forced decision to look for the warm's usage entry. */
 const WARM_CHECK_DELAY_MS = 20_000
+/** pi-subagents emits `jobs-changed` about once a second per streaming run: coalesce the reads. */
+const JOBS_REFRESH_MS = 250
 /** Grace after one cache lifetime before concluding pi's run ended without telling us. */
 const WATCHDOG_GRACE_MS = 30_000
 const DEFAULT_TTL_SECONDS = 300
@@ -113,17 +115,22 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	let lastRequestAt: number | undefined
 	let lastMissCost: number | undefined
 	let window = emptyWindow()
+	/** Bumped whenever the window ends, so a decision that awaited cannot revive it. */
+	let windowGen = 0
 	const unconfirmed = new Set<string>()
 	const noticedNoLifetime = new Set<string>()
 	let warnedPiMode = false
 	let checkTimer: ReturnType<typeof setTimeout> | undefined
 	let watchdog: ReturnType<typeof setTimeout> | undefined
+	let jobsTimer: ReturnType<typeof setTimeout> | undefined
 
 	const clearTimers = () => {
 		if (checkTimer) clearTimeout(checkTimer)
 		if (watchdog) clearTimeout(watchdog)
+		if (jobsTimer) clearTimeout(jobsTimer)
 		checkTimer = undefined
 		watchdog = undefined
+		jobsTimer = undefined
 	}
 
 	const piSettings = () => {
@@ -302,15 +309,37 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		unconfirmed.clear()
 		noticedNoLifetime.clear()
 		warnedPiMode = false
-		tracker = new SubagentTracker(
-			pi.events,
-			() => sessionIds,
-			undefined,
-			(kind) => onSubagentChange(kind),
-		)
+		windowGen += 1
+		tracker = new SubagentTracker({
+			events: pi.events,
+			sessionIds: () => sessionIds,
+			onChange: (kind) => onSubagentChange(kind),
+			onJobsChanged: () => scheduleJobsRefresh(),
+		})
 		setStatus(ctx, undefined)
 		// Probe the RPC once so status can say whether pi-subagents answers.
-		void tracker.active().catch(() => undefined)
+		void tracker.active()
+	}
+
+	/**
+	 * Re-read status after `jobs-changed`, coalesced: one read per JOBS_REFRESH_MS.
+	 * Only while the status line is up: `jobs-changed` also fires about once a
+	 * second per streaming run, and without forcing nothing on screen depends on it.
+	 * A read is what catches a run whose finish event was lost.
+	 */
+	const scheduleJobsRefresh = () => {
+		if (!window.forcing || config.mode === "off" || jobsTimer) return
+		jobsTimer = setTimeout(() => {
+			jobsTimer = undefined
+			const asked = tracker
+			if (!asked || !window.forcing) return
+			void asked.active().then((active) => {
+				if (asked !== tracker) return
+				if (config.mode === "subagents" && window.forcing && active.count === 0) stopForcing(lastCtx, "no-subagents")
+				else refreshStatusLine(lastCtx)
+			})
+		}, JOBS_REFRESH_MS)
+		jobsTimer.unref?.()
 	}
 
 	const onSubagentChange = (kind: "started" | "complete") => {
@@ -365,6 +394,10 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		lastCtx = ctx
 		// A failed or aborted request says nothing about the cache: keep the counts for the retry.
 		if (message.stopReason === "error" || message.stopReason === "aborted" || promptTokens(message.usage) === 0) {
+			// The counts stay for the retry, but a decision still waiting on
+			// pi-subagents belongs to the request that just failed: it must not
+			// turn forcing back on.
+			windowGen += 1
 			window.forcing = false
 			clearTimers()
 			setStatus(ctx, undefined)
@@ -390,6 +423,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		}
 		clearTimers()
 		setStatus(ctx, undefined)
+		windowGen += 1
 		window = emptyWindow()
 	})
 
@@ -398,9 +432,11 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		lastMissCost = event.missCost
 		checkWarms(ctx, true, true)
 		const asked = tracker
+		const gen = windowGen
 		const active = config.mode === "subagents" && asked ? await asked.active() : (asked?.cached() ?? { count: 0 })
-		// The session changed while pi-subagents answered: this decision belongs to the old one.
-		if (asked !== tracker) return undefined
+		// The session or the turn changed while pi-subagents answered: this decision
+		// belongs to a window that has ended, and forcing now would revive it.
+		if (asked !== tracker || gen !== windowGen) return undefined
 		const decision = decide({
 			mode: config.mode,
 			idle: ctx.isIdle(),

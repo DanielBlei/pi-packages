@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { getAgentDir } from "@earendil-works/pi-coding-agent"
+import { PI_IDLE_LIMIT_MINUTES } from "./policy.ts"
 
 /**
  * - `off`: never change pi's warming decision.
@@ -37,7 +38,6 @@ export const CONFIG_FILE = "pi-subagents-cache-warm.json"
 export const MODES: readonly WarmMode[] = ["subagents", "on", "off"]
 export const NOTICE_LEVELS: readonly NoticeLevel[] = ["all", "summary", "off"]
 /** pi stops idle warming this long after the last real request; extensions cannot extend it. */
-export const PI_IDLE_LIMIT_MINUTES = 30
 export const MAX_CAP_MINUTES = PI_IDLE_LIMIT_MINUTES
 
 export const DEFAULT_CONFIG: WarmConfig = {

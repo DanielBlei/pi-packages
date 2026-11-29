@@ -9,7 +9,8 @@
 import type { WarmMode } from "./config.ts"
 
 /** pi stops idle warming this long after the start of the last real request (pi-ai CACHE_WARMING_MAX_IDLE_AGE_MS). */
-export const PI_IDLE_LIMIT_MS = 30 * 60_000
+export const PI_IDLE_LIMIT_MINUTES = 30
+export const PI_IDLE_LIMIT_MS = PI_IDLE_LIMIT_MINUTES * 60_000
 /** A forced warm whose cache read covers less than this share of the prompt did not hit the cache. */
 export const CONFIRM_RATIO = 0.5
 /** Forced decisions in a row that left no usage entry before the model counts as unconfirmed. */

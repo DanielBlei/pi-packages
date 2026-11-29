@@ -48,6 +48,13 @@ test("decide: the table", () => {
 	}
 })
 
+test("tooCostly: an unpriced miss is still a miss", () => {
+	// pi reports no miss cost for a model it cannot price, so any priced warm
+	// already costs more than the miss it avoids.
+	assert.deepEqual(decide({ ...base, missCost: 0 }), { action: "stop", reason: "costly" })
+	assert.deepEqual(decide({ ...base, warmCost: 0, missCost: 0 }), { action: "warm" })
+})
+
 test("effectiveDeadline: the earlier of our cap and pi's 30 minutes", () => {
 	assert.deepEqual(effectiveDeadline(0, 30), { at: PI_IDLE_LIMIT_MS, by: "pi" })
 	assert.deepEqual(effectiveDeadline(0, 10), { at: 10 * 60_000, by: "cap" })

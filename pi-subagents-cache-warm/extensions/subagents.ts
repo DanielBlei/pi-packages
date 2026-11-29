@@ -18,6 +18,7 @@ import type { EventBus } from "@earendil-works/pi-coding-agent"
 
 export const EVENT_STARTED = "subagent:async-started"
 export const EVENT_COMPLETE = "subagent:async-complete"
+export const EVENT_JOBS = "subagent:jobs-changed"
 export const RPC_REQUEST = "subagents:rpc:v1:request"
 export const RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:"
 /** pi-subagents' own isActiveAsyncState: only these two are active. */
@@ -31,46 +32,53 @@ export interface ActiveRuns {
 	source: ActiveSource
 }
 
+export interface TrackerOptions {
+	events: EventBus
+	/** The names pi-subagents may use for this session: its file, then its id. */
+	sessionIds: () => readonly (string | undefined)[]
+	makeId?: () => string
+	/** Called after a start or finish event, for notices and the status line. */
+	onChange?: (kind: "started" | "complete") => void
+	/** Called on `jobs-changed`; the caller coalesces the refreshes. */
+	onJobsChanged?: () => void
+}
+
 export class SubagentTracker {
 	private readonly fromEvents = new Set<string>()
 	private sawEvent = false
 	private rpcWorks = false
+	private disposed = false
 	/** Status requests in flight, and the start/finish events seen while one was. */
 	private inFlight = 0
 	private readonly lateStarts = new Set<string>()
 	private readonly lateEnds = new Set<string>()
+	/** Resolvers of in-flight requests, so `dispose()` can end them at once. */
+	private readonly cancelPending = new Set<() => void>()
 	private readonly unsubscribe: (() => void)[] = []
-	private readonly events: EventBus
+	private readonly options: TrackerOptions
 	private readonly sessionIds: () => readonly (string | undefined)[]
 	private readonly makeId: () => string
-	/** Called after a start or finish event, for notices and the status line. */
 	private readonly onChange: (kind: "started" | "complete") => void
 
-	constructor(
-		events: EventBus,
-		sessionIds: () => readonly (string | undefined)[],
-		makeId: () => string = () => crypto.randomUUID(),
-		onChange: (kind: "started" | "complete") => void = () => {},
-	) {
-		this.events = events
-		this.sessionIds = sessionIds
-		this.makeId = makeId
-		this.onChange = onChange
+	constructor(options: TrackerOptions) {
+		this.options = options
+		this.sessionIds = options.sessionIds
+		this.makeId = options.makeId ?? (() => crypto.randomUUID())
+		this.onChange = options.onChange ?? (() => {})
 		this.unsubscribe.push(
-			events.on(EVENT_STARTED, (data) => this.started(data)),
-			events.on(EVENT_COMPLETE, (data) => this.completed(data)),
+			options.events.on(EVENT_STARTED, (data) => this.started(data)),
+			options.events.on(EVENT_COMPLETE, (data) => this.completed(data)),
+			options.events.on(EVENT_JOBS, () => this.jobsChanged()),
 		)
 	}
 
 	dispose(): void {
+		this.disposed = true
 		for (const off of this.unsubscribe.splice(0)) off()
+		for (const cancel of [...this.cancelPending]) cancel()
+		this.lateStarts.clear()
+		this.lateEnds.clear()
 		this.fromEvents.clear()
-	}
-
-	/** Forget everything about the previous session. */
-	reset(): void {
-		this.fromEvents.clear()
-		this.sawEvent = false
 	}
 
 	/** Active run count from the events alone, without asking pi-subagents. */
@@ -114,6 +122,11 @@ export class SubagentTracker {
 		return this.rpcWorks
 	}
 
+	private jobsChanged(): void {
+		if (this.disposed) return
+		this.options.onJobsChanged?.()
+	}
+
 	private started(data: unknown): void {
 		const event = record(data)
 		const id = text(event.id)
@@ -141,7 +154,12 @@ export class SubagentTracker {
 		if (this.fromEvents.delete(id)) this.onChange("complete")
 	}
 
-	/** pi-subagents names a session by its file, or by its id when it has none. */
+	/**
+	 * pi-subagents names a session by its file, or by its id when it has none.
+	 * An unnamed session keeps counting: wrongly believing a run is active costs
+	 * one warm (~0.1x the prompt), wrongly believing none runs costs a full miss
+	 * (~1.25x).
+	 */
 	private foreign(value: unknown): boolean {
 		const session = text(value)
 		const own = this.sessionIds().filter(Boolean)
@@ -159,13 +177,20 @@ export class SubagentTracker {
 				done = true
 				clearTimeout(timer)
 				off?.()
+				this.cancelPending.delete(cancel)
 				resolve(value)
 			}
+			const cancel = () => finish(undefined)
 			// Not unref'd: it is short, and an unref'd timer can let a host exit with the promise pending.
-			const timer = setTimeout(() => finish(undefined), timeoutMs)
+			const timer = setTimeout(cancel, timeoutMs)
+			if (this.disposed) {
+				cancel()
+				return
+			}
+			this.cancelPending.add(cancel)
 			try {
-				off = this.events.on(`${RPC_REPLY_PREFIX}${requestId}`, (reply) => finish(activeIdsFromReply(reply)))
-				this.events.emit(RPC_REQUEST, { version: 1, requestId, method: "status", params: {} })
+				off = this.options.events.on(`${RPC_REPLY_PREFIX}${requestId}`, (reply) => finish(activeIdsFromReply(reply)))
+				this.options.events.emit(RPC_REQUEST, { version: 1, requestId, method: "status", params: {} })
 			} catch {
 				finish(undefined)
 			}
