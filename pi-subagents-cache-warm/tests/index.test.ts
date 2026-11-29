@@ -403,6 +403,96 @@ test("a session replaced while pi-subagents answers gets no forcing from the old
 	assert.equal(h.status, undefined)
 })
 
+test("a decision that answers after the turn ended does not revive forcing", async () => {
+	const h = new Harness()
+	h.bus.on("subagents:rpc:v1:request", (data) => {
+		const { requestId } = data as { requestId: string }
+		setTimeout(() => {
+			h.bus.emit(`subagents:rpc:v1:reply:${requestId}`, {
+				success: true,
+				data: { asyncSnapshot: { runs: [{ id: "r1", state: "running" }] } },
+			})
+		}, 5)
+	})
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	h.bus.emit("subagent:async-started", { id: "r1", sessionId: "s1" })
+	const pending = h.decision("stop")
+	// The turn ends while pi-subagents is still answering.
+	const message = { role: "assistant", usage: { input: 300, cacheRead: 20_200, cacheWrite: 300, cost: { total: 0.1 } } }
+	h.entries.push({ type: "message", id: "m-end", message })
+	await h.fire("message_end", { message })
+	assert.equal(await pending, undefined, "the answer belongs to a window that has ended")
+	assert.equal(h.status, undefined, "the stale answer did not revive the status line")
+})
+
+test("jobs-changed refreshes the status once per 250ms, not once per event", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 })
+	const h = new Harness()
+	let reads = 0
+	h.bus.on("subagents:rpc:v1:request", (data) => {
+		reads += 1
+		const { requestId } = data as { requestId: string }
+		h.bus.emit(`subagents:rpc:v1:reply:${requestId}`, {
+			success: true,
+			data: { asyncSnapshot: { runs: [{ id: "r1", state: "running" }] } },
+		})
+	})
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	h.bus.emit("subagent:async-started", { id: "r1", sessionId: "s1" })
+	assert.deepEqual(await h.decision(), { action: "warm" })
+
+	const before = reads
+	for (let round = 0; round < 5; round++) h.bus.emit("subagent:jobs-changed", { version: 1 })
+	assert.equal(reads, before, "nothing is read before the coalescing window ends")
+	t.mock.timers.tick(250)
+	await new Promise((resolve) => setImmediate(resolve))
+	assert.equal(reads, before + 1, "five events cost one status read")
+	assert.match(h.status ?? "", /^cache warm · 1 subagent/)
+})
+
+test("jobs-changed is ignored while nothing is forced, so browsing costs no status reads", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 })
+	const h = new Harness()
+	let reads = 0
+	h.bus.on("subagents:rpc:v1:request", (data) => {
+		reads += 1
+		const { requestId } = data as { requestId: string }
+		h.bus.emit(`subagents:rpc:v1:reply:${requestId}`, { success: true, data: { asyncSnapshot: { runs: [] } } })
+	})
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	assert.equal(await h.decision(), undefined, "no subagent: nothing is forced")
+
+	const before = reads
+	for (let round = 0; round < 5; round++) h.bus.emit("subagent:jobs-changed", { version: 1 })
+	t.mock.timers.tick(250)
+	await new Promise((resolve) => setImmediate(resolve))
+	assert.equal(reads, before, "the status line is not up, so there is nothing to refresh")
+})
+
+test("a decision that answers after an errored turn does not revive forcing", async () => {
+	const h = new Harness()
+	h.bus.on("subagents:rpc:v1:request", (data) => {
+		const { requestId } = data as { requestId: string }
+		setTimeout(() => {
+			h.bus.emit(`subagents:rpc:v1:reply:${requestId}`, {
+				success: true,
+				data: { asyncSnapshot: { runs: [{ id: "r1", state: "running" }] } },
+			})
+		}, 5)
+	})
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	h.bus.emit("subagent:async-started", { id: "r1", sessionId: "s1" })
+	const pending = h.decision("stop")
+	// The request fails while pi-subagents is still answering.
+	await h.fire("message_end", { message: { role: "assistant", stopReason: "error", usage: { input: 0, cacheRead: 0, cacheWrite: 0 } } })
+	assert.equal(await pending, undefined, "its forcing belongs to the request that failed")
+	assert.equal(h.status, undefined, "and no status line comes back")
+})
+
 test("parseArgs", () => {
 	assert.deepEqual(parseArgs("smart off"), { smartSaving: false })
 	assert.match(parseArgs("smart maybe") as string, /smart takes on or off/)

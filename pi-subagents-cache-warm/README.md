@@ -37,6 +37,8 @@ Settings are saved in `<agent dir>/pi-subagents-cache-warm.json`.
 
 Example: `/subagents-cache-warm subagents cap 15 notices summary smart on`.
 
+The file holds four keys: `mode`, `capMinutes`, `notices` and `smartSaving`. An environment variable overrides its key for one process, and saving that key from the command or the panel reports that the variable still wins. In a host without a terminal UI (RPC mode), `/subagents-cache-warm-config` asks twice instead of opening the panel: first the setting, then its value.
+
 **Smart saving.** Before each warm, the extension adds what warms have cost since the last real request to the price of the next one. If that reaches what a cache miss would cost (both prices are pi's estimates), it shows a warning and tells pi to stop, so neither of them warms again until the next real turn. It applies only where the extension would otherwise force a warm. It matters mostly for models with expensive cache reads; on Anthropic's 5-minute tier the 30-minute limit is reached first. It is stored as `smartSaving` in the settings file. A model without prices is never stopped.
 
 **30 minutes is the most pi allows.** pi stops idle warming 30 minutes after the last real request, and extensions cannot extend that, so a longer cap would never apply. Settings saved by an earlier draft with a longer cap, or with `none`, load as 30.
@@ -47,14 +49,14 @@ Warnings are shown whatever the notices setting: a smart-saving stop, a cache th
 
 - **Status line** while forcing: `cache warm · 2 subagents · 3 warms $0.012 · stops 14:32 (pi 30m limit)`.
 - **After each forced warm:** `Cache warmed for 2 subagents: $0.004, read 99% (3 warms, $0.012 so far)`. This line is skipped when pi's own `notices.cacheWarming` is on, because pi then prints `Cache warmed (extension override): $…` itself.
-- **At the wake-up turn:** `Cache kept warm: 3 warms $0.012, read 97% from cache, avoided ≈ $0.620 miss`. If the turn still missed, the line says so.
+- **At the wake-up turn:** `Cache kept warm: 3 warms $0.012, read 97% from cache, avoided ≈ $0.620 miss`. If the turn still missed, the line says so. After a smart-saving stop the line is dropped on a miss, because that miss was expected and already announced.
 - **When forcing stops early** (cap, pi's limit, unconfirmed, off; not with `notices off`): `Cache warming stopped: …, spent $…`.
 
 All of these use `ctx.ui.notify` and `setStatus`. A custom message would enter the LLM context and break the very cache this extension keeps.
 
 ## Providers
 
-The extension is provider-agnostic: it reads only the model's `promptCache` lifetime and the usage numbers pi records. Whether a model gets warmed is pi's call, and pi warms only models with a cache lifetime.
+The extension is provider-agnostic: it reads the model's `promptCache` lifetime and tier (`PI_CACHE_RETENTION` picks the tier), the usage numbers pi records, and pi's own `cacheWarming` and `notices.cacheWarming` settings. It sends no request of its own and never picks the provider. Whether a model gets warmed is pi's call, and pi warms only models with a cache lifetime.
 
 | | Anthropic (direct, Copilot, Radius) | Claude through a gateway or proxy | OpenAI | Other gateway models |
 |---|---|---|---|---|
@@ -81,11 +83,11 @@ For a model you define yourself under `models`, put `"promptCache": { "short": 3
 ## Requirements
 
 - **pi:** 1.5 or newer (tested with 1.5.0 and 1.7.0), with `cacheWarming` set to `idle` (the default). With `streaming` or `off`, pi never warms while idle; `/subagents-cache-warm status` warns about this.
-- **pi-subagents:** 0.90 or newer, loaded in the same pi process. It is detected through its bus events and `status` RPC. If the RPC does not answer, the extension falls back to the start and finish events it saw. If neither is available, it never forces a warm.
+- **pi-subagents:** 0.90 or newer, loaded in the same pi process. It is detected through its bus events and `status` RPC. While the status line is up, a `subagent:jobs-changed` event makes the extension re-read that status, coalesced to one read per 250 ms, so a run whose finish event was lost still ends the forcing. If the RPC does not answer, the extension falls back to the start and finish events it saw. If neither is available, it never forces a warm.
 
 ## Checking it works
 
-`npm test` runs the extension inside a real pi session with pi's own cache warmer and the real pi-subagents. Only the model provider is faked, with a simulated prompt cache. A live check against a real provider:
+`npm test` runs the extension inside a real pi session with pi's own cache warmer. `tests/pi-subagents.test.ts` also loads the real pi-subagents, and skips itself when pi-subagents is not installed; the other tests use a stub. Only the model provider is faked, with a simulated prompt cache. A live check against a real provider:
 
 1. **Setup.** Use an Anthropic model with a small main prompt, and `/subagents-cache-warm subagents`.
 2. **Prompt.** Ask the main agent to launch an async subagent that runs `sleep 700; echo done`, then stop.
