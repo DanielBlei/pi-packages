@@ -80,7 +80,11 @@ what always asks, and what is denied.
   absolute path to one, and may take the flags `-u -B -I -E -s -S -q`. After the
   heredoc operator (or after `-c '…'`) only `2>&1`, `2>/dev/null` and then `|`,
   `&&`, `||` or `;` with plain words may follow (`| head -20` runs, `| grep 'x'`
-  asks). The script
+  asks). A `-c` script may also read what a pipe feeds it
+  (`cat a.txt | python3 -c '…sys.stdin…'`); its output may then go only to
+  `head` or `tail`. Python runs after `cd <dir> &&` when `<dir>` is an existing
+  directory of the project or its repository, reached through no link, and
+  every command before the script is a plain `cd` or read-only. The script
   may use plain standard-library modules (`json`, `csv`, `re`, `collections`,
   `pathlib`, `glob`, `ast`, `tomllib`, ...), read literal paths, list
   directories, and write literal files in the scratch dir (or, outside plan mode,
@@ -95,8 +99,22 @@ what always asks, and what is denied.
   the same reason. A `for` loop over a literal list of names, or over
   `glob.glob`, `os.listdir`, `Path.glob` or `Path.iterdir`, runs too. The files
   it lists are judged when the command is checked, so a matching `.env` or a
-  symlink out of the project still asks, and `listdir` includes dotfiles. The
-  script is parsed with Python's own `ast` and never run, so the interpreter
+  symlink out of the project still asks, and `listdir` includes dotfiles.
+  Comprehensions over such a listing run too (also over a name bound once at
+  the top level to a listing that is only looped over or counted); the
+  directory is then searched for secrets like `ls | xargs cat`.
+  `if __name__ == "__main__":` is accepted. `yaml`, `sqlite3` and `zipfile` run
+  in their read-only forms:
+  - `yaml`: `safe_load`, `safe_load_all`, `safe_dump` to a string, and `load`
+    with `SafeLoader` or `CSafeLoader`;
+  - `sqlite3`: `connect` to an existing database file (or
+    `file:<path>?mode=ro` with `uri=True`), then one literal `SELECT`, `WITH`,
+    `EXPLAIN` or read-only `PRAGMA` per `execute`, and `fetch*`;
+  - `zipfile`: `ZipFile(<literal>)` in read mode, to list, read and test
+    members. `extract` and `extractall` ask in default and plan.
+
+  A `yaml.py`, `zipfile.py` or `sqlite3` package in the run directory asks.
+  The script is parsed with Python's own `ast` and never run, so the interpreter
   must be on `PATH` (or given by absolute path) and must be Python 3. An
   interpreter inside the project or scratch dir, in a `shims` directory, or
   found through a relative `PATH` entry asks (plain `python3` through `PATH` is
@@ -116,8 +134,8 @@ what always asks, and what is denied.
   writable, and nothing on the way to the target may be a symlink or a
   hard-linked file. Still asked: secret files, project deny rules, protected
   names (`.git`, `.pi`, shell rc files), `rm`, `mv`, `ln`, `rsync`, destructive
-  git, and `cd` into a dir that is not the session's own (a tool run there could
-  read config another agent wrote). A session whose project is itself under such
+  git, and `cd` into a dir that is not the session's own followed by more than
+  reads (a tool run there could read config another agent wrote). A session whose project is itself under such
   a dir shares none. This also means one session or agent can change another's
   scratch files: do not approve a script there by its name alone.
 
@@ -137,6 +155,18 @@ what always asks, and what is denied.
 
 Subagents share these grants with their parent.
 
+### Heredocs and here-strings as data
+
+`wc`, `cat`, `head`, `tail`, `grep`, `cut`, `tr`, `sort` and `uniq` may take
+text from a heredoc or a here-string and stay read-only:
+`wc -l <<'EOF' … EOF`, `grep -c x <<< 'abc'`. The text must be plain data: a
+quoted heredoc delimiter, or (not `<<-`) a body without `$`, backticks and
+backslashes; a single-quoted here-string, or one without `$` and backticks.
+Every command on the line must be one of these or `echo`, `printf`, `cd`, `ls`,
+`pwd`, `true`, `false`, and all of them read-only, so a line with `xargs`, a
+shell, an interpreter, `tee`, `tar` or any other command asks. So do
+`--files0-from`, `grep -f`, and a `<<` inside quotes or a comment.
+
 ### Always asks, and why
 
 - **Shell control flow:** `while`, `if`, `case` and functions (pi-keeper does not
@@ -144,21 +174,25 @@ Subagents share these grants with their parent.
   commands), a variable set after `&&` or `||` (it may not be set), and
   backslashes or non-ASCII text in an expanded command (the shell's reading is
   not certain).
-- **`cd` out of the working directory.** It asks as an ordinary command.
+- **`cd` out of the working directory**, unless only reads follow it
+  ([Reads outside the project](#reads-outside-the-project)).
 - **`for` loops, variables:** brackets must be inside quotes, and a variable
   is lowercase or a single capital (`P=/dir`).
-- **Other heredocs** than the plain scratch-dir one above and the python one.
+- **Other heredocs and here-strings** than the plain scratch-dir one above, the
+  python one and [text as data](#heredocs-and-here-strings-as-data).
 - **Python that is not readable ahead of time:** a third-party import
-  (`requests`, `pandas`, `subprocess`), `os.system`, `os.environ`, `eval`,
+  (`requests`, `pandas`; `yaml` is the exception above), `subprocess`, `os.system`, `os.environ`, `eval`,
   `exec`, `getattr`, a path built from a variable, input or the environment, a
   write outside the scratch and pi-keeper temp dirs, recursion that reads what it
   finds (also `glob.glob(recursive=True)`, `Path.walk`, a pattern with a
   directory part), anything that may fill memory, `.format` on built strings,
   `.replace(*…)`, `python3 script.py`, `python3 -m`, a double-quoted `-c` the
   shell would rewrite, an unquoted or `<<-` delimiter, a
-  here-string, stdin from anything but `cat <<'EOF'` (`echo x | python3`),
-  `cat` with arguments, a word after `-`, `uv run python`, `python2`, python
-  after a `cd`, a coding declaration or BOM, a `PYTHON*` variable, and a project dir with a file that would shadow a loaded
+  here-string, a script piped in by anything but `cat <<'EOF'`
+  (`echo x | python3`, `cat x.py | python3`), `cat` with arguments, a word
+  after `-`, `uv run python`, `python2`, python after any other `cd` than the
+  one above (`;`, `pushd`, outside the project, the scratch dir included), a
+  coding declaration or BOM, a `PYTHON*` variable, and a project dir with a file that would shadow a loaded
   module (such as `json.py`). Nothing is analyzed when the interpreter or the run
   directory is inside a pi-keeper temp dir. Auto still reads such a script for
   what it visibly does (see [auto mode](#auto-mode)).
@@ -185,7 +219,10 @@ Subagents share these grants with their parent.
   outside the project, and a dump of the environment (`printenv`, `env`).
   `--exclude=.env` and `rg -g '!.env'` do not ask. `echo` of a credential-named
   variable (`$GITHUB_TOKEN`, `$DB_PASSWORD`) asks in every mode; `$HOME` runs,
-  and a single-quoted `'$GITHUB_TOKEN'` is literal text. A secret-looking file
+  and a single-quoted `'$GITHUB_TOKEN'` is literal text. The same holds for stdin
+  text: `cat <<< "$GITHUB_TOKEN"` and a heredoc with an unquoted delimiter
+  (`<<EOF`) that names the variable ask, whatever command reads them, while a
+  `<<'EOF'` body is literal text. A secret-looking file
   that **git tracks** (a committed demo certificate, a template `.env`) is
   repository content and does not ask.
 - **Dangerous commands** (`git push`, `reset --hard`, publishing,
@@ -229,13 +266,36 @@ and removals there ask, except under [pi-keeper temp dirs](#pi-keeper-temp-dirs)
 and, in auto mode, for entries the session creates ([Auto mode](#auto-mode)). A
 secret there still asks, and a link is judged by the file it points to.
 
-A `cd` that leaves the working directory is not an outside read: changing
-directory names a directory, not a file it reads. It asks as an ordinary
-command, so *Yes, and always allow `cd` in this project* saves a `Bash(cd *)`
+Paths are judged where they land. A `..` does not hide a protected path:
+`data/../.git/config` is judged like `.git/config`, also when the `..` follows a
+link. After `cd`, `pushd`, `env -C`, `git -C`,
+`make -C` or `tar -C`, a relative name is read from that directory, so
+`cd ~ && cat .netrc` asks like `cat ~/.netrc`. A `cd` inside `( … )`, `$( … )`
+or `sh -c` stays there. When the directory cannot be known (`cd "$X"`, `cd -`,
+`cat "$X/.netrc"`), a read-only command still runs, but a name that ends like a
+secret under your home (`.netrc`, `.ssh/…`, `.aws/…`) asks. After a `cd` that may
+not run or may fail (`cd /etc || cd src; cat passwd`), a read is judged from every
+directory the shell may be in. A `node`, `perl` or `ruby` one-liner is judged where
+it runs, so `env -C <dir> node -e …` answers like the `rm` or `touch` it does there.
+
+A `cd <dir> && <reads>` that leaves the working directory is read-only when
+`<dir>` is one this session may read
+(the project, its repository, temp, the scratch dir, a granted directory, or
+any with the all-outside-reads grant), so `cd /tmp/x && cat y` gets the answer
+of `cat /tmp/x/y`. The directory must be written out and exist, the commands
+joined by `&&` or `|` (not `;` or `||`), and everything after the `cd` must be a
+plain reader (`cat`, `ls`, `grep`, `rg`, `find`, `wc`, `sed -n`, ...). `git`,
+`gh`, `npm`, `yarn`, `kubectl`, `docker` and the like still ask, because they
+load config, and may run code, from the directory they are in.
+`cd -- <dir>` is not covered and asks.
+
+Any other `cd` that leaves the working directory asks. It is not an outside
+read: changing directory names a directory, not a file it reads. It asks as an
+ordinary command, so *Yes, and always allow `cd` in this project* saves a `Bash(cd *)`
 rule that covers it from then on. What runs after the `cd` is still judged:
 a command running in a directory outside the working directory reads there
 whatever it names, so `cd ../other && cat notes.md` keeps asking (unless that
-directory is granted). `cd ..` alone is covered the same way. A `~` in a path
+directory is granted). A `~` in a path
 follows the shell: `~` and `~<your name>` are home, `~+` is the working
 directory, and `~user/…` or `~-` are outside the project. After a `cd` into
 another git repository, the dialog offers *Yes, and allow git in `<repo>/` this
@@ -323,12 +383,30 @@ How rules match:
   the session or the project), and that rule covers each copy. A loop that can't
   be expanded gets the exact-command options. `time` and `!` before a command are
   stripped, like `nice`.
+- **Rules apply where the project is:** no remembered or project command rule
+  covers a command run in an unknown or outside directory (`cd "$X" && make`,
+  `make -C "$X"`, `cd - && make`, `cd /tmp/clone && make`; the shared temp dir
+  counts as outside), and none is offered for it. The scratch dir is covered,
+  and a *git in `<repo>/`* grant still lets git rules apply there. An approval
+  of one whole command text (*this exact command*, `BashExact(…)`) does not
+  look at directories.
 - **Writes stay in the project:** a rule for a command that writes files
   (`sed -i`, `cp`, `mkdir`, `tee`, `tar -czf`, `curl -o`, `zip`, `rsync`,
   ...) covers it only while every target is inside the project (or the
   scratch dir), and not in `.git/`, `.pi/` or a secret file. The label says
   *(inside the project only)*. A redirection (`>`, `>>`) to a literal path is a
-  write target too (`echo x > ~/notes.txt`).
+  write target too (`echo x > ~/notes.txt`), and so are the second file of
+  `xxd in out` (`-r` or not), `less -o`/`-O`/`--log-file` and
+  `iconv -o`/`--output`: they are judged like `cp` to that path. Without an
+  output file, `xxd` (not `-r`) is read-only, like `od`; an unquoted glob or
+  `$VAR`, or arguments from `xargs`, could name one, so those ask.
+  After a directory nobody knows (`cd "$X"`, `cd -`, `popd`), a write to a
+  relative protected path is judged like the plain spelling.
+  The target of an input redirect (`tee out < file`) is a read, not a write.
+  An output redirect is judged where the shell opens it, in the directory of its
+  own command: `env -C <dir> cmd > log` writes `log` where the shell is, not in
+  `<dir>`. A line with groups, loops, substitutions or an unknown directory is
+  judged from every directory it names.
 
 ### The dialogs
 
@@ -635,6 +713,11 @@ guard, not a sandbox. `curl -d @data.json https://...`, `make deploy` or a
 script that does something dangerous inside will run. For unattended runs use a
 container or VM. The rules are [ADR 0001](adr/0001-ground-rules.md).
 
+**Unknown directory.** After a `cd` to a place pi-keeper cannot know, such as
+`cd $(some command)`, writes and commands such as `make` run: nothing dangerous
+is identified. A visible delete, a move and a secret file name still ask.
+`$(pwd)` and `$(echo <word>)` are read, so `cd $(echo /etc) && make` asks.
+
 **Working in another directory.** An ask about running, writing or deleting
 elsewhere offers *Yes, allow working in `<dir>/` this session*. Auto then treats
 that directory and below like the project (read, write, run, delete), subagents
@@ -652,7 +735,11 @@ and subagent report folders are writable too.
 **Inline code.** For `python3 -c`, `node -e`, `perl`, `ruby` and `deno`
 one-liners, pi-keeper reads the script (it never runs it) and gives what it
 visibly does the same answer as the shell command: a write or delete outside, a
-dangerous command, a secret or outside read, an environment dump. A delete whose
+dangerous command, a secret or outside read, an environment dump. Extracting a
+zip or tar archive in python counts as a write to the target directory (the
+member names are not seen). After `os.chdir` to a computed path, a secret file
+name still asks. After a `cd` it cannot follow (`cd "$X"`), a delete or move
+asks as the shell command would. A delete whose
 target it cannot name asks. What it cannot read otherwise runs. Not seen: `uv
 run` scripts from a file, script files (`python3 x.py`, planned for 0.2.1),
 obfuscated code and writes made inside libraries.

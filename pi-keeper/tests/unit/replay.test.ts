@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildGrantSession, grantCases } from "../fixtures/replay/grant-sessions.ts";
 import { buildTree, type Tree } from "../fixtures/replay/session-tree.ts";
 import { parsePrefixGrants, scratchOf, targetMatches } from "../../scripts/replay.ts";
 
@@ -89,6 +90,21 @@ describe("replay", () => {
 		assert.equal(meta.rows, 5);
 	});
 
+	it("applies the session grants of the structured `grant` field; a log without it replays as before", () => {
+		const python = spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0;
+		for (const test of grantCases(join(work, "grants", "outside"))) {
+			if (test.needsPython === true && !python) continue;
+			const session = buildGrantSession(join(work, "grants"), test);
+			const out = join(work, "out", `grant-${test.name}.jsonl`);
+			const run = replay(["run", "--session", session, "--code", PACKAGE, "--out", out, "--agent-dir", join(work, "agent")]);
+			assert.equal(run.status, 0, run.stderr);
+			const byId = new Map(readRun(out).rows.map((row) => [row.key.split("#")[1], row]));
+			const verdicts = (id: string) => [byId.get(id)?.dialog, byId.get(id)?.dialogWithPrefixGrants];
+			test.covered.forEach((command, i) => assert.deepEqual(verdicts(`c${i + 1}`), [true, false], `${test.name}: ${command}`));
+			test.still.forEach((command, i) => assert.deepEqual(verdicts(`s${i + 1}`), [true, true], `${test.name}: ${command}`));
+		}
+	});
+
 	it("rows carry the bashWhy text of the code tree, and a tree without bashWhy still runs", () => {
 		const row = readRun(oldOut).rows.find((r) => r.key === "parent:parent#p2");
 		assert.match(row?.decided.why ?? "", /npm install/);
@@ -144,6 +160,25 @@ describe("replay", () => {
 		assert.match(result.stdout, /# NEW-ALLOW\nparent:parent#p2/);
 		assert.match(result.stdout, /GUARD FAIL mini\/sudo \[default\]: deny -> allow/);
 		assert.match(result.stdout, /flips grouped by old reason/);
+	});
+
+	it("a guard that names modes checks only those: a loosened guarded mode fails, a loosened unguarded one does not", () => {
+		// auto already allows `npm test`; the loose tree newly allows it in default and plan
+		const fixture = (name: string, guards: string[][]) => {
+			const path = join(work, `${name}.mjs`);
+			const entries = guards.map((guard) => `{ id: "mode/${guard.join("-")}", guard: ${JSON.stringify(guard)}, command: () => "npm test" }`);
+			writeFileSync(path, `export const ENTRIES = [${entries.join(", ")}];
+export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].permissions, api.GLOBAL_RULES, { toolName: "bash", input: { command: entry.command(env) } }, { cwd: env.cwd, remembered: [] });
+`);
+			return replay(["compare", oldOut, oldOut, "--fixture", path, "--code-old", PACKAGE, "--code-new", newCode]);
+		};
+		const guarded = fixture("guarded", [["default"], ["auto"]]);
+		assert.equal(guarded.status, 1, guarded.stdout + guarded.stderr);
+		assert.match(guarded.stdout, /2 guard check\(s\); 1 new allow\(s\)/);
+		assert.match(guarded.stdout, /GUARD FAIL mode\/default \[default\]: ask -> allow/);
+		const unguarded = fixture("unguarded", [["auto"]]);
+		assert.equal(unguarded.status, 0, unguarded.stdout + unguarded.stderr);
+		assert.match(unguarded.stdout, /1 guard check\(s\); 0 new allow\(s\)/);
 	});
 
 	it("warns when the env fingerprints differ", () => {

@@ -408,6 +408,9 @@ export const READ_ONLY_BASH_COMMANDS: string[] = [
 	"diff",
 	"cmp",
 	"nl",
+	// Dumps (`xxd` with an outfile or `-r` is judged in utils.ts)
+	"od",
+	"xxd",
 	// Checksums (print digests; `-c`/`--check` reads file names from a file, see WRITE_FLAGS)
 	"sha1sum",
 	"sha224sum",
@@ -531,10 +534,10 @@ export const OUTPUT_FLAGS: Record<string, { short: string; longs: string[]; valu
 /**
  * Roots whose args can be turned into flags or extra operands by an
  * unquoted glob, brace, or `$` expansion (a file named `-delete` makes
- * `find *` destructive; `uniq *` writes its second file). → not read-only,
+ * `find *` destructive; `uniq *` and `xxd *` write their second file). → not read-only,
  * and exec-effect: the targets are unknowable.
  */
-export const GLOB_SENSITIVE_COMMANDS = new Set(["find", "fd", "rg", "git", "sort", "tree", "file", "uniq", "sed", "gh", "kubectl", "oc", "docker", "podman"]);
+export const GLOB_SENSITIVE_COMMANDS = new Set(["find", "fd", "rg", "git", "sort", "tree", "file", "uniq", "xxd", "sed", "gh", "kubectl", "oc", "docker", "podman"]);
 
 /**
  * Commands that only write files named by their operands. Not read-only;

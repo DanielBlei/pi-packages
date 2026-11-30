@@ -495,6 +495,13 @@ function restOfLine(text: string, index: number): string {
 	return text.slice(index, end === -1 ? text.length : end);
 }
 
+/** The root of the command that reads a heredoc or here-string whose operator is at `index`. */
+function feedConsumer(text: string, index: number): string | undefined {
+	const unit = looseUnits(text.slice(0, index)).at(-1);
+	const root = unit === undefined ? undefined : stripPrefixes(unit, unit.map(() => false), false)?.argv[0];
+	return root === undefined ? undefined : basename(root);
+}
+
 /**
  * Remove heredoc bodies and here-strings from a command. Their text is
  * data (`cat > f <<EOF` with a `sudo …` line writes a file), so callers
@@ -503,15 +510,9 @@ function restOfLine(text: string, index: number): string {
  */
 function extractStdinFeeds(command: string): { text: string; feeds: StdinFeed[] } {
 	const feeds: StdinFeed[] = [];
-	const consumerAt = (text: string, index: number): string | undefined => {
-		const unit = looseUnits(text.slice(0, index)).at(-1);
-		const root = unit === undefined ? undefined : stripPrefixes(unit, unit.map(() => false), false)?.argv[0];
-		return root === undefined ? undefined : basename(root);
-	};
-
 	let text = command.replace(HERESTRING, (match: string, word: string, offset: number, whole: string) => {
 		feeds.push({
-			consumer: consumerAt(whole, offset),
+			consumer: feedConsumer(whole, offset),
 			pipedToShell: PIPE_TO_SHELL.test(restOfLine(whole, offset + match.length)),
 			script: word.replace(/^(['"])([\s\S]*)\1$/, "$2"),
 			expands: !word.startsWith("'"),
@@ -521,7 +522,7 @@ function extractStdinFeeds(command: string): { text: string; feeds: StdinFeed[] 
 
 	// Each pass removes one operator, so the loop ends
 	for (let m = HEREDOC.exec(text); m !== null; m = HEREDOC.exec(text)) {
-		const consumer = consumerAt(text, m.index);
+		const consumer = feedConsumer(text, m.index);
 		const opEnd = m.index + m[0].length;
 		// the body starts after the logical line, which a backslash continues; the operator is read joined (`<<EOF\<newline>| sh`)
 		const lineEnd = logicalLineEnd(text, m.index);
@@ -579,6 +580,10 @@ function substitutionScripts(text: string): string[] {
 	return scripts;
 }
 
+function isShellRead(consumer: string | undefined, pipedToShell: boolean): boolean {
+	return pipedToShell || (consumer !== undefined && SHELLS.has(consumer));
+}
+
 /**
  * Scripts that run as commands: feeds a shell reads (fed to a shell
  * directly, or through a pipe: `cat <<EOF | bash`), plus the substitutions
@@ -587,7 +592,7 @@ function substitutionScripts(text: string): string[] {
  */
 function feedScripts(feeds: StdinFeed[]): string[] {
 	return feeds.flatMap((f) => {
-		const shellRead = f.pipedToShell || (f.consumer !== undefined && SHELLS.has(f.consumer));
+		const shellRead = isShellRead(f.consumer, f.pipedToShell);
 		return [...(shellRead ? [f.script] : []), ...(f.expands ? substitutionScripts(f.script) : [])];
 	});
 }
@@ -1677,7 +1682,7 @@ export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASS|CRED|AUTH/i;
 const SECRET_PRINT_NAME = /(^|_)(KEY|TOKEN|SECRET|PASS(WORD|WD)?|CRED(ENTIALS?)?|AUTH(_TOKEN)?)(_|$)|API_?KEY/i;
 
 /** Commands whose read-only classification depends on every argument, so it can't hold behind xargs. */
-const XARGS_UNTRUSTED = new Set(["git", "rtk", "gh", "kubectl", "oc", "docker", "podman", "env", "printenv"]);
+const XARGS_UNTRUSTED = new Set(["git", "rtk", "gh", "kubectl", "oc", "docker", "podman", "env", "printenv", "xxd"]);
 
 /** Shell syntax words that start a loop, conditional or function. */
 const SHELL_SYNTAX_WORDS = new Set(["for", "while", "until", "if", "then", "else", "elif", "fi", "do", "done", "case", "esac", "select", "function", "{", "}", "!", "[["]);
@@ -1753,6 +1758,9 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 	switch (root) {
 		case "git":
 			return gitBlocker(args, cwd, "git", gitRepos);
+		case "xxd":
+			// an outfile is a write target above; `-r` turns a dump back into bytes
+			return xxdOperands(args, argGlobs).revert ? plain("`xxd -r` isn't on the read-only list") : undefined;
 		case "rtk":
 			return rtkBlocker(args, argGlobs, cwd, gitRepos);
 		case "node":
@@ -1767,7 +1775,8 @@ function segmentBlocker(segment: Segment, cwd: string | undefined, scratch?: Scr
 				: plain(`\`${[root, args[0]].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
 		case "cd":
 			// a cd into a git repo the user granted (see inGrantedRepo) is no blocker, so git there can be judged
-			return cwd !== undefined && args.length === 1 && (isInside(resolvePath(args[0], cwd), resolve(cwd)) || cdIntoScratch(args[0], dir ?? cwd, scratch) || inGrantedRepo(resolvePath(args[0], dir ?? cwd), gitRepos))
+			// judged where it lands from the directory it runs in; a `..` that leaves from the session cwd still counts (`cd a && cd ..`)
+			return cwd !== undefined && args.length === 1 && ([cwd, dir ?? cwd].every((from) => isInside(resolvePath(args[0], from), resolve(cwd))) || cdIntoScratch(args[0], dir ?? cwd, scratch) || inGrantedRepo(resolvePath(args[0], dir ?? cwd), gitRepos))
 				? undefined
 				: plain("`cd` leaves the working directory");
 		case "crontab":
@@ -2243,6 +2252,68 @@ function writeOutTargets(formats: readonly Target[]): Target[] {
 	});
 }
 
+/** The xxd options that take a value; each regex matches the rest of a long spelling (`-cols`, `-seek`), after which the value is the next word. */
+const XXD_VALUE_FLAGS: Record<string, RegExp> = { c: /^ols/, g: /^roup/, l: /^en/, n: /^ame/, o: /^ffset/, s: /^(kip|eek)/, R: /^$/ };
+
+/**
+ * The operands of `xxd [options] [infile [outfile]]` and whether `-r` is set, read as xxd reads them: an option
+ * is named by its first letter, its value is attached (`-l16`) or the next word, and the first operand or `--`
+ * ends the options.
+ */
+function xxdOperands(args: string[], globs: boolean[]): { operands: Target[]; revert: boolean } {
+	let revert = false;
+	let k = 0;
+	for (; k < args.length; k++) {
+		const a = args[k] ?? "";
+		if (a === "--") {
+			k++;
+			break;
+		}
+		if (a === "-" || !a.startsWith("-")) break;
+		const flag = a.startsWith("--") ? a.slice(1) : a;
+		const letter = flag[1] ?? "";
+		const rest = flag.slice(2);
+		if (letter === "r") revert = true;
+		// `-capitalize` is not `-c` with a value
+		if (Object.hasOwn(XXD_VALUE_FLAGS, letter) && !(letter === "c" && rest.startsWith("apitalize")) && (rest === "" || XXD_VALUE_FLAGS[letter]?.test(rest))) k++;
+	}
+	return { operands: args.slice(k).map((word, j) => ({ word, glob: globs[k + j] === true })), revert };
+}
+
+/**
+ * Values of an output-file option, in clusters (`-co out`) and as `--long=out` or an abbreviation of it.
+ * `valueShort` lists the other short options whose value is the rest of the word or the next one.
+ */
+function outputOptionTargets(args: string[], globs: boolean[], short: string, long: string, minLong: number, valueShort: string): Target[] {
+	const targets: Target[] = [];
+	for (let k = 0; k < args.length; k++) {
+		const a = args[k] ?? "";
+		if (a === "--") break;
+		let value: string | undefined;
+		if (a.startsWith("--")) {
+			const eq = a.indexOf("=");
+			const name = (eq === -1 ? a : a.slice(0, eq)).toLowerCase();
+			if (name.length < minLong || !long.startsWith(name)) continue;
+			value = eq === -1 ? args[++k] : a.slice(eq + 1);
+		} else if (a.startsWith("-")) {
+			for (let c = 1; c < a.length; c++) {
+				const ch = a[c] ?? "";
+				if (short.includes(ch)) {
+					value = a.slice(c + 1) || args[++k];
+					break;
+				}
+				if (valueShort.includes(ch)) {
+					if (c === a.length - 1) k++;
+					break;
+				}
+			}
+		}
+		// `-` is stdout
+		if (value !== undefined && value !== "" && value !== "-") targets.push({ word: value, glob: globs[k] === true });
+	}
+	return targets;
+}
+
 /**
  * The paths written by commands that are in neither writer table: `shuf -o`,
  * `perl -i`, `gzip`, `git init`, `find -fprint` and the like. undefined when
@@ -2284,8 +2355,18 @@ function namedWriteTargets(name: string, args: string[], globs: boolean[]): Targ
 		case "split":
 		case "csplit":
 			return operands.length > 1 ? operands.slice(-1) : undefined;
-		case "xxd":
-			return has(/^-[a-z]*r/) && operands.length > 1 ? operands.slice(-1) : undefined;
+		case "xxd": {
+			// everything after the infile: an unquoted `$flags` in front would shift the outfile along
+			const given = xxdOperands(args, globs).operands;
+			// a lone glob or brace word can name both files
+			return some(given.length === 1 && given[0]?.glob ? given : given.slice(1).filter((t) => t.word !== "-"));
+		}
+		case "less":
+			// `-o`/`--log-file` and `-O`/`--LOG-FILE` copy the input into a file. Number options (`-x4`) are not
+			// listed as taking a value: less reads further flags after their digits.
+			return some(outputOptionTargets(args, globs, "oO", "--log-file", 5, "DkpPtT\"#"));
+		case "iconv":
+			return some(outputOptionTargets(args, globs, "o", "--output", 3, "ft"));
 		case "gzip":
 		case "gunzip":
 		case "bzip2":
@@ -2484,6 +2565,28 @@ type TargetProblem = "unchecked" | "outside" | "protected" | "secret";
 const HARMLESS_DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
 
 /**
+ * Where the kernel lands for a path whose `..` follows links, whether or not the file exists yet. A dangling
+ * link stays as it is (isProtectedPath reads where it points).
+ */
+function landsAt(path: string, base: string): string {
+	let at = "/";
+	for (const part of (path.startsWith("/") ? path : `${base}/${path}`).split("/")) {
+		if (part === "" || part === ".") continue;
+		if (part === "..") {
+			at = dirname(at);
+			continue;
+		}
+		at = join(at, part);
+		try {
+			if (lstatSync(at).isSymbolicLink()) at = realpathSync(at);
+		} catch {
+			// missing, or a dangling link
+		}
+	}
+	return at;
+}
+
+/**
  * Whether one write target stays inside the project: a literal word (no
  * `$`, glob, brace expansion, `~user`, `..`), resolving by realpath of the
  * nearest existing ancestor inside the cwd or the scratch dir, and neither
@@ -2504,14 +2607,17 @@ function targetProblem(target: Target, cwd: string | undefined, dir: string | nu
 	if (where === undefined && !/^[/~]/.test(word)) return "unchecked";
 	const resolved = resolvePath(word, where ?? "/");
 	const inScratch = scratch !== undefined && isInsideScratch(resolved, scratch) && !climbsThroughLink(word, where ?? "/");
+	const ctx: PathContext = { cwd: where ?? cwd, scratchDir: ownScratch(scratch), sharedScratch: typeof scratch === "object" };
 	// `..` from a subfolder to elsewhere in the repository, through no link, is judged like any project path
 	if (DOTDOT.test(word) && (isInside(resolved, resolve(cwd)) || !isInProject(resolved, cwd) || climbsThroughLink(word, where ?? "/"))) {
+		// a `..` does not hide a protected path, whether it is read as text or as the kernel follows it
+		const physical = climbsThroughLink(word, where ?? "/") ? landsAt(word, where ?? "/") : undefined;
+		if ((isProtectedPath(resolved, ctx) || (physical !== undefined && isProtectedPath(physical, ctx))) && (inScratch || isInside(resolved, resolve(cwd)) || isInProject(physical ?? resolved, cwd))) return "protected";
 		// symlinks make `a/../b` unknowable; one that leaves the project anyway is just outside
 		return inScratch || isInside(resolved, resolve(cwd)) ? "unchecked" : "outside";
 	}
 	const real = realpathLoose(resolved);
 	if (!isInProject(real, cwd) && !inScratch) return "outside";
-	const ctx: PathContext = { cwd: where ?? cwd, scratchDir: ownScratch(scratch), sharedScratch: typeof scratch === "object" };
 	if (isProtectedPath(resolved, ctx) || isProtectedPath(real, ctx)) return "protected";
 	if (isSecretFile(resolved, { cwd: ctx.cwd }) || isSecretFile(real, { cwd: ctx.cwd })) return "secret";
 	return undefined;
@@ -2556,17 +2662,14 @@ function reasonOf(blocker: Blocker, cwd: string | undefined, dir: string | null 
 }
 
 /**
- * The directory each segment runs in (null = unknown after a `cd` that
- * can't be resolved), following `cd`/`pushd`/`popd` like gitRunsInOtherRepo.
+ * The directories each segment of a tokenized line may run in, starting from `cwd`. The first is where it runs
+ * when every `cd` worked (what write targets and read-only checks are judged from); the rest follow a failed one.
  */
-function segmentDirs(segments: readonly Segment[], cwd: string | undefined): (string | null)[] {
-	let dir: string | undefined = cwd;
+function segmentDirs(segments: readonly Segment[], cwd: Dir): Dir[][] {
+	const state: DirState = { dirs: [cwd], made: new Set() };
 	return segments.map((segment) => {
-		const before = dir ?? null;
-		const stripped = stripPrefixes(segment.argv, segment.globs, true);
-		const argv = canonicalize(stripped?.argv ?? []);
-		const name = basename(argv[0] ?? "");
-		if (DIR_CHANGERS.has(name)) dir = changedDir(name, argv.slice(1), dir);
+		const before = state.dirs;
+		stepDirs(canonicalize(stripPrefixes(segment.argv, segment.globs, false)?.argv ?? []), state);
 		return before;
 	});
 }
@@ -2582,8 +2685,8 @@ export function commandEffects(command: string, cwd?: string, scratch?: Scratch,
 }
 
 /** True when one simple command is read-only. */
-function isReadOnlySegment(segment: Segment, cwd: string | undefined, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
-	return segmentBlocker(segment, cwd, scratch, false, undefined, fetchHosts, gitRepos) === undefined;
+function isReadOnlySegment(segment: Segment, cwd: string | undefined, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[], dir?: string): boolean {
+	return segmentBlocker(segment, cwd, scratch, false, dir, fetchHosts, gitRepos) === undefined;
 }
 
 function rootOf(segment: Segment): string | undefined {
@@ -2647,25 +2750,223 @@ function classifySegments(
 	scratch: Scratch | undefined,
 	fetchHosts?: readonly string[],
 	gitRepos?: readonly string[],
+	reads?: ReadAccess,
 ): { problem?: string; items: ClassifiedSegment[]; changesDirWithGit: boolean } {
 	const none = { items: [], changesDirWithGit: false };
 	const original = command.trim();
 	if (original === "") return none;
 	if (original.length > MAX_COMMAND_LENGTH) return { ...none, problem: `is longer than ${MAX_COMMAND_LENGTH} characters` };
 	const trimmed = maskForAnalysis(original, scratch);
-	const segments = tokenize(trimmed, scratch);
-	if (segments === null) return { ...none, problem: unparseableReason(trimmed) };
+	let text = trimmed;
+	let segments = tokenize(text, scratch);
+	// stdin text that is only data: judged without it, and only as a whole read-only line (see dataLine)
+	let fed = false;
+	if (segments === null) {
+		const bare = stripDataFeeds(trimmed);
+		const split = bare === undefined ? null : tokenize(bare, scratch);
+		if (bare === undefined || split === null || !dataLine(split) || (cwd !== undefined && hidesHazard(bare, { ...reads, cwd }))) return { ...none, problem: unparseableReason(trimmed) };
+		[text, segments, fed] = [bare, split, true];
+	}
 	if (segments.length === 0) return { ...none, problem: "has no command (only a comment)" };
 	// coverage is judged on the git -C normalized form, like isCoveredByPrefixes
 	const normalized = normalizeGitSegments(segments, cwd, gitRepos);
 	const dirs = segmentDirs(segments, cwd);
 	const items = segments.map((segment, k): ClassifiedSegment => {
-		const blocker = segmentBlocker(segment, cwd, scratch, false, dirs[k] ?? undefined, fetchHosts, gitRepos);
+		const [dir] = dirs[k];
+		const blocker = segmentBlocker(segment, cwd, scratch, false, dir, fetchHosts, gitRepos);
 		if (blocker === undefined) return { segment };
 		const source = covered.find((c) => isCoveredSegment(normalized[k], c.prefixes, cwd, c.exact, scratch, dirs[k], gitRepos));
-		return { segment, blocker, reason: reasonOf(blocker, cwd, dirs[k], scratch), coveredBy: source?.label };
+		return { segment, blocker, reason: reasonOf(blocker, cwd, dir ?? null, scratch), coveredBy: source?.label };
 	});
-	return { items, changesDirWithGit: gitInOtherRepoAfterCd(segments, normalized, cwd, gitRepos) };
+	const changesDirWithGit = gitInOtherRepoAfterCd(segments, normalized, cwd, gitRepos);
+	if (reads !== undefined && cwd !== undefined && items.some((item) => item.blocker !== undefined && rootOf(item.segment) === "cd") && items.every((item) => item.blocker === undefined || item.segment.argv[0] === "cd") && readsWhereItLands(text, { ...reads, cwd }, scratch)) {
+		for (const item of items) delete item.blocker;
+	}
+	if (fed && (changesDirWithGit || items.some((item) => item.blocker !== undefined))) return { ...none, problem: unparseableReason(trimmed) };
+	return { items, changesDirWithGit };
+}
+
+/** The grants that say where a command may read: with them, a `cd` out of the project can be part of a read-only line. */
+export type ReadAccess = PathContext & { outsideReadsAllowed?: boolean };
+
+/** Commands that only read, and load no config or code from the directory they run in (git, gh, npm and yarn do). */
+const CWD_NEUTRAL = new Set([
+	...["cat", "head", "tail", "wc", "file", "stat", "diff", "cmp", "nl", "od", "xxd", ...CHECKSUM_COMMANDS],
+	...["sort", "uniq", "cut", "tr", "column", "jq", "sed", "find", "fd", "grep", "rg", "ls", "pwd", "tree", "du", "df"],
+	...["basename", "dirname", "realpath", "readlink", "echo", "printf", "true", "false", "test", "[", "which", "type", "uname", "whoami", "id", "uptime", "date"],
+	...AWK_COMMANDS,
+]);
+/** The rtk subcommands of its own that list, search and print files. */
+const RTK_FILE_READERS = new Set(["ls", "tree", "read", "grep", "rg", "find", "wc"]);
+
+/**
+ * True when every `cd` of the line surely lands in a directory this session may read, and every command after the
+ * first one only reads. The line is `cd`s and commands joined by `&&` and `|`, with no `cd` in a pipe, so each
+ * command runs in one known directory. What a command names there must be readable too, so a link or a
+ * `--flag=name` that leads elsewhere keeps asking. This only lifts the `cd` blocker of the read-only verdict:
+ * rule coverage and the hazard checks never see it.
+ */
+function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: string }, scratch: Scratch | undefined): boolean {
+	const tokens = lexLine(command);
+	if (tokens === null) return false;
+	// the same path is judged once: a long line names few
+	const judged = new Map<string, boolean>();
+	const readable = (path: string): boolean => {
+		const known = judged.get(path) ?? (ctx.outsideReadsAllowed === true || !lstatOk(path) || !isOutsideCwdRead(path, ctx) || (scratch !== undefined && isInsideScratch(path, scratch)));
+		judged.set(path, known);
+		return known;
+	};
+	let dir = ctx.cwd;
+	let moved = false;
+	let argv: string[] = [];
+	let before = "";
+	for (const token of [...tokens, { op: "" }]) {
+		if ("redirect" in token) continue;
+		if ("word" in token) {
+			argv.push(token.word);
+			continue;
+		}
+		const { op } = token;
+		if (argv.length === 0) {
+			// a newline after `&&` or `|` continues it, and one may end the line
+			if (op === ";" || op === "") continue;
+			return false;
+		}
+		if (op !== "&&" && op !== "|" && op !== "" && !(op === ";" && tokens.at(-1) === token)) return false;
+		if (argv[0] === "cd") {
+			const [, target = ""] = argv;
+			if (argv.length !== 2 || before === "|" || op === "|" || target === "" || target.startsWith("-") || otherUserTilde(target)) return false;
+			const path = expandHome(target, homedir(), dir);
+			if (/[$*?[{`]/.test(path) || climbsThroughLink(path, dir)) return false;
+			dir = resolve(dir, path);
+			if (!canEnter(dir) || !readable(dir)) return false;
+			moved = true;
+		} else if (moved && !readsOnlyThere(argv, dir, readable)) return false;
+		argv = [];
+		before = op;
+	}
+	return moved;
+}
+
+/** A command that behaves the same in any directory, naming nothing there that may not be read. */
+function readsOnlyThere(argv: readonly string[], dir: string, readable: (path: string) => boolean): boolean {
+	const stripped = stripPrefixes([...argv], argv.map(() => false), true);
+	const [root, ...args] = canonicalize(stripped?.argv ?? []);
+	if (root === undefined) return false;
+	if (root === "rtk" ? !RTK_FILE_READERS.has(args.find((a) => !RTK_DISPLAY_FLAGS.test(a)) ?? "") : !CWD_NEUTRAL.has(root)) return false;
+	if (NON_READING_COMMANDS.has(root)) return true;
+	return args.every((arg) => {
+		// the value of `--flag=name` and of `-fname` is a name too
+		const names = arg.startsWith("-") ? [arg.slice(arg.indexOf("=") + 1), arg.slice(2)] : [arg];
+		return names.every((name) => {
+			if (name === "") return true;
+			return readable(resolvePath(expandHome(name, homedir(), dir), dir));
+		});
+	});
+}
+
+/** The commands a line with heredoc or here-string data may hold: they read stdin as data, or not at all. */
+const DATA_LINE = new Set(["wc", "cat", "head", "tail", "grep", "cut", "tr", "sort", "uniq", "echo", "printf", "cd", "ls", "pwd", "true", "false"]);
+
+/**
+ * True when no command of the line can take a name, a pattern file or code from stdin: only DATA_LINE commands (no
+ * `xargs`, shell, interpreter, `tee` or `tar`), no `--files0-from` (any abbreviation) and no `grep -f`.
+ */
+function dataLine(segments: readonly Segment[]): boolean {
+	return segments.every((segment) => {
+		const [root = "", ...args] = canonicalize(segment.argv);
+		if (!DATA_LINE.has(root)) return false;
+		if ((root === "wc" || root === "sort") && args.some((a) => a.startsWith("--f"))) return false;
+		return !(root === "grep" && args.some((a) => /^-[^-]*f|^--fil/.test(a)));
+	});
+}
+
+/**
+ * The line without its here-strings and heredocs, when every one is plain data: a single-quoted here-string or one
+ * without `$` and backticks, a heredoc with a quoted delimiter, or (not `<<-`) a body without `$`, backticks and
+ * backslashes.
+ * undefined when there is none, or the line is not read with confidence. A `<` redirect stays, so it is still refused.
+ */
+function stripDataFeeds(command: string): string | undefined {
+	if (!command.includes("<<") || /\r/.test(command)) return undefined;
+	let out = "";
+	let quote = "";
+	let found = false;
+	const pending: Array<{ delimiter: string; stripTabs: boolean; quoted: boolean }> = [];
+	let i = 0;
+	while (i < command.length) {
+		const ch = command[i] ?? "";
+		if (quote !== "'" && (ch === "`" || (ch === "$" && command[i + 1] === "("))) return undefined;
+		if (ch === "\\" && quote !== "'") {
+			out += command.slice(i, i + 2);
+			i += 2;
+			continue;
+		}
+		if (quote !== "") {
+			// the hazard checks' heredoc reader does not follow quotes: a quoted `<<` would mislead it
+			if (command.startsWith("<<", i)) return undefined;
+			if (ch === quote) quote = "";
+			out += ch;
+			i++;
+			continue;
+		}
+		// `$'…'` has its own escapes, and `${…}` may hold a `<<` that is no operator
+		if (ch === "$" && (command[i + 1] === "'" || command[i + 1] === "{")) return undefined;
+		if (ch === "(" || ch === ")") return undefined;
+		if (ch === "'" || ch === '"') {
+			quote = ch;
+			out += ch;
+			i++;
+			continue;
+		}
+		if (ch === "#" && (i === 0 || " \t\n;&|".includes(command[i - 1] ?? ""))) {
+			const end = command.indexOf("\n", i);
+			if (command.slice(i, end === -1 ? command.length : end).includes("<<")) return undefined;
+			i = end === -1 ? command.length : end;
+			continue;
+		}
+		if (command.startsWith("<<<", i)) {
+			const word = /^<<<[ \t]*('[^']*'|"[^"$`\\]*"|[^\s;&|<>()$`'"\\]+)(?=$|[\s;&|<>])/.exec(command.slice(i));
+			if (word === null || word[1]?.includes("<<")) return undefined;
+			out += " ";
+			i += word[0].length;
+			found = true;
+			continue;
+		}
+		if (command.startsWith("<<", i)) {
+			const op = /^<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))(?=$|[ \t\n;&|<>])/.exec(command.slice(i));
+			// as for scratch heredocs, `<<-` needs a quoted delimiter
+			if (op === null || (op[1] === "-" && op[5] !== undefined)) return undefined;
+			pending.push({ delimiter: op[2] ?? op[3] ?? op[4] ?? op[5] ?? "", stripTabs: op[1] === "-", quoted: op[5] === undefined });
+			out += " ";
+			i += op[0].length;
+			found = true;
+			continue;
+		}
+		out += ch;
+		i++;
+		if (ch !== "\n") continue;
+		for (const { delimiter, stripTabs, quoted } of pending.splice(0)) {
+			let closed = false;
+			while (!closed && i < command.length) {
+				const end = command.indexOf("\n", i);
+				const line = command.slice(i, end === -1 ? command.length : end);
+				i = end === -1 ? command.length : end + 1;
+				closed = (stripTabs ? line.replace(/^\t+/, "") : line) === delimiter;
+				if (!closed && (line.includes("<<<") || (!quoted && /[$`\\]/.test(line)))) return undefined;
+			}
+			if (!closed) return undefined;
+		}
+	}
+	return found && quote === "" && pending.length === 0 ? out.trim() : undefined;
+}
+
+/**
+ * The hazard checks read a line with a heredoc more loosely (looseUnits), so before such a line counts as
+ * read-only they are asked about the line without its data too. This can only keep a line asking.
+ */
+function hidesHazard(bare: string, ctx: ReadAccess & { cwd: string }): boolean {
+	return isSecretCommand(bare, ctx) || (ctx.outsideReadsAllowed !== true && outsideCwdReadPaths(bare, ctx).length > 0) || secretSearchHits(bare, ctx).length > 0;
 }
 
 /**
@@ -2687,8 +2988,8 @@ const CD_GIT_REASON = "`cd` into another repository or outside the working direc
  * don't (read-only, or covered by one of `covered`). An unparseable command
  * is one `needs` entry with an empty segment.
  */
-export function approvalBreakdown(command: string, cwd?: string, covered: readonly CoverSource[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): ApprovalBreakdown {
-	const { problem, items, changesDirWithGit } = classifySegments(command, cwd, covered, scratch, fetchHosts, gitRepos);
+export function approvalBreakdown(command: string, cwd?: string, covered: readonly CoverSource[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[], reads?: ReadAccess): ApprovalBreakdown {
+	const { problem, items, changesDirWithGit } = classifySegments(command, cwd, covered, scratch, fetchHosts, gitRepos, reads);
 	if (problem !== undefined) return { needs: [{ segment: "", reason: problem }], ok: [] };
 	const needs: ApprovalBreakdown["needs"] = [];
 	const ok: string[] = [];
@@ -2728,13 +3029,14 @@ export function formatBreakdown(breakdown: ApprovalBreakdown): string[] {
 /**
  * Why the command isn't read-only: distinct reasons, at most `limit`
  * (empty when it is read-only). Simple commands `covered` by remembered
- * prefixes are left out, so the reasons name what still needs approval. `cwd` enables `cd <dir inside cwd>`; a
+ * prefixes are left out, so the reasons name what still needs approval. `cwd` enables `cd <dir inside cwd>`, and
+ * `reads` a `cd` to any directory that may be read when only reads follow (readsWhereItLands); a
  * `cd` that changes directory combined with git is not read-only (git
  * would run that directory's hooks/config).
  */
-export function readOnlyBlockers(command: string, cwd?: string, limit = 3, covered: readonly (readonly string[])[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): string[] {
+export function readOnlyBlockers(command: string, cwd?: string, limit = 3, covered: readonly (readonly string[])[] = [], scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[], reads?: ReadAccess): string[] {
 	const sources = covered.length === 0 ? [] : [{ label: "covered", prefixes: covered, exact: [] }];
-	const { problem, items, changesDirWithGit } = classifySegments(command, cwd, sources, scratch, fetchHosts, gitRepos);
+	const { problem, items, changesDirWithGit } = classifySegments(command, cwd, sources, scratch, fetchHosts, gitRepos, reads);
 	if (problem !== undefined) return [problem];
 	const reasons = new Set<string>();
 	for (const { blocker, reason, coveredBy } of items) if (blocker !== undefined && coveredBy === undefined) reasons.add(reason ?? blocker.reason);
@@ -2743,8 +3045,8 @@ export function readOnlyBlockers(command: string, cwd?: string, limit = 3, cover
 }
 
 /** True when the command is read-only (see readOnlyBlockers). */
-export function isReadOnlyCommand(command: string, cwd?: string, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[]): boolean {
-	return readOnlyBlockers(command, cwd, 1, [], scratch, fetchHosts, gitRepos).length === 0;
+export function isReadOnlyCommand(command: string, cwd?: string, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[], reads?: ReadAccess): boolean {
+	return readOnlyBlockers(command, cwd, 1, [], scratch, fetchHosts, gitRepos, reads).length === 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -2823,7 +3125,7 @@ const EXEC_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "-
  */
 function innerCommands(unit: string[]): string[][] {
 	const [root, ...args] = unit;
-	if (!COMMAND_RUNNERS.has(basename(root))) return [];
+	if (root === undefined || !COMMAND_RUNNERS.has(basename(root))) return [];
 	if (root === "find" || root === "fd") {
 		return args.flatMap((a, j) => (EXEC_FLAGS.has(a) && j + 1 < args.length ? [args.slice(j + 1)] : []));
 	}
@@ -3013,18 +3315,39 @@ function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | undefin
 	return false;
 }
 
+// ---------------------------------------------------------------------------
+// Where each command runs: the one directory model every check uses
+// ---------------------------------------------------------------------------
+
+/** A directory a command may run in; undefined when it can't be known. */
+type Dir = string | undefined;
+
 /** Commands that change the shell's directory for the rest of the command. */
 const DIR_CHANGERS = new Set(["cd", "pushd", "popd"]);
 
+/** A directory deeper than this is not followed: repeated `cd`s that all fail would make every later check slower. */
+const MAX_DIR_DEPTH = 40;
+/** Where `cd "$X/.."` lands: nobody knows, and it climbs, so it is judged as outside every project. */
+const ELSEWHERE = "/~unknown";
+
+/** `value` as a directory seen from `dir`: undefined for an expansion, a glob, or a relative path from an unknown place. */
+function dirFrom(value: string | undefined, dir: Dir): Dir {
+	if (value === undefined) return undefined;
+	const expanded = expandHome(value, homedir(), dir);
+	if (/[$`]/.test(expanded) && DOTDOT.test(expanded)) return ELSEWHERE;
+	if (/[$*?[{`]/.test(expanded) || (dir === undefined && !expanded.startsWith("/"))) return undefined;
+	const resolved = resolve(dir ?? "/", expanded);
+	return resolved.split(sep).length > MAX_DIR_DEPTH ? undefined : resolved;
+}
+
 /** Directory after `cd`/`pushd`/`popd`; undefined when it can't be known. */
-function changedDir(root: string, args: string[], cwd: string | undefined): string | undefined {
+function changedDir(root: string, args: string[], cwd: Dir): Dir {
 	if (root === "popd") return undefined;
 	const operands = args.filter((a) => !a.startsWith("-") || a === "-");
 	const target = operands[0] ?? (root === "cd" ? "~" : undefined);
-	// `cd -`, `pushd +1`, bare `pushd` (swap), or an expansion
-	if (target === undefined || target === "-" || /^\+|[$*?[{`]/.test(target)) return undefined;
-	if (cwd === undefined && !/^[/~]/.test(target)) return undefined;
-	return resolvePath(target, cwd ?? "/");
+	// `cd -`, `pushd +1`, bare `pushd` (swap)
+	if (target === undefined || target === "-" || target.startsWith("+")) return undefined;
+	return dirFrom(target, cwd);
 }
 
 /** How many directories a command may be in after `cd`s that can fail. */
@@ -3043,8 +3366,12 @@ function possibleDirs(root: string, args: string[], dirs: ReadonlyArray<string |
 		next.add(changed);
 		if (changed !== undefined && !made.has(changed) && !canEnter(changed)) next.add(dir);
 	}
-	const all = [...next];
-	// the last one is where the command line started: after any number of failed `cd`s the shell is still there
+	return capDirs([...next]);
+}
+
+/** At most MAX_POSSIBLE_DIRS different directories. The last one is where the command line started: after any number of failed `cd`s the shell is still there. */
+function capDirs(dirs: readonly Dir[]): Dir[] {
+	const all = [...new Set(dirs)];
 	return all.length > MAX_POSSIBLE_DIRS ? [...all.slice(0, MAX_POSSIBLE_DIRS - 1), all[all.length - 1]] : all;
 }
 
@@ -3073,6 +3400,389 @@ function isDirectory(path: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** The output redirect targets of one command, and where the shell is when it opens them. */
+interface Opened {
+	targets: string[];
+	shell: Dir[];
+}
+
+/** Where the shell may be at one point of a line (the first is where it is when every `cd` worked), and what an earlier `mkdir` made. */
+interface DirState {
+	dirs: Dir[];
+	made: Set<string>;
+	/** Collects each command's redirects, when redirectPlaces asks for them. */
+	opened?: Opened[];
+}
+
+/**
+ * Applies one command to the state: `cd`/`pushd`/`popd` move it, `mkdir` makes a later `cd` work. Only a plain,
+ * unconditional `cd` replaces the directory; any other one may not move this shell, so it only adds one.
+ */
+function stepDirs(unit: readonly string[], state: DirState, plain = true): void {
+	const root = basename(unit[0] ?? "");
+	if (!DIR_CHANGERS.has(root)) return noteMade(unit, state.dirs, state.made);
+	const next = possibleDirs(root, unit.slice(1), state.dirs, state.made);
+	state.dirs = plain ? next : capDirs([...next, ...state.dirs]);
+}
+
+/** Runners whose flag moves the directory they work in: `git -C d`, `make -C d`, `tar -C d`, `npm --prefix d`. */
+const DIR_FLAGS: Record<string, readonly string[]> = { git: ["-C"], make: ["-C", "--directory"], env: ["-C", "--chdir"], tar: ["-C", "--directory"], npm: ["--prefix"], pnpm: ["-C", "--dir"], yarn: ["--cwd"] };
+/** git's global options that take the next word: `-C` after the subcommand is not a directory (`git commit -C HEAD`). */
+const GIT_DIR_SCAN_VALUES = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+
+/** The directories a command's own flags name, in the order they apply. */
+function chdirValues(name: string, args: readonly string[]): Array<string | undefined> {
+	const flags = Object.hasOwn(DIR_FLAGS, name) ? DIR_FLAGS[name] : undefined;
+	if (flags === undefined) return [];
+	const values: Array<string | undefined> = [];
+	const clusters = flags.includes("-C") && name !== "git";
+	for (let i = 0; i < args.length; i++) {
+		const word = args[i] ?? "";
+		if (word === "--") break;
+		// git takes global options, and env its own, only before the command they run
+		if ((name === "git" || name === "env") && !word.startsWith("-") && !(name === "env" && ASSIGNMENT.test(word))) break;
+		const long = flags.find((f) => word === f || (f.startsWith("--") && word.startsWith(`${f}=`)));
+		if (long !== undefined) values.push(word === long ? args[++i] : word.slice(long.length + 1));
+		else if ((name === "git" && GIT_DIR_SCAN_VALUES.has(word)) || (name === "env" && (word === "-u" || word === "--unset"))) i++;
+		else if (clusters && /^-[A-Za-z]*C/.test(word)) {
+			// `-C<dir>` and a cluster (`-xzC dir`)
+			const rest = word.slice(word.indexOf("C") + 1);
+			values.push(rest !== "" ? rest : args[++i]);
+		}
+	}
+	return values;
+}
+
+/** `dirs` moved by each `-C`-style value in turn. */
+function movedBy(dirs: readonly Dir[], values: ReadonlyArray<string | undefined>): Dir[] {
+	return [...new Set(values.reduce<readonly Dir[]>((from, value) => from.map((dir) => dirFrom(value, dir)), dirs))];
+}
+
+/** Where a command works: where it starts, moved by its own directory flags. */
+function runsIn(unit: readonly string[], dirs: readonly Dir[]): Dir[] {
+	// `rtk make -C d`, `rtk test cargo …`: the flags are those of the command rtk runs
+	let from = 0;
+	while (basename(unit[from] ?? "") === "rtk") {
+		let at = from + 1;
+		while (unit[at]?.startsWith("-") === true) at++;
+		from = unit[at] === "proxy" || RTK_RUNNERS.has(unit[at] ?? "") ? at + 1 : at;
+	}
+	if (from > 0) unit = unit.slice(from);
+	const name = basename(unit[0] ?? "");
+	// old-style tar flags (`tar czfC out.tgz dir .`) are expanded first
+	const args = name === "tar" ? (expandOldTar(unit.slice(1), unit.slice(1).map(() => false))?.args ?? unit.slice(1)) : unit.slice(1);
+	return movedBy(dirs, chdirValues(name, args));
+}
+
+/** One simple command of a line (prefix-stripped, as scanUnits gives them) and where it may run. */
+interface WalkedUnit {
+	unit: string[];
+	/** Where the shell is when it starts: the directories its redirects open in. */
+	shell: Dir[];
+	/** Where the command starts: `shell`, moved by an `env -C` in front of it. Its relative words are read here. */
+	dirs: Dir[];
+	/** Where it works: `dirs`, moved by its own `-C`. */
+	runs: Dir[];
+}
+
+/** A command's text, an operator between commands, or the commands of a subshell or substitution (a `cd` in there stays there). */
+type Step = string | { op: string } | Step[];
+
+/** What a substitution leaves in the word that held it: a value nobody knows. */
+const SUBSTITUTED = "$__sub";
+const SCOPE_DEPTH = 8;
+/** Words that may stand before `case` or `esac` in one command. */
+const CASE_WORD = /^\s*(?:(?:do|then|else|elif|time|!|\{)\s+)*(case|esac)(?:\s|$)/;
+
+/** What a substitution puts in its word: `$(pwd)` is `$PWD`, `$(echo /etc)` its word, anything else unknown. */
+function substituted(body: string): string {
+	const text = body.trim();
+	if (/^pwd( -[LP])?$/.test(text)) return "$PWD";
+	const echoed = /^echo\s+(?:"([^"$`\\\s]*)"|'([^'\s]*)'|([A-Za-z0-9_./~+@:,=-]+))$/.exec(text);
+	const value = echoed?.[1] ?? echoed?.[2] ?? echoed?.[3];
+	return value === undefined || value === "" || /^-|["']/.test(value) ? SUBSTITUTED : value;
+}
+
+/**
+ * The commands of a line in the order they run, with the operators between them and each subshell, substitution
+ * and process substitution as a nested list. Heredocs and here-strings must be removed first.
+ */
+function scopeSteps(text: string): Step[] {
+	let i = 0;
+	/** `literal`: inside arithmetic, `[[ … ]]` or an extended glob, where `#` starts no comment. */
+	const read = (close: ")" | "`" | undefined, depth: number, literal: boolean): Step[] => {
+		const steps: Step[] = [];
+		let command = "";
+		let quoted = false;
+		let cases = 0;
+		let braces = 0;
+		let test = false;
+		const end = (): void => {
+			const word = CASE_WORD.exec(command)?.[1];
+			if (word !== undefined) cases = Math.max(0, cases + (word === "case" ? 1 : -1));
+			if (command.trim() !== "") steps.push(command);
+			command = "";
+		};
+		const nested = (closer: ")" | "`", plain: boolean): string => {
+			const start = i;
+			steps.push(read(closer, depth + 1, plain));
+			return substituted(text.slice(start, i - 1));
+		};
+		while (i < text.length) {
+			const ch = text[i] ?? "";
+			const next = text[i + 1] ?? "";
+			const before = text[i - 1] ?? "";
+			if (ch === "\\") {
+				command += ch + next;
+				i += 2;
+				continue;
+			}
+			if (ch === "`") {
+				i++;
+				if (close === "`") break;
+				if (depth < SCOPE_DEPTH) command += nested("`", literal);
+				continue;
+			}
+			if (next === "(" && (ch === "$" || (!quoted && (ch === "<" || ch === ">"))) && depth < SCOPE_DEPTH) {
+				i += 2;
+				command += nested(")", literal || text[i] === "(");
+				continue;
+			}
+			i++;
+			if (quoted) {
+				if (ch === '"') quoted = false;
+				command += ch;
+			} else if (ch === '"') {
+				quoted = true;
+				command += ch;
+			} else if (ch === "'") {
+				const stop = text.indexOf("'", i);
+				command += text.slice(i - 1, stop === -1 ? text.length : stop + 1);
+				i = stop === -1 ? text.length : stop + 1;
+			} else if (ch === "$" && next === "{") {
+				braces++;
+				command += "${";
+				i++;
+			} else if (ch === "}" && braces > 0) {
+				braces--;
+				command += ch;
+			} else if (ch === "#" && !literal && !test && braces === 0 && /^[\s;&]?$/.test(before)) {
+				while (i < text.length && text[i] !== "\n") i++;
+			} else if (ch === "(" && depth < SCOPE_DEPTH) {
+				const plain = literal || test || next === "(" || before === "(" || "@+?*!".includes(before || " ");
+				end();
+				steps.push(read(")", depth + 1, plain));
+			} else if (ch === ")") {
+				// a `case` pattern ends here; only outside a `case` does it close this scope
+				const pattern = cases > 0 || CASE_WORD.exec(command)?.[1] === "case";
+				end();
+				if (close === ")" && !pattern) break;
+			} else if ((ch === "{" || ch === "}") && /^[\s;&|()]?$/.test(before) && /^[\s;&|()]?$/.test(next)) {
+				end(); // a group or a function body
+			} else if (ch === ";" || ch === "\n" || (ch === "|" && before !== ">") || (ch === "&" && !"<>".includes(before || " ") && next !== ">")) {
+				end();
+				const double = (ch === "&" || ch === "|") && next === ch;
+				if (double || (ch === "|" && next === "&")) i++;
+				steps.push({ op: double ? ch + ch : ch });
+			} else {
+				if (ch === "[" && next === "[") test = true;
+				else if (ch === "]" && before === "]") test = false;
+				command += ch;
+			}
+		}
+		end();
+		return steps;
+	};
+	return read(undefined, 0, false);
+}
+
+/**
+ * Every simple command of `command` (also inside `sh -c`, `eval`, runners, subshells and substitutions) with the
+ * directories it may run in: the session cwd, moved by earlier `cd`/`pushd`/`popd` of the same shell. A unit the
+ * flat split of scanUnits finds and this walk does not is added at the session cwd: reading the line's structure
+ * must never hide a command from a check.
+ */
+function walkUnits(command: string, cwd: Dir): WalkedUnit[] {
+	const out: WalkedUnit[] = [];
+	walkScript(command, { dirs: [cwd], made: new Set() }, 0, out, true);
+	const seen = new Set(out.map((walked) => JSON.stringify(walked.unit)));
+	for (const unit of scanUnits(command)) {
+		if (!seen.has(JSON.stringify(unit))) out.push(flatUnit(unit, cwd));
+	}
+	return out;
+}
+
+/** A unit judged as one of the session cwd, whatever the line around it does. */
+function flatUnit(unit: string[], cwd: Dir): WalkedUnit {
+	return { unit, shell: [cwd], dirs: [cwd], runs: runsIn(unit, [cwd]) };
+}
+
+/**
+ * The words of one command whose substitutions were taken out. A `$(` or backtick still in it is quoted text
+ * (`sh -c 'cd $(pwd)'`), which tokenize refuses: it is hidden while the words are split, then put back.
+ */
+function stepWords(step: string): string[][] {
+	const hidden = step.replace(/\$\(/g, "\u0002(").replace(/`/g, "\u0003");
+	const segments = tokenize(hidden);
+	if (segments === null) return looseUnits(step);
+	return segments.map((segment) => segment.argv.map((word) => word.replace(/\u0002/g, "$").replace(/\u0003/g, "`")));
+}
+
+/** A line with a function, or a `{ … }` group sent to a pipe or the background: no `cd` in it is plain. */
+const UNPLAIN_LINE = /\(\s*\)\s*[{(]|(^|[\s;&|])function\s|\}\s*(\|(?!\|)|&(?!&))/;
+
+/** `certain` is false inside anything that may not run in this shell: no `cd` there is plain. */
+function walkScript(command: string, state: DirState, depth: number, out: WalkedUnit[], certain: boolean): void {
+	const short = command.length <= MAX_COMMAND_LENGTH;
+	const from = out.length;
+	const start = state.dirs;
+	// heredoc/here-string text is data, except when a shell reads it or bash expands substitutions in it
+	const { text, feeds } = short && tokenize(command) !== null ? { text: command, feeds: [] } : extractStdinFeeds(command);
+	if (short) walkSteps(scopeSteps(joinContinuations(text)), state, depth, out, certain && !UNPLAIN_LINE.test(text), 0);
+	else for (const argv of looseUnits(text)) walkArgv(argv, state, depth, out, false);
+	if (depth >= 4 || feeds.length === 0) return;
+	// where in the line a feed is read is not tracked: it may run in any directory the line was in
+	const seen = capDirs([...start, ...out.slice(from).flatMap((walked) => walked.shell), ...state.dirs]);
+	for (const script of feedScripts(feeds)) walkScript(script, { dirs: seen, made: state.made }, depth + 1, out, certain);
+}
+
+/** True when every command after `from` is joined by `&&`. */
+function oneChain(steps: readonly Step[], from: number): boolean {
+	let broken = false;
+	let op: string | undefined;
+	for (const step of steps.slice(from)) {
+		if (typeof step === "string") {
+			broken ||= op !== undefined && op !== "&&";
+			op = undefined;
+		} else if (!Array.isArray(step)) op = op === undefined || step.op !== "\n" ? step.op : op;
+	}
+	return !broken;
+}
+
+/** `compound`: how deep the walk is in `if`/`for`/`case` bodies, which may not run, or run again. */
+function walkSteps(steps: readonly Step[], state: DirState, depth: number, out: WalkedUnit[], certain: boolean, compound: number): void {
+	let before = ";";
+	for (const [k, step] of steps.entries()) {
+		if (Array.isArray(step)) {
+			walkSteps(step, { ...state }, depth, out, certain, compound);
+			continue;
+		}
+		if (typeof step !== "string") {
+			// a newline after an operator continues it (`a &&\n b`)
+			if (step.op !== "\n" || typeof steps[k - 1] !== "object" || Array.isArray(steps[k - 1])) before = step.op;
+			continue;
+		}
+		const first = /^\s*(?:(?:do|then|else|time|!)\s+)*([a-z]+)(?:\s|$)/.exec(step)?.[1] ?? "";
+		if (["if", "while", "until", "for", "case", "select"].includes(first)) compound++;
+		else if (["fi", "done", "esac"].includes(first)) compound = Math.max(0, compound - 1);
+		let after: string | undefined;
+		for (let j = k + 1; j < steps.length && after === undefined; j++) {
+			const later = steps[j];
+			if (typeof later === "string") break;
+			if (!Array.isArray(later)) after = later?.op;
+		}
+		// plain: not after `||` or `|`, not piped or sent to the background, not in a compound body, and after `&&` only
+		// when all that follows is in the same chain (so it runs only if this did)
+		const plain = certain && compound === 0 && before !== "||" && before !== "|" && after !== "|" && after !== "&" && (before !== "&&" || oneChain(steps, k + 1));
+		if (state.opened !== undefined) {
+			const targets = (lexLine(step) ?? []).flatMap((token) => ("redirect" in token ? [token.redirect] : []));
+			if (targets.length > 0) state.opened.push({ targets, shell: state.dirs });
+		}
+		for (const argv of stepWords(step)) walkArgv(argv, state, depth, out, plain);
+	}
+}
+
+/** Words of a line whose redirects may not open where their own command starts: compound commands, functions, directory stacks. */
+const UNPAIRED_WORDS = new Set(["if", "then", "elif", "else", "fi", "while", "until", "for", "select", "do", "done", "case", "esac", "function", "coproc", "pushd", "popd"]);
+
+/**
+ * Each redirect of a line with the directories the shell opens it in: the session cwd, and where it is when the
+ * redirect's own command starts (an `env -C` moves only the command). Undefined when that can't be told for every
+ * redirect: a group, a subshell, a substitution, a heredoc, a compound command, or an unknown directory.
+ */
+function redirectPlaces(command: string, cwd: string): Array<{ target: string; dirs: Dir[] }> | undefined {
+	const tokens = command.length <= MAX_COMMAND_LENGTH ? lexLine(command) : null;
+	if (tokens === null || tokens.some((token) => ("op" in token ? /^[(){}]$/.test(token.op) : "word" in token && UNPAIRED_WORDS.has(token.word)))) return undefined;
+	const opened: Opened[] = [];
+	walkScript(command, { dirs: [cwd], made: new Set(), opened }, 0, [], true);
+	const places = opened.flatMap(({ targets, shell }) => targets.map((target) => ({ target, dirs: [...new Set<Dir>([cwd, ...shell])] })));
+	const typed = tokens.flatMap((token) => ("redirect" in token ? [token.redirect] : []));
+	// the walk must account for every redirect of the line, and know each directory
+	if (JSON.stringify(places.map((place) => place.target)) !== JSON.stringify(typed) || places.some((place) => place.dirs.includes(undefined))) return undefined;
+	return places;
+}
+
+function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUnit[], plain: boolean): void {
+	const stripped = stripPrefixes(argv, argv.map(() => false), false)?.argv ?? argv;
+	// a bare `env` (options and NAME=value words only) prints the environment: keep it as a unit
+	const unit = stripped.length > 0 ? stripped : basename(argv[0] ?? "") === "env" ? argv : [];
+	if (unit.length === 0) return;
+	const shell = state.dirs;
+	// `env -C <dir> cmd` loses its flag when the launcher is stripped
+	const prefix = argv.slice(0, argv.length - unit.length);
+	const env = prefix.findIndex((word) => basename(word) === "env");
+	const moved = env === -1 ? [] : chdirValues("env", prefix.slice(env + 1));
+	const dirs = movedBy(shell, moved);
+	const runs = runsIn(unit, dirs);
+	out.push({ unit, shell, dirs, runs });
+	// `env cd d` and `! cd d` are not plain either: a launcher's `cd` does not move this shell
+	plain &&= prefix.every((word) => word === "builtin" || word === "command" || word === "time" || ASSIGNMENT.test(word));
+	stepDirs(unit, state, plain);
+	if (depth >= 4) return;
+	const [root = "", ...args] = unit;
+	const child = (): DirState => ({ dirs: runs, made: state.made });
+	if (SHELLS.has(basename(root))) {
+		const script = shellScript(args);
+		if (script !== undefined) walkScript(script, child(), depth + 1, out, true);
+	}
+	// `eval` runs in this shell: its `cd` stays. It is not walked again as a runner (nested `eval`s would double each time)
+	if (root === "eval") return walkScript(args.join(" "), state, depth + 1, out, plain);
+	if (root === "rtk") {
+		const [sub, ...rest] = args.slice(args.findIndex((a) => !a.startsWith("-")));
+		if (sub === "run" || RTK_RUNNERS.has(sub ?? "")) {
+			if (rest.length > 0) walkScript(rest.join(" "), child(), depth + 1, out, true);
+		// `rtk cd d` is a process of its own, but whether rtk's hook rewrote a plain `cd` is not known: it may move
+		} else for (const inner of rtkInnerUnits(args, depth)) walkArgv(inner, DIR_CHANGERS.has(inner[0] ?? "") ? state : child(), depth + 1, out, false);
+	}
+	// the command a runner or launcher runs (`exec make deploy`, `ionice sudo id`)
+	for (const inner of runnerInner(unit)) walkScript(inner.map(shellWord).join(" "), child(), depth + 1, out, true);
+}
+
+/**
+ * True for a relative path of a place nobody knows (`cd "$X" && cat .netrc`, `cat "$X/.netrc"`, `cd ~-`) that ends
+ * like a secret under home, in whole segments. Only endings that start with a dot count: `auth.json` alone does not.
+ */
+function endsLikeHomeSecret(word: string, dir: Dir): boolean {
+	const expanded = expandHome(word, homedir(), dir);
+	const unknown = expanded.startsWith("$") || (dir === undefined && !expanded.startsWith("/")) || (dir?.startsWith("/~") === true && !expanded.startsWith("/"));
+	if (!unknown) return false;
+	const path = `/${expanded.split("/").filter((part) => part !== "" && part !== ".").join("/")}/`;
+	return SECRET_HOME_PATHS.some((entry) => {
+		const parts = entry.split("/");
+		return parts.some((part, k) => part.startsWith(".") && path.includes(`/${parts.slice(k).join("/")}/`));
+	});
+}
+
+/** The path the kernel opens for a word whose `..` climbs through a link (`link/../x`); undefined otherwise. */
+function physicalPath(word: string, base: string): string | undefined {
+	const path = expandHome(word, homedir(), base);
+	if (!DOTDOT.test(path) || !climbsThroughLink(path, base)) return undefined;
+	try {
+		return realpathSync.native(path.startsWith("/") ? path : `${base}/${path}`);
+	} catch {
+		return undefined;
+	}
+}
+
+/** `isSecretFile` for a word of a command that runs in `dir` (undefined = unknown: also judged from the session cwd). */
+function isSecretFrom(word: string, dir: Dir, ctx: SecretContext | undefined): boolean {
+	const at: SecretContext = { ...ctx, cwd: dir ?? ctx?.cwd };
+	if (isSecretFile(word, at)) return true;
+	if (at.cwd === undefined) return false;
+	const physical = physicalPath(word, at.cwd);
+	return (physical !== undefined && isSecretFile(physical, at)) || (ctx?.cwd !== undefined && endsLikeHomeSecret(word, dir));
 }
 
 /** Root, a top-level dir, or home. */
@@ -3149,20 +3859,16 @@ export function isDangerousCommand(command: string, ctx: PathContext): boolean {
 	const joined = joinContinuations(text);
 	if (DANGEROUS_RAW_PATTERNS.some((pattern) => pattern.test(text) || pattern.test(joined))) return true;
 	const units = scanUnits(command);
-	// units run in order: a `cd` changes where later relative paths point
-	let dirs: Array<string | undefined> = [ctx.cwd];
-	const made = new Set<string>();
-	for (const unit of units) {
-		const root = basename(unit[0] ?? "");
-		if (DIR_CHANGERS.has(root)) dirs = possibleDirs(root, unit.slice(1), dirs, made);
-		else if (dirs.some((cwd) => isDangerousUnit(unit, ctx, cwd))) return true;
-		else noteMade(unit, dirs, made);
+	for (const { unit, runs } of walkUnits(command, ctx.cwd)) {
+		if (!DIR_CHANGERS.has(basename(unit[0] ?? "")) && runs.some((cwd) => isDangerousUnit(unit, ctx, cwd))) return true;
 	}
 	// a write command naming a protected path (`mkdir .git/hooks`, `tar -C .git`)
 	if (bashWriteTargets(command, ctx, "protected").length > 0) return true;
 	if (WRITE_INDICATORS.test(text)) {
 		const words = units.flat().concat(looseUnits(text).flat());
-		if (words.some((w) => looksLikePath(w) && isProtectedPath(w, ctx) && !isSubagentArtifactPath(w, ctx))) return true;
+		// a `..` after a link is also read as the kernel follows it (`rm link/../hooks/x`)
+		const lands = (w: string): boolean => DOTDOT.test(w) && climbsThroughLink(expandHome(w, homedir(), ctx.cwd), ctx.cwd) && isProtectedPath(landsAt(expandHome(w, homedir(), ctx.cwd), ctx.cwd), ctx);
+		if (words.some((w) => looksLikePath(w) && (isProtectedPath(w, ctx) || lands(w)) && !isSubagentArtifactPath(w, ctx))) return true;
 	}
 	return false;
 }
@@ -3178,8 +3884,12 @@ export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 	const units = scanUnits(command);
 	const oddBracket =
 		hidesBracketMember(command) || units.some(([root = "", ...args]) => (root === "eval" || SHELLS.has(basename(root))) && args.some((a) => hidesBracketMember(a)));
+	// the same word in the same directory is judged once: a line with many commands names few of either
+	const judged = new Map<string, boolean>();
 	return (
-		units.some((unit) => {
+		// every unit of the flat split is judged from the session cwd as well as wherever the walk puts it
+		[...walkUnits(command, ctx?.cwd), ...units.map((unit) => flatUnit(unit, ctx?.cwd))].some(({ unit, dirs, runs }) => {
+			const places = [...new Set([...dirs, ...runs])];
 			const gitObject = isGitObjectRead(unit);
 			const root = basename(unit[0] ?? "");
 			return unit.some((word, k) => {
@@ -3188,10 +3898,19 @@ export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 				const inert = quoted.has(word) && isNeverGlobbed(unit, k);
 				if (!quoted.has(word) && ((wideGlobs && /[*?[]/.test(word)) || (oddBracket && word.includes("[")))) return true;
 				return secretCandidates(templateFilePath(word), gitObject, root).some((w) => {
-					// a glob under ~ or $HOME is judged on the directory it names, like the same path without a glob
-					const expanded = expandHome(w, homedir(), ctx?.cwd);
 					const capped = !quoted.has(w);
-					return isSecretFile(w, ctx) || globMatchesSecretFile(expanded, capped) || (!inert && globMatchesSecretOnDisk(expanded, ctx, capped));
+					return places.some((dir) => {
+						const key = JSON.stringify([w, dir ?? null, capped, inert]);
+						let secret = judged.get(key);
+						if (secret === undefined) {
+							const at = dir ?? ctx?.cwd;
+							// a glob under ~ or $HOME is judged on the directory it names, like the same path without a glob
+							const expanded = expandHome(w, homedir(), at);
+							secret = isSecretFrom(w, dir, ctx) || globMatchesSecretFile(expanded, capped) || (!inert && globMatchesSecretOnDisk(expanded, { ...ctx, cwd: at }, capped));
+							judged.set(key, secret);
+						}
+						return secret;
+					});
 				});
 			});
 		}) || printsSecretVariable(command) || dumpsEnvironment(command) || printsCredentials(command, ctx)
@@ -3396,7 +4115,8 @@ function dumpsEnvironment(command: string): boolean {
  * `node`/`perl`/`ruby` one-liners that read the environment.
  */
 function printsCredentials(command: string, ctx?: SecretContext): boolean {
-	return scanUnits(command).some(([root = "", ...args]) => {
+	return walkUnits(command, ctx?.cwd).some(({ unit: [root = "", ...given], dirs }) => {
+		const args = [...given];
 		const name = basename(root) === "rtk" ? basename(args.shift() ?? "") : basename(root);
 		const words = args.filter((a) => !a.startsWith("-"));
 		const has = (...flags: string[]): boolean => args.some((a) => flags.includes(a.split("=")[0] ?? a));
@@ -3421,14 +4141,14 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 		if (name === "yarn" || name === "pnpm") return pair("config", "get") && words.slice(words.indexOf("get") + 1).some((word) => SECRET_ENV_NAME.test(word));
 		// BSD-style `e` shows each process's environment (`ps eww`, `ps auxe`); `-e` just lists every process
 		if (name === "ps") return words.some((word) => /^[auxwfe]*e[auxwfe]*$/.test(word));
-		if (/^(node|nodejs|bun|deno|perl|ruby)$/.test(name)) return args.some((a, k) => /^(-e|-p|--eval|--print|eval)$/.test(args[k - 1] ?? "") && (readsEnvironment(a) || namesSecretFile(a, ctx)));
+		if (/^(node|nodejs|bun|deno|perl|ruby)$/.test(name)) return args.some((a, k) => /^(-e|-p|--eval|--print|eval)$/.test(args[k - 1] ?? "") && (readsEnvironment(a) || dirs.some((dir) => namesSecretFile(a, dir, ctx))));
 		return false;
 	});
 }
 
 /** A quoted path in a one-liner that is a secret file. */
-function namesSecretFile(script: string, ctx?: SecretContext): boolean {
-	return [...script.matchAll(/(["'`])([^"'`\n]+)\1/g)].some((m) => !/\s/.test(m[2] ?? "") && isSecretFile(expandHome(m[2] ?? ""), ctx));
+function namesSecretFile(script: string, dir: Dir, ctx?: SecretContext): boolean {
+	return [...script.matchAll(/(["'`])([^"'`\n]+)\1/g)].some((m) => !/\s/.test(m[2] ?? "") && isSecretFrom(expandHome(m[2] ?? ""), dir, ctx));
 }
 
 /** A one-liner that dumps the environment, or reads a variable whose name looks like a credential. */
@@ -3441,11 +4161,144 @@ function readsEnvironment(script: string): boolean {
 	return false;
 }
 
+/** True when `echo`, `printf`, a here-string or an unquoted heredoc is given a credential-named variable. */
 function printsSecretVariable(command: string): boolean {
-	return scanUnits(maskLiteralDollars(command)).some(([root = "", ...args]) => {
-		if (!["echo", "printf"].includes(basename(root))) return false;
-		return args.some((arg) => [...arg.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => isSecretPrintName(m[1] ?? "")));
-	});
+	const echoed = scanUnits(maskLiteralDollars(command)).some(([root = "", ...args]) => ["echo", "printf"].includes(basename(root)) && args.some(namesSecretVariable));
+	return echoed || stdinCarriesSecretVariable(command);
+}
+
+function namesSecretVariable(text: string): boolean {
+	return [...text.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => isSecretPrintName(m[1] ?? ""));
+}
+
+/** The same through stdin, also on the lines a nested shell runs (`sh -c`, `eval`, `rtk run`, a heredoc fed to a shell). */
+function stdinCarriesSecretVariable(command: string, depth = 0): boolean {
+	if (!command.includes("<<")) return false;
+	const { texts, scripts } = stdinTexts(command);
+	if (texts.some(namesSecretVariable)) return true;
+	if (depth >= 4) return false;
+	for (const unit of scanUnits(command)) scripts.push(...nestedScripts(unit).filter((script) => script !== command));
+	return [...new Set(scripts)].some((script) => stdinCarriesSecretVariable(script, depth + 1));
+}
+
+/**
+ * `texts`: what bash expands and puts on a command's stdin, i.e. each here-string word and each body of a heredoc
+ * with an unquoted delimiter, with a `$` that is literal there replaced by U+0001. `scripts`: what a shell reads
+ * from stdin as code. Quoted text, comments and bodies are skipped, so a `<<<` written inside one is no operator.
+ */
+function stdinTexts(command: string): { texts: string[]; scripts: string[] } {
+	const texts: string[] = [];
+	const scripts: string[] = [];
+	// finding the reader rescans the line, so only text that could hold a here-string of its own is asked about
+	const keepScript = (script: string, at: number, after: number): void => {
+		if (script.includes("<<") && isShellRead(feedConsumer(command, at), PIPE_TO_SHELL.test(restOfLine(command, after)))) scripts.push(script);
+	};
+	const pending: Array<{ delimiter: string; stripTabs: boolean; expands: boolean; at: number; after: number }> = [];
+	// the quoting context: code, `$(…)` or backticks (which start unquoted again) and double quotes
+	const stack: Array<"code" | "(" | ")" | "`" | '"'> = ["code"];
+	let i = 0;
+	let wordStart = true;
+	while (i < command.length) {
+		const ch = command[i] ?? "";
+		const top = stack[stack.length - 1];
+		if (ch === "\\") {
+			i += 2;
+			wordStart = false;
+			continue;
+		}
+		if (ch === "$" && command[i + 1] === "(") {
+			stack.push(")");
+			i += 2;
+			wordStart = true;
+			continue;
+		}
+		if (ch === "`") {
+			if (top === "`") stack.pop();
+			else stack.push("`");
+			i++;
+			wordStart = true;
+			continue;
+		}
+		if (ch === '"') {
+			if (top === '"') stack.pop();
+			else stack.push('"');
+			i++;
+			wordStart = false;
+			continue;
+		}
+		if (top === '"') {
+			i++;
+			continue;
+		}
+		if (ch === "'") {
+			const ansi = command[i - 1] === "$";
+			for (i++; i < command.length && command[i] !== "'"; i++) if (ansi && command[i] === "\\") i++;
+			i++;
+			wordStart = false;
+			continue;
+		}
+		if (ch === "#" && wordStart) {
+			while (i < command.length && command[i] !== "\n") i++;
+			continue;
+		}
+		if (command.startsWith("<<<", i)) {
+			const word = stdinWord(command, i + 3);
+			texts.push(word.text);
+			keepScript(word.raw.replace(/^(['"])([\s\S]*)\1$/, "$2"), i, word.end);
+			// substitutions in the word are read again from here, so what they feed is seen too
+			i += 3;
+			wordStart = true;
+			continue;
+		}
+		if (command.startsWith("<<", i)) {
+			const stripTabs = command[i + 2] === "-";
+			const word = stdinWord(command, i + (stripTabs ? 3 : 2));
+			if (word.raw !== "") pending.push({ delimiter: word.raw.replace(/['"\\]/g, ""), stripTabs, expands: !/['"\\]/.test(word.raw), at: i, after: word.end });
+			i = word.end;
+			wordStart = false;
+			continue;
+		}
+		if (ch === "(") stack.push("(");
+		else if (ch === ")" && (top === "(" || top === ")")) stack.pop();
+		i++;
+		wordStart = " \t\n;&|()<>".includes(ch);
+		if (ch !== "\n") continue;
+		for (const { delimiter, stripTabs, expands, at, after } of pending.splice(0)) {
+			const body: string[] = [];
+			while (i < command.length) {
+				const end = command.indexOf("\n", i);
+				const line = command.slice(i, end === -1 ? command.length : end);
+				i = end === -1 ? command.length : end + 1;
+				if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) break;
+				body.push(line);
+			}
+			// quotes are plain text in a body; only a backslash makes a `$` literal
+			if (expands) texts.push(body.join("\n").replace(/\\[\s\S]/g, "\u0001"));
+			keepScript(body.join("\n"), at, after);
+		}
+	}
+	return { texts, scripts };
+}
+
+/** The word after a `<<` or `<<<` operator: as written, and with its literal `$` masked. */
+function stdinWord(command: string, from: number): { raw: string; text: string; end: number } {
+	let start = from;
+	while (command[start] === " " || command[start] === "\t") start++;
+	let quote: string | undefined;
+	let depth = 0;
+	let end = start;
+	for (; end < command.length; end++) {
+		const ch = command[end] ?? "";
+		if (ch === "\\" && quote !== "'") end++;
+		else if (quote !== undefined) {
+			if (ch === quote) quote = undefined;
+		} else if (ch === "'" || ch === '"') quote = ch;
+		else if (ch === "(" && (depth > 0 || command[end - 1] === "$")) depth++;
+		else if (ch === ")" && depth > 0) depth--;
+		else if (depth === 0 && " \t\n;&|<>()`".includes(ch)) break;
+	}
+	const raw = command.slice(start, end);
+	return { raw, text: maskLiteralDollars(raw), end };
 }
 
 /** Commands whose arguments are not paths they read. */
@@ -3467,45 +4320,55 @@ const NON_READING_COMMANDS = new Set(["echo", "printf", "which", "type", "comman
 export function outsideCwdReadPaths(command: string, ctx: PathContext): string[] {
 	const found = new Set<string>();
 	const quoted = quotedLiteralWords(command);
-	// units run in order: a `cd` changes which directory later relative words name
-	let cwd: string | undefined = ctx.cwd;
-	for (const [root, ...args] of scanUnits(command)) {
+	const outside = (path: string): boolean => isOutsideCwdRead(path, ctx);
+	// every unit of the flat split is judged from the session cwd as well as wherever the walk puts it
+	for (const { unit, dirs } of [...walkUnits(command, ctx.cwd), ...scanUnits(command).map((flat) => flatUnit(flat, ctx.cwd))]) {
+		const [root, ...args] = unit;
 		if (root === undefined) continue;
 		const name = basename(root);
 		if (DIR_CHANGERS.has(name)) {
 			// `cd ~root` or `cd ~-` enters another account's directory: an outside read whatever follows
 			const target = args.find((a) => !a.startsWith("-") || a === "-");
 			if (target !== undefined && otherUserTilde(target)) found.add(target);
-			cwd = changedDir(name, args, cwd);
 			continue;
 		}
 		if (NON_READING_COMMANDS.has(name)) continue;
-		// the command runs outside the cwd (after a `cd`): the directory it reads in
-		if (cwd !== undefined && !isSamePath(cwd, ctx.cwd, ctx.cwd) && isOutsideCwdRead(cwd, ctx)) found.add(cwd);
-		for (const typed of args) {
-			const arg = templateFilePath(typed);
-			const raw = arg.startsWith("-") ? arg.slice(arg.indexOf("=") + 1) : arg;
-			// another account's home is outside whether or not the path exists here
-			if (otherUserTilde(raw)) {
-				found.add(raw);
-				continue;
-			}
-			// $HOME is expanded first, so `$HOME/x` is judged like `~/x`; a `..` segment can climb out of the cwd anywhere in the word
-			const value = expandHome(raw, homedir(), cwd);
-			// a glob is outside when the directory above its first glob character is (`/etc/pass*`); its matches are not walked
-			const dir = /[*?[{]/.test(value) ? globDirectory(value) : undefined;
-			if (dir !== undefined && cwd !== undefined && isOutsideCwdRead(resolvePath(dir, cwd), ctx)) found.add(value);
-			else if (/^(\/|~|\.\.)|(^|\/)\.\.(\/|$)/.test(value) && isOutsideCwdRead(value, ctx)) found.add(value);
-			// a path or glob inside the project can still be, or match, a link that leads out of it
-			// (a path that is itself outside is the case above, or the `cd` directory already reported)
-			else if (cwd !== undefined && !arg.startsWith("-") && isInside(resolve(cwd), resolve(ctx.cwd))) {
-				const here: string = cwd;
-				const leadsOut = (path: string): boolean => isInside(resolvePath(path, here), resolve(ctx.cwd)) && isOutsideCwdRead(resolvePath(path, here), ctx);
-				if (/[*?[{]/.test(arg)) {
-					const matches = expandGlob(arg, cwd, !quoted.has(arg));
-					if (matches === null) found.add(arg);
-					else for (const match of matches) if (leadsOut(match)) found.add(match);
-				} else if (lstatOk(resolvePath(arg, cwd)) && leadsOut(arg)) found.add(arg);
+		// every directory it may run in: a `cd` that may not run, or may fail, leaves the shell where it was
+		for (const dir of dirs) {
+			const from = dir ?? ctx.cwd;
+			const moved = dir !== undefined && !isSamePath(dir, ctx.cwd, ctx.cwd);
+			// the command runs outside the cwd (after a `cd`): the directory it reads in
+			const away = moved && outside(dir);
+			// a loop header or closing word runs nothing there: only where the line lands, as for outsideRunTargets
+			if (away && (dir === dirs[0] || !CLOSING_WORDS.has(name))) found.add(dir);
+			// a relative word is reported as the path it names, so a grant is offered for the right directory
+			const shown = (value: string): string => (from === ctx.cwd || /^[/~]/.test(value) ? value : resolve(from, value));
+			for (const typed of args) {
+				const arg = templateFilePath(typed);
+				const raw = arg.startsWith("-") ? arg.slice(arg.indexOf("=") + 1) : arg;
+				// another account's home is outside whether or not the path exists here
+				if (otherUserTilde(raw)) {
+					found.add(raw);
+					continue;
+				}
+				// $HOME is expanded first, so `$HOME/x` is judged like `~/x`; a `..` segment can climb out of the cwd anywhere in the word
+				const value = expandHome(raw, homedir(), from);
+				// a glob is outside when the directory above its first glob character is (`/etc/pass*`); its matches are not walked
+				const globbed = /[*?[{]/.test(value) ? globDirectory(value) : undefined;
+				const physical = globbed === undefined ? physicalPath(value, from) : undefined;
+				if (globbed !== undefined && dir !== undefined && outside(resolvePath(globbed, dir))) found.add(shown(value));
+				else if (/^(\/|~|\.\.)|(^|\/)\.\.(\/|$)/.test(value) && outside(resolvePath(value, from))) found.add(shown(value));
+				else if (physical !== undefined && outside(physical)) found.add(physical);
+				// a relative path or glob can still be, or match, a link that leads out
+				// (a directory that is itself outside is already reported)
+				else if (dir !== undefined && !away && !arg.startsWith("-")) {
+					const leadsOut = (path: string): boolean => outside(resolvePath(path, dir));
+					if (/[*?[{]/.test(arg)) {
+						const matches = expandGlob(arg, dir, !quoted.has(arg));
+						if (matches === null) found.add(shown(arg));
+						else for (const match of matches) if (leadsOut(match)) found.add(shown(match));
+					} else if (lstatOk(resolvePath(arg, dir)) && leadsOut(arg)) found.add(shown(arg));
+				}
 			}
 		}
 	}
@@ -3667,13 +4530,13 @@ export function bashWritesInsideArtifactDirs(command: string, ctx: PathContext):
 			if (!Array.isArray(blocker.targets) || blocker.targets.length === 0) return false;
 			for (const target of blocker.targets) {
 				if (HARMLESS_DEVICES.has(target.word)) continue;
-				if (!targetIsArtifactLiteral(target, ctx, dirs[k])) return false;
+				if (!targetIsArtifactLiteral(target, ctx, dirs[k][0] ?? null)) return false;
 				wrote = true;
 			}
 			continue;
 		}
 		// neither read-only nor a write: only a `cd` into an artifact dir passes
-		if (!isArtifactDirChange(segment, ctx, dirs[k])) return false;
+		if (!isArtifactDirChange(segment, ctx, dirs[k][0] ?? null)) return false;
 	}
 	return wrote;
 }
@@ -3697,54 +4560,131 @@ function withoutLeaders(segment: Segment): Segment {
 	return k === 0 ? segment : { argv: segment.argv.slice(k), globs: segment.globs.slice(k) };
 }
 
+/** `$(pwd)` and `$(echo <word>)` written out, so that a word or redirect target holding one can be read. */
+function foldSubstitutions(command: string): string {
+	return command.replace(/\$\(\s*(?:(pwd(?: -[LP])?)|echo\s+([A-Za-z0-9_./~+@:,=][A-Za-z0-9_./~+@:,=-]*))\s*\)|`\s*(?:(pwd)|echo\s+([A-Za-z0-9_./~+@:,=][A-Za-z0-9_./~+@:,=-]*))\s*`/g, (_all, pwd?: string, word?: string, tickPwd?: string, tickWord?: string) => (pwd ?? tickPwd) !== undefined ? "$PWD" : (word ?? tickWord ?? ""));
+}
+
 /**
- * Literal targets of write commands and redirects with the given problem
- * (outside the project, or a protected path), including those in `$(…)`,
- * `sh -c`, `eval` and compound bodies.
+ * Literal targets of write commands and redirects with the given problem (outside the project, or a protected
+ * path). Two readings, each only adding: the line as a flat sequence of commands (substitutions and nested shells
+ * judged from the session cwd), and once through walkUnits, which already holds every nested command with the
+ * directories it may run in.
  */
-function bashWriteTargets(command: string, ctx: PathContext, want: TargetProblem, depth = 0, resolved?: string[]): string[] {
+function bashWriteTargets(command: string, ctx: PathContext, want: TargetProblem, resolved?: string[]): string[] {
+	if (command.trim() === "" || command.trim().length > MAX_COMMAND_LENGTH) return [];
+	const trimmed = withoutInputTargets(command.trim());
+	const found = flatWriteTargets(trimmed, ctx, want, 0, resolved);
+	const line = foldSubstitutions(maskForAnalysis(trimmed, scratchOf(ctx)));
+	// the protected-path scan of the whole line reads redirect targets from the cwd only, and as text
+	if (want === "outside" || want === "protected") found.push(...redirectTargets(line, ctx, want, pairable(trimmed)));
+	const judged = new Set<string>();
+	for (const { unit, dirs } of walkUnits(line, ctx.cwd)) {
+		for (const dir of dirs) {
+			const key = JSON.stringify([unit, dir ?? null]);
+			if (judged.has(key)) continue;
+			judged.add(key);
+			// the walk drops quoting, so a word that could expand counts as unchecked (the flat pass judged the quoted ones)
+			judgeWrite({ argv: unit, globs: unit.map((word) => /[$*?[{]/.test(word.replace(/^\$PWD(?=\/|$)/, ""))) }, dir ?? null, ctx, want, found, resolved);
+		}
+	}
+	return [...new Set(found)];
+}
+
+/** A line judged redirect by redirect (redirectPlaces): one that substitutes or feeds stdin is judged as a whole, before and after it is rewritten. */
+function pairable(command: string): boolean {
+	return !/\$\(|`|<</.test(command);
+}
+
+/**
+ * The line without its input redirections (`< file`, `0<file`): what they name is read, never written. Quoted text
+ * (a nested script too) stays, and so does a line with a heredoc, `$'…'`, or a substitution inside quotes.
+ */
+function withoutInputTargets(command: string): string {
+	if (!command.includes("<") || command.includes("<<") || command.includes("$'")) return command;
+	let out = "";
+	let i = 0;
+	while (i < command.length) {
+		const ch = command[i] ?? "";
+		let end = i + 1;
+		if (ch === "\\") end = i + 2;
+		else if (ch === "'" || ch === '"') {
+			end = i + 1;
+			while (end < command.length && command[end] !== ch) end += ch === '"' && command[end] === "\\" ? 2 : 1;
+			end++;
+			if (ch === '"' && /\$\(|`/.test(command.slice(i, end))) return command;
+		} else if (ch === "#" && /(^|[\s;&|()])$/.test(out)) {
+			const newline = command.indexOf("\n", i);
+			end = newline === -1 ? command.length : newline;
+		} else if (ch === "<" && !/^[<(>&]/.test(command.slice(i + 1))) {
+			const target = /^<[ \t]*(?:'[^']*'|"[^"$`\\]*"|[^\s;&|<>()'"`\\]+)(?=$|[\s;&|<>)])/.exec(command.slice(i));
+			if (target !== null) {
+				out = `${out.replace(/(^|[\s;&|()])\d+$/, "$1")} `;
+				i += target[0].length;
+				continue;
+			}
+		}
+		out += command.slice(i, end);
+		i = end;
+	}
+	return out;
+}
+
+/** A directory nobody knows (`cd "$X"`, `cd -`, `cd "$X/.."`): a protected name there is also judged as the plain spelling (PROT-1). */
+function unknownProtected(want: TargetProblem, dir: string | null | undefined): boolean {
+	return want === "protected" && (dir === null || dir?.startsWith("/~") === true);
+}
+
+/** Adds the targets of one simple command run in `dir` that have the problem `want`. */
+function judgeWrite(segment: Segment, dir: string | null | undefined, ctx: PathContext, want: TargetProblem, found: string[], resolved?: string[]): void {
+	// an undefined `dir` is the session cwd
+	if (unknownProtected(want, dir)) judgeWrite(segment, undefined, ctx, want, found, resolved);
+	let blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
+	if (blocker !== undefined && blocker.effect !== "write") {
+		// `git -c x=y init ~/d` is refused for its flag; it still writes the path it names
+		const stripped = stripPrefixes(segment.argv, segment.globs, true);
+		const [root, ...args] = stripped?.argv ?? [];
+		const named = root === undefined ? undefined : namedWriteTargets(basename(root), args, (stripped?.globs ?? []).slice(1));
+		if (named !== undefined) blocker = writeBlock("writes", basename(root ?? ""), named);
+	}
+	if (blocker?.effect !== "write" || !Array.isArray(blocker.targets)) return;
+	const scratch = scratchOf(ctx);
+	const landed = landingTargets(blocker, ctx.cwd, dir, scratch);
+	if (want === "outside" && landed.throughLinks !== undefined) found.push(landed.throughLinks.path);
+	for (const target of [...blocker.targets, ...landed.extra]) {
+		if (targetProblem(target, ctx.cwd, dir, scratchForWriter(blocker.label, scratch)) !== want) continue;
+		if (want === "protected" || !(inRunDir(target.word, ctx, dir, true) || (blocker.label !== "ln" && autoWritableWord(target.word, ctx, dir)))) {
+			found.push(target.word);
+			if (dir !== null && !/[$`*?[{]/.test(target.word)) resolved?.push(resolvePath(target.word, dir ?? ctx.cwd));
+		}
+	}
+}
+
+/** The flat reading of bashWriteTargets, including `$(…)`, `sh -c`, `eval` and compound bodies. */
+function flatWriteTargets(command: string, ctx: PathContext, want: TargetProblem, depth: number, resolved?: string[]): string[] {
 	const trimmed = command.trim();
 	if (trimmed === "" || trimmed.length > MAX_COMMAND_LENGTH || depth > 4) return [];
 	const { text, inner } = unsubstituted(maskForAnalysis(trimmed, scratchOf(ctx)));
 	// a substitution runs its own commands: judged like a line of their own
-	const found: string[] = inner.flatMap((script) => bashWriteTargets(script, ctx, want, depth + 1, resolved));
-	// protected redirect targets are caught by the protected-path scan of the whole line
-	if (want === "outside") found.push(...redirectOutsideTargets(text, ctx));
+	const found: string[] = inner.flatMap((script) => flatWriteTargets(script, ctx, want, depth + 1, resolved));
+	if (want === "outside" || want === "protected") found.push(...redirectTargets(text, ctx, want, pairable(trimmed)));
 	const parsed = tokenize(text, scratchOf(ctx));
 	// a line the tokenizer refuses (functions, `case`, subshells) is read loosely
 	const tokens = (parsed ?? scanUnits(text).map((argv) => ({ argv, globs: argv.map(() => false) }))).map(withoutLeaders);
 	const dirs = segmentDirs(tokens, ctx.cwd);
 	// a command a launcher runs (`env cp a /etc/x`, `ionice cp a /etc/x`) is judged the same way
 	const judge = (segment: Segment, dir: string | null | undefined, level: number): void => {
-		let blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx));
-		if (blocker !== undefined && blocker.effect !== "write") {
-			// `git -c x=y init ~/d` is refused for its flag; it still writes the path it names
-			const stripped = stripPrefixes(segment.argv, segment.globs, true);
-			const [root, ...args] = stripped?.argv ?? [];
-			const named = root === undefined ? undefined : namedWriteTargets(basename(root), args, (stripped?.globs ?? []).slice(1));
-			if (named !== undefined) blocker = writeBlock("writes", basename(root ?? ""), named);
-		}
-		if (blocker?.effect === "write" && Array.isArray(blocker.targets)) {
-			const scratch = scratchOf(ctx);
-			const landed = landingTargets(blocker, ctx.cwd, dir, scratch);
-			if (want === "outside" && landed.throughLinks !== undefined) found.push(landed.throughLinks.path);
-			for (const target of [...blocker.targets, ...landed.extra]) {
-				if (targetProblem(target, ctx.cwd, dir, scratchForWriter(blocker.label, scratch)) !== want) continue;
-				if (want === "protected" || !(inRunDir(target.word, ctx, dir, true) || (blocker.label !== "ln" && autoWritableWord(target.word, ctx, dir)))) {
-					found.push(target.word);
-					if (dir !== null && !/[$`*?[{]/.test(target.word)) resolved?.push(resolvePath(target.word, dir ?? ctx.cwd));
-				}
-			}
-		}
+		judgeWrite(segment, dir, ctx, want, found, resolved);
 		const [root = "", ...args] = segment.argv;
 		if (parsed !== null && (SHELLS.has(basename(root)) || root === "eval")) {
-			for (const script of nestedScripts([root, ...args])) found.push(...bashWriteTargets(script, ctx, want, depth + 1, resolved));
+			for (const script of nestedScripts([root, ...args])) found.push(...flatWriteTargets(script, ctx, want, depth + 1, resolved));
 		}
 		if (level < 4) for (const argv of runnerInner(segment.argv)) judge({ argv, globs: argv.map(() => false) }, dir, level + 1);
 	};
-	for (const [k, segment] of tokens.entries()) judge(segment, dirs[k], 0);
+	for (const [k, segment] of tokens.entries()) judge(segment, dirs[k]?.[0] ?? null, 0);
 	for (const { words, dir } of xargsFed(trimmed, ctx, (name) => name === "touch" || name === "tee" || name === "mkdir")) {
-		for (const word of words ?? []) if (targetProblem({ word, glob: false }, ctx.cwd, dir ?? null, scratchOf(ctx)) === want) found.push(word);
+		const places = unknownProtected(want, dir ?? null) ? [null, undefined] : [dir ?? null];
+		for (const word of words ?? []) if (places.some((at) => targetProblem({ word, glob: false }, ctx.cwd, at, scratchOf(ctx)) === want)) found.push(word);
 	}
 	return [...new Set(found)];
 }
@@ -3768,24 +4708,11 @@ function unsubstituted(command: string): { text: string; inner: string[] } {
 	return { text, inner };
 }
 
-/**
- * Every simple command of `command` with the directory it runs in (the
- * session cwd, moved by earlier `cd`/`pushd`; undefined after one that can't
- * be resolved), like isDangerousCommand walks them.
- */
-function unitsWithDirs(command: string, ctx: PathContext): Array<{ unit: string[]; dir: string | undefined }> {
-	let dirs: Array<string | undefined> = [ctx.cwd];
-	const out: Array<{ unit: string[]; dir: string | undefined }> = [];
-	const made = new Set<string>();
-	for (const unit of scanUnits(command)) {
-		const root = basename(unit[0] ?? "");
-		if (DIR_CHANGERS.has(root)) dirs = possibleDirs(root, unit.slice(1), dirs, made);
-		else {
-			for (const dir of dirs) out.push({ unit, dir });
-			noteMade(unit, dirs, made);
-		}
-	}
-	return out;
+/** walkUnits without the directory changes themselves: one entry per command and directory it may start in. */
+export function unitsWithDirs(command: string, ctx: PathContext): Array<{ unit: string[]; dir: Dir }> {
+	return walkUnits(command, ctx.cwd)
+		.filter(({ unit }) => !DIR_CHANGERS.has(basename(unit[0] ?? "")))
+		.flatMap(({ unit, dirs }) => dirs.map((dir) => ({ unit, dir })));
 }
 
 // ---------------------------------------------------------------------------
@@ -3888,11 +4815,11 @@ export function newTempEntries(command: string | undefined, path: string | undef
 	const strict: PathContext = { ...ctx, tempEntries: undefined };
 	const targets: string[] = [];
 	if (command !== undefined) {
-		bashWriteTargets(command, strict, "outside", 0, targets);
+		bashWriteTargets(command, strict, "outside", targets);
 		// redirect targets: relative ones are read from the one directory the command's units run in
 		const dirs = [...new Set(unitsWithDirs(command, ctx).map((unit) => unit.dir))];
 		const from = dirs.length === 1 ? dirs[0] : undefined;
-		for (const word of redirectOutsideTargets(command, strict)) {
+		for (const word of redirectTargets(command, strict, "outside")) {
 			if (/^[/~]/.test(word)) targets.push(resolvePath(word, ctx.cwd));
 			else if (from !== undefined) targets.push(resolvePath(word, from));
 		}
@@ -3908,23 +4835,6 @@ export function newTempEntries(command: string | undefined, path: string | undef
 // Commands run in another directory (auto mode asks)
 // ---------------------------------------------------------------------------
 
-/** Runners whose flag moves the directory they work in: `git -C d`, `make -C d`, `npm --prefix d`. */
-const DIR_FLAGS: Record<string, readonly string[]> = { git: ["-C"], make: ["-C", "--directory"], env: ["-C", "--chdir"], npm: ["--prefix"], pnpm: ["-C", "--dir"], yarn: ["--cwd"] };
-
-function flaggedDir(unit: readonly string[], dir: string | undefined): string | undefined {
-	const flags = DIR_FLAGS[basename(unit[0] ?? "")];
-	if (flags === undefined) return dir;
-	let at = dir;
-	for (let i = 1; i < unit.length; i++) {
-		const word = unit[i] ?? "";
-		const flag = flags.find((f) => word === f || word.startsWith(`${f}=`));
-		if (flag === undefined) continue;
-		const value = word === flag ? unit[++i] : word.slice(flag.length + 1);
-		if (value !== undefined && !/[$*?[{`]/.test(value) && at !== undefined) at = resolvePath(value, at);
-	}
-	return at;
-}
-
 /** True when `path` is in the project (the cwd, or the git repository it is in), the scratch dir, the OS temp dir or a directory granted for running. */
 function isRunnableDir(path: string, ctx: PathContext): boolean {
 	const real = realpathLoose(path);
@@ -3936,6 +4846,8 @@ function isRunnableDir(path: string, ctx: PathContext): boolean {
 	if (scratch !== undefined && isInsideScratch(path, scratch)) return true;
 	return (ctx.outsideRunDirs ?? []).some((dir) => isInside(real, dir));
 }
+
+const CLOSING_WORDS = new Set(["for", "select", "case", "esac", "done", "fi"]);
 
 /**
  * Directories outside the project where a command that is not read-only runs
@@ -3953,11 +4865,16 @@ export function outsideRunTargets(command: string, ctx: PathContext): string[] {
 		const at = resolvePath(word, ctx.cwd);
 		if (isDirectory(at) && !isRunnableDir(at, ctx)) found.add(realpathLoose(at));
 	}
-	for (const { unit, dir } of unitsWithDirs(command, ctx)) {
-		const at = flaggedDir(unit, dir);
-		if (at === undefined || isRunnableDir(at, ctx)) continue;
-		// git is judged as if the repository were granted: a `log` or `status` there stays a read
-		if (segmentBlocker({ argv: [...unit], globs: unit.map(() => false) }, ctx.cwd, scratchOf(ctx), false, at, undefined, [at]) !== undefined) found.add(realpathLoose(at));
+	for (const { unit, dirs, runs } of walkUnits(command, ctx.cwd)) {
+		if (DIR_CHANGERS.has(basename(unit[0] ?? ""))) continue;
+		// a loop header or closing word runs nothing: it is judged only where the line lands, not where a skipped `cd` could leave it
+		// `make -C "$X"` goes somewhere unknown from where it starts: starting outside still counts
+		const places = runs.includes(undefined) ? [...new Set([...runs, ...dirs])] : runs;
+		for (const at of CLOSING_WORDS.has(unit[0] ?? "") ? places.slice(0, 1) : places) {
+			if (at === undefined || isRunnableDir(at, ctx)) continue;
+			// git is judged as if the repository were granted: a `log` or `status` there stays a read
+			if (segmentBlocker({ argv: [...unit], globs: unit.map(() => false) }, ctx.cwd, scratchOf(ctx), false, at, undefined, [at]) !== undefined) found.add(realpathLoose(at));
+		}
 	}
 	return [...found];
 }
@@ -4134,7 +5051,8 @@ function xargsFed(command: string, ctx: PathContext, wanted: (name: string) => b
 	const out: Array<{ name: string; words: string[] | undefined; dir: string | undefined }> = [];
 	const tokens = command.includes("xargs") ? lexLine(command) : null;
 	if (tokens === null) return out;
-	let dir: string | undefined = ctx.cwd;
+	let state: DirState = { dirs: [ctx.cwd], made: new Set() };
+	const subshells: DirState[] = [];
 	let stages: string[][] = [[]];
 	const flush = (): void => {
 		for (const [k, stage] of stages.entries()) {
@@ -4152,10 +5070,9 @@ function xargsFed(command: string, ctx: PathContext, wanted: (name: string) => b
 				words = producedPaths(producer);
 				break;
 			}
-			out.push({ name, words, dir });
+			for (const dir of state.dirs) out.push({ name, words, dir });
 		}
-		const first = stages.length === 1 ? stages[0] : undefined;
-		if (first !== undefined && DIR_CHANGERS.has(basename(first[0] ?? ""))) dir = changedDir(basename(first[0] ?? ""), first.slice(1), dir);
+		if (stages.length === 1) stepDirs(stripPrefixes(stages[0] ?? [], [], false)?.argv ?? [], state);
 		stages = [[]];
 	};
 	for (const token of tokens) {
@@ -4163,6 +5080,8 @@ function xargsFed(command: string, ctx: PathContext, wanted: (name: string) => b
 		else if ("op" in token) {
 			if (token.op === "|" || token.op === "|&") stages.push([]);
 			else flush();
+			if (token.op === "(") subshells.push({ ...state });
+			else if (token.op === ")") state = subshells.pop() ?? state;
 		}
 	}
 	flush();
@@ -4882,7 +5801,7 @@ function pipedListSearches(command: string, ctx: PathContext): ListSearch[] {
 		return mayList ? [{ roots: [undefined], scan: treeScan(), pipe: true }] : [];
 	}
 	const cmds = lineCommands(tokens);
-	const changesDir = scanUnits(command).some((unit) => DIR_CHANGERS.has(basename(unit[0] ?? "")));
+	const changesDir = walkUnits(command, ctx.cwd).some(({ unit, dirs }) => DIR_CHANGERS.has(basename(unit[0] ?? "")) || dirs.some((dir) => dir !== ctx.cwd));
 	const rootsOf = (words: string[]): Array<string | undefined> =>
 		words.flatMap((word) => (changesDir || /[$`]/.test(word) ? [undefined] : expandSearchRoot(word, ctx.cwd)));
 	// the search a list-making command is, or undefined for any other command
@@ -4925,24 +5844,30 @@ function pipedListSearches(command: string, ctx: PathContext): ListSearch[] {
 }
 
 /**
- * Literal redirection targets that are outside the project (`> f`, `>> f`, `&> f`, `>| f`, `2> f`), judged from
- * the cwd and every directory a unit runs in (a `cd` moves them). /dev/null, fd duplications and unresolvable
- * targets are not outside.
+ * Literal redirection targets that are outside the project or protected (`> f`, `>> f`, `&> f`, `>| f`, `2> f`).
+ * With `pair`, each is judged where the shell opens it (redirectPlaces); otherwise, or when that can't be told,
+ * from the cwd and every directory a unit runs in (a `cd` moves them). /dev/null, fd duplications and
+ * unresolvable targets are neither.
  */
-function redirectOutsideTargets(command: string, ctx: PathContext): string[] {
+function redirectTargets(command: string, ctx: PathContext, want: "outside" | "protected", pair = false): string[] {
 	const tokens = lexLine(command);
 	const targets = tokens === null ? redirectTextTargets(command) : tokens.flatMap((token) => ("redirect" in token ? [token.redirect] : []));
 	if (targets.length === 0) return [];
-	const dirs = [...new Set<string | null | undefined>([ctx.cwd, ...unitsWithDirs(command, ctx).map((unit) => unit.dir ?? null)])];
+	const places = pair ? redirectPlaces(command, ctx.cwd) : undefined;
+	const line = places === undefined ? [...new Set<Dir>([ctx.cwd, ...unitsWithDirs(command, ctx).map((unit) => unit.dir)])] : [];
 	const judged = new Map<string, boolean>();
-	const outside = (target: string): boolean => {
-		const known = judged.get(target);
-		if (known !== undefined) return known;
-		const result = dirs.some((dir) => targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === "outside" && !inRunDir(target, ctx, dir, true) && !autoWritableWord(target, ctx, dir));
-		judged.set(target, result);
-		return result;
-	};
-	return targets.filter((target) => target !== "/dev/null" && outside(target));
+	const outside = (target: string, dirs: readonly Dir[]): boolean =>
+		dirs.some((from) => {
+			const dir = from ?? null;
+			const key = JSON.stringify([target, dir]);
+			let result = judged.get(key);
+			if (result === undefined) {
+				result = targetProblem({ word: target, glob: false }, ctx.cwd, dir, scratchOf(ctx)) === want && (want === "protected" ? !isSubagentArtifactPath(resolvePath(target, dir ?? ctx.cwd), ctx) : !inRunDir(target, ctx, dir, true) && !autoWritableWord(target, ctx, dir));
+				judged.set(key, result);
+			}
+			return result;
+		});
+	return (places ?? targets.map((target) => ({ target, dirs: line }))).filter(({ target, dirs }) => target !== "/dev/null" && outside(target, dirs)).map(({ target }) => target);
 }
 
 /**
@@ -4951,7 +5876,7 @@ function redirectOutsideTargets(command: string, ctx: PathContext): string[] {
  */
 function redirectTextTargets(command: string): string[] {
 	const targets: string[] = [];
-	for (const match of command.matchAll(/(?:^|[\s;&|(])(?:\d*|&)>>?\|?\s*([^\s;&|<>()]+)/g)) {
+	for (const match of command.matchAll(/(?:^|[\s;&|(`])(?:\d*|&)>>?\|?\s*([^\s;&|<>()`]+)/g)) {
 		const target = (match[1] ?? "").replace(/['"]/g, "");
 		if (target !== "") targets.push(target);
 	}
@@ -5046,7 +5971,7 @@ export function secretUploads(command: string, ctx: PathContext): string[] {
 		const files = name === "curl" ? curlUploadFiles(unit.slice(1)) : name === "wget" ? wgetUploadFiles(unit.slice(1)) : [];
 		for (const file of files) {
 			const path = expandHome(file);
-			if (isSecretFile(path, { cwd: dir, agentDir: ctx.agentDir }) || globMatchesSecretFile(path)) found.push(file);
+			if (isSecretFile(path, { cwd: dir, agentDir: ctx.agentDir }) || endsLikeHomeSecret(path, dir) || globMatchesSecretFile(path)) found.push(file);
 		}
 	}
 	return found;
@@ -5264,9 +6189,11 @@ export function deriveCommandPrefixes(command: string, ctx: PathContext): string
 		const blocker = segmentBlocker(segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos);
 		if (blocker === undefined) continue;
 		// exec can't be covered; a write is offered only when this call's targets stay in the project
-		if (blocker.effect === "exec" || writeProblem(blocker, ctx.cwd, dirs[k], scratchOf(ctx)) !== undefined) return undefined;
+		if (blocker.effect === "exec" || writeProblem(blocker, ctx.cwd, dirs[k][0] ?? null, scratchOf(ctx)) !== undefined) return undefined;
 		const stripped = stripPrefixes(segment.argv, segment.globs, true);
 		if (stripped === null || stripped.argv.length === 0) return undefined;
+		// a rule never covers a command run elsewhere, so none is offered for it
+		if (!runsAtHome(canonicalize(stripped.argv), dirs[k], ctx.cwd, scratchOf(ctx), ctx.gitRepos)) return undefined;
 		if (isDangerousUnit(stripped.argv, ctx, ctx.cwd) || isPrivilegedUnit(stripped.argv)) return undefined;
 		const prefix = prefixFor(stripped.argv);
 		if (prefix === undefined) return undefined;
@@ -5320,11 +6247,11 @@ export function patternLadder(command: string, ctx: PathContext): PatternChoice[
 	const tokens = tokenize(maskForAnalysis(trimmed, scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return undefined;
 	const dirs = segmentDirs(tokens, ctx.cwd);
-	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, scratchOf(ctx), undefined, ctx.gitRepos) ? [] : [{ segment, dir: dirs[k] }]));
+	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, scratchOf(ctx), undefined, ctx.gitRepos, dirs[k][0]) ? [] : [{ segment, dir: dirs[k][0] ?? null, dirs: dirs[k] }]));
 	if (needing.length !== 1) return undefined;
 	const blocker = segmentBlocker(needing[0].segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos);
 	const stripped = stripPrefixes(needing[0].segment.argv, needing[0].segment.globs, true);
-	if (stripped === null || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, scratchOf(ctx)) !== undefined)) return undefined;
+	if (stripped === null || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, scratchOf(ctx)) !== undefined) || !runsAtHome(canonicalize(stripped.argv), needing[0].dirs, ctx.cwd, scratchOf(ctx), ctx.gitRepos)) return undefined;
 	const suffix = blocker?.effect === "write" ? INSIDE_ONLY : "";
 	const argv = canonicalize(stripped.argv);
 	const globs = stripped.globs.slice(stripped.argv.length - argv.length);
@@ -5358,12 +6285,12 @@ export function exactRuleTokens(command: string, ctx: PathContext): string[] | u
 	const tokens = tokenize(maskForAnalysis(trimmed, scratchOf(ctx)), scratchOf(ctx));
 	if (tokens === null) return undefined;
 	const dirs = segmentDirs(tokens, ctx.cwd);
-	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, scratchOf(ctx), undefined, ctx.gitRepos) ? [] : [{ segment, dir: dirs[k] }]));
+	const needing = normalizeGitSegments(tokens, ctx.cwd, ctx.gitRepos).flatMap((segment, k) => (isReadOnlySegment(segment, ctx.cwd, scratchOf(ctx), undefined, ctx.gitRepos, dirs[k][0]) ? [] : [{ segment, dir: dirs[k][0] ?? null, dirs: dirs[k] }]));
 	if (needing.length !== 1) return undefined;
 	const blocker = segmentBlocker(needing[0].segment, ctx.cwd, scratchOf(ctx), false, undefined, undefined, ctx.gitRepos);
 	const stripped = stripPrefixes(needing[0].segment.argv, needing[0].segment.globs, true);
 	// removals never get a rule (privilege and the file-format checks are parseRule's call)
-	if (stripped === null || isRemoval(stripped.argv) || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, scratchOf(ctx)) !== undefined)) return undefined;
+	if (stripped === null || isRemoval(stripped.argv) || blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, ctx.cwd, needing[0].dir, scratchOf(ctx)) !== undefined) || !runsAtHome(canonicalize(stripped.argv), needing[0].dirs, ctx.cwd, scratchOf(ctx), ctx.gitRepos)) return undefined;
 	const argv = canonicalize(stripped.argv);
 	// a token with spaces or shell characters (a quoted argument) can't be
 	// written as a rule body that tokenizes back to the same command
@@ -5514,7 +6441,12 @@ export function isCoveredByPrefixes(command: string, prefixes: readonly (readonl
 	if (tokens === null || tokens.length === 0) return false;
 	const segments = normalizeGitSegments(tokens, cwd, gitRepos);
 	const dirs = segmentDirs(tokens, cwd);
-	if (!segments.every((segment, k) => isReadOnlySegment(segment, cwd, scratch, fetchHosts, gitRepos) || isCoveredSegment(segment, prefixes, cwd, exact, scratch, dirs[k], gitRepos))) return false;
+	if (!segments.every((segment, k) => isReadOnlySegment(segment, cwd, scratch, fetchHosts, gitRepos, dirs[k][0]) || isCoveredSegment(segment, prefixes, cwd, exact, scratch, dirs[k], gitRepos))) return false;
+	// the tokenizer drops the operators: the walk knows which `cd` may not have happened before a write
+	for (const { unit, dirs: places } of walkUnits(trimmed, cwd)) {
+		const blocker = segmentBlocker({ argv: unit, globs: unit.map(() => false) }, cwd, scratch, false, places[0], undefined, gitRepos);
+		if (blocker?.effect === "write" && places.some((dir) => writeProblem(blocker, cwd, dir ?? null, scratch) !== undefined)) return false;
+	}
 	return !gitRunsInOtherRepo(segments, cwd, true, gitRepos);
 }
 
@@ -5525,22 +6457,17 @@ export function isCoveredByPrefixes(command: string, prefixes: readonly (readonl
  * plain subdirectory of the same repo is fine.
  */
 function gitRunsInOtherRepo(segments: Segment[], cwd: string, checkRepoFlags = true, gitRepos?: readonly string[]): boolean {
-	let dir: string | undefined = cwd;
-	for (const segment of segments) {
+	const dirs = segmentDirs(segments, cwd);
+	return segments.some((segment, k) => {
 		const stripped = stripPrefixes(segment.argv, segment.globs, true);
 		const [root, ...args] = canonicalize(stripped?.argv ?? []);
-		if (root === undefined) continue;
-		const name = basename(root);
-		if (DIR_CHANGERS.has(name)) {
-			dir = changedDir(name, args, dir);
-		} else if (name === "git") {
-			// -C / --git-dir / --work-tree left after normalization point at another repo
-			const flags = args.slice(0, Math.max(0, args.findIndex((x) => !x.startsWith("-"))));
-			if (checkRepoFlags && flags.some((f) => f === "-C" || /^--(git-dir|work-tree)(=|$)/.test(f))) return true;
-			if (dir === undefined || (dir !== cwd && foreignGitDir(dir, cwd, gitRepos))) return true;
-		}
-	}
-	return false;
+		if (root === undefined || basename(root) !== "git") return false;
+		// -C / --git-dir / --work-tree left after normalization point at another repo
+		const flags = args.slice(0, Math.max(0, args.findIndex((x) => !x.startsWith("-"))));
+		if (checkRepoFlags && flags.some((f) => f === "-C" || /^--(git-dir|work-tree)(=|$)/.test(f))) return true;
+		const [dir] = dirs[k];
+		return dir === undefined || (dir !== cwd && foreignGitDir(dir, cwd, gitRepos));
+	});
 }
 
 /**
@@ -5597,19 +6524,16 @@ export function gitGrantRoots(command: string, cwd: string, scratch?: Scratch, g
 	const normalized = normalizeGitSegments(segments, cwd, gitRepos);
 	if (!gitInOtherRepoAfterCd(segments, normalized, cwd, gitRepos)) return undefined;
 	const roots: string[] = [];
-	let dir: string | undefined = cwd;
-	for (const segment of normalized) {
-		const [root, ...args] = canonicalize(stripPrefixes(segment.argv, segment.globs, true)?.argv ?? []);
-		if (root === undefined) continue;
-		const name = basename(root);
-		if (DIR_CHANGERS.has(name)) {
-			dir = changedDir(name, args, dir);
-		} else if (name === "git" && (dir === undefined || (dir !== cwd && foreignGitDir(dir, cwd, gitRepos)))) {
-			if (dir === undefined) return undefined;
-			const repo = gitRepoRootOf(dir);
-			if (repo === undefined) return undefined;
-			if (!roots.includes(repo)) roots.push(repo);
-		}
+	const dirs = segmentDirs(normalized, cwd);
+	for (const [k, segment] of normalized.entries()) {
+		const [root] = canonicalize(stripPrefixes(segment.argv, segment.globs, true)?.argv ?? []);
+		if (root === undefined || basename(root) !== "git") continue;
+		const [dir] = dirs[k];
+		if (dir !== undefined && (dir === cwd || !foreignGitDir(dir, cwd, gitRepos))) continue;
+		if (dir === undefined) return undefined;
+		const repo = gitRepoRootOf(dir);
+		if (repo === undefined) return undefined;
+		if (!roots.includes(repo)) roots.push(repo);
 	}
 	return roots.length > 0 ? roots : undefined;
 }
@@ -5678,16 +6602,44 @@ function gitSubcommandStart(argv: readonly string[], globs: readonly boolean[], 
  * so prefixes and coverage treat them as the plain command.
  */
 function normalizeGitSegments(segments: Segment[], cwd: string | undefined, gitRepos?: readonly string[]): Segment[] {
-	let dir: string | undefined = cwd;
-	return segments.map((segment) => {
+	const dirs = segmentDirs(segments, cwd);
+	return segments.map((segment, k) => {
 		const stripped = stripPrefixes(segment.argv, segment.globs, true);
 		if (stripped === null) return segment;
 		const argv = canonicalize(stripped.argv);
 		const globs = stripped.globs.slice(stripped.argv.length - argv.length);
-		const name = basename(argv[0] ?? "");
-		if (DIR_CHANGERS.has(name)) dir = changedDir(name, argv.slice(1), dir);
-		const start = gitSubcommandStart(argv, globs, dir, cwd, gitRepos);
+		const start = gitSubcommandStart(argv, globs, dirs[k][0], cwd, gitRepos);
 		return start === undefined ? segment : { argv: [argv[0], ...argv.slice(start)], globs: [globs[0], ...globs.slice(start)] };
+	});
+}
+
+/**
+ * True when every directory the command may work in is known and part of the project, the scratch dir or, for git,
+ * a granted repository: where a remembered or project rule applies. A `cd` runs nothing, so it is not asked.
+ */
+function runsAtHome(argv: readonly string[], dirs: readonly Dir[], cwd: string | undefined, scratch: Scratch | undefined, gitRepos?: readonly string[]): boolean {
+	const name = basename(argv[0] ?? "");
+	if (cwd === undefined || DIR_CHANGERS.has(name)) return true;
+	const home = (at: Dir): boolean => {
+		if (at === undefined) return false;
+		if (at === cwd) return true;
+		return isInProject(realpathLoose(at), cwd) || (scratch !== undefined && isInsideScratch(at, scratch)) || (name === "git" && inGrantedRepo(at, gitRepos));
+	};
+	// `make -f /etc/Makefile` runs what that file says: the file has to be there too
+	const files = projectFiles(name, argv.slice(1));
+	return runsIn(argv, dirs).every((at) => home(at) && files.every((file) => file === "-" || home(dirFrom(file, at))));
+}
+
+/** Flags that name the file a command takes its instructions from. */
+const PROJECT_FILE_FLAGS: Record<string, readonly string[]> = { make: ["-f", "--file", "--makefile"], gmake: ["-f", "--file", "--makefile"], cargo: ["--manifest-path"] };
+
+function projectFiles(name: string, args: readonly string[]): string[] {
+	const flags = Object.hasOwn(PROJECT_FILE_FLAGS, name) ? PROJECT_FILE_FLAGS[name] : [];
+	return args.flatMap((word, i) => {
+		const flag = flags.find((f) => word === f || (f.startsWith("--") ? word.startsWith(`${f}=`) : word.startsWith(f)));
+		if (flag === undefined) return [];
+		const value = word === flag ? args[i + 1] : word.slice(flag.length + (flag.startsWith("--") ? 1 : 0));
+		return value === undefined ? [] : [value];
 	});
 }
 
@@ -5697,17 +6649,19 @@ function normalizeGitSegments(segments: Segment[], cwd: string | undefined, gitR
  * -c`, `find -exec`; see Blocker) never are. Write-effect ones (`sed -i`,
  * `sort -o`, `git log --output=x`, `cp`, `tee`) are covered only when every
  * target stays in the project (targetProblem), by exact rules too. `dir`:
- * where the segment runs (default the cwd; null = unknown).
+ * where the segment may run (default the cwd). A command run in an unknown or
+ * outside directory is never covered (see runsAtHome).
  */
-function isCoveredSegment(segment: Segment, prefixes: readonly (readonly string[])[], cwd: string | undefined, exact: readonly (readonly string[])[] = [], scratch?: Scratch, dir?: string | null, gitRepos?: readonly string[]): boolean {
+function isCoveredSegment(segment: Segment, prefixes: readonly (readonly string[])[], cwd: string | undefined, exact: readonly (readonly string[])[] = [], scratch?: Scratch, dirs: readonly Dir[] = [cwd], gitRepos?: readonly string[]): boolean {
 	const stripped = stripPrefixes(segment.argv, segment.globs, true);
 	if (stripped === null || isRemoval(stripped.argv)) return false;
 	// a keyword that starts the unit (`do`, `for`, `then`) is never the command a rule names
 	if (SHELL_RESERVED_WORDS.has(stripped.argv[0] ?? "")) return false;
 	const blocker = segmentBlocker(segment, cwd, scratch, false, undefined, undefined, gitRepos);
-	if (blocker?.effect === "exec" || (blocker !== undefined && writeProblem(blocker, cwd, dir, scratch) !== undefined)) return false;
+	if (blocker?.effect === "exec" || (blocker !== undefined && dirs.some((dir) => writeProblem(blocker, cwd, dir ?? null, scratch) !== undefined))) return false;
 	// compare canonical forms: `git add` covers `rtk git add` and vice versa
 	const argv = canonicalize(stripped.argv);
+	if (!runsAtHome(argv, dirs, cwd, scratch, gitRepos)) return false;
 	if (exact.some((raw) => {
 		const e = canonicalize(raw);
 		return e.length === argv.length && e.every((t, k) => argv[k] === t);

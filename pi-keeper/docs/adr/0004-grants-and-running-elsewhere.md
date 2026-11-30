@@ -12,6 +12,10 @@
   auto treats it like the project; one clear answer instead of separate grants
   for running, writing and deleting.
 - **A grant covers only what its label says.**
+- A path is judged where it lands (`cd`, `pushd`, `-C`). A remembered or
+  project command rule never covers a command run in an unknown or outside
+  directory. An approval of the whole command text is not a command
+  rule: it covers that exact line.
 - **Remembered commands.** A stored prefix names a command, not a flag set.
   Prefix matching on flags is unsound (`tsc --noEmit *` would cover
   `--outDir x`), so only the exact choice names flags. Interpreters, runners and

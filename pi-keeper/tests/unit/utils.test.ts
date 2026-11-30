@@ -407,7 +407,7 @@ test("reasons name what isn't read-only", () => {
 		["FOO=1 ls", /sets `FOO=…`.*literal lowercase variable used later in the same command/],
 		["sort -o out.txt in.txt", /`sort -o` writes `out.txt`/],
 		["echo hi > out.txt", /writes output to a file \(only \/dev\/null or a file in the scratch dir is allowed\)/],
-		["cat <<EOF\nx\nEOF", /heredoc or input redirect/],
+		["cat <<EOF\n$x\nEOF", /heredoc or input redirect/],
 		["node script.js", /`node` runs code/],
 		["cd .. && ls", /`cd` leaves the working directory/],
 	];
@@ -2736,5 +2736,142 @@ test("a search exclusion that can't be read exactly hides no secret file", () =>
 		assert.equal(hits("grep -r --exclude='[[:alpha:]]env' KEY ."), 1);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// the second file operand of `xxd`, `less -o` and `iconv -o` are writes (ADR 0003)
+const OUTPUT_FORMS: ReadonlyArray<(out: string) => string> = [
+	...["", "-r ", "-r -p ", "-r -s 16 ", "-l16 ", "-l 16 -s 0x10 -c 8 -g 1 ", "-s -0x10 ", "-len 16 -seek 4 ", "-cols 8 --len 4 ", "-o 4 -n name -i ", "-R never ", "-ps -- "].map((flags) => (out: string) => `xxd ${flags}a.bin ${out}`),
+	(out) => `xxd a.bin ${out} > /dev/null`,
+	(out) => `xxd a.bin ${out} 2>&1 | head -1`,
+	(out) => `less -o ${out} a.txt`,
+	(out) => `less -O${out} a.txt`,
+	(out) => `less -NXo${out} a.txt`,
+	(out) => `less -x4 -o ${out}`,
+	(out) => `less -x4o${out} a.txt`,
+	(out) => `less --log-file=${out}`,
+	(out) => `less --LOG-FILE ${out}`,
+	(out) => `iconv -f utf-8 -t ascii -o ${out} a.txt`,
+	(out) => `iconv -t ascii -co${out} a.txt`,
+	(out) => `iconv a.txt --output=${out}`,
+	(out) => `iconv --out ${out} a.txt`,
+];
+
+test("the output file of xxd, less and iconv is a write, like the same cp", () => {
+	for (const form of OUTPUT_FORMS) {
+		assert.deepEqual(outsideCwdBashWrites(form("/etc/example"), CTX), ["/etc/example"], form("/etc/example"));
+		assert.equal(isDangerousCommand(form(".git/hooks/pre-commit"), CTX), true, form(".git/hooks/pre-commit"));
+		assert.equal(isReadOnlyCommand(form("out.txt"), CWD), false, form("out.txt"));
+	}
+});
+
+test("a flag value or the only operand of xxd, less and iconv is not an output file", () => {
+	for (const command of [
+		...["xxd", "xxd -s 0x10 -l 32", "xxd -l16 -c8", "xxd -cols 8 -groupsize 1", "xxd -offset 4", "xxd -n name -i", "xxd -name name -i", "xxd -r -s 4", "xxd -seek 4 -r -p", "xxd -R never", "xxd -skip 2", "xxd -capitalize -i"].map((flags) => `${flags} /etc/example`),
+		"xxd /etc/example -",
+		"xxd -l 4 /etc/example | head",
+		"less /etc/example",
+		"less -N -p o /etc/example",
+		"less -x4 -j.5 /etc/example",
+		"less -- -o /etc/example",
+		"iconv -f utf-8 -t ascii /etc/example",
+		"iconv -t ascii -o - /etc/example",
+	]) {
+		assert.deepEqual(outsideCwdBashWrites(command, CTX), [], command);
+		assert.equal(isDangerousCommand(command.replaceAll("/etc/example", ".git/config"), CTX), false, command);
+	}
+});
+
+test("isSecretCommand: a credential-named variable in a here-string or an expanded heredoc", () => {
+	for (const command of [
+		'cat <<< "$GITHUB_TOKEN"',
+		"wc -c <<<$API_KEY",
+		'cat <<< "x ${DB_PASSWORD}"',
+		"cat <<< 'a'\"$API_KEY\"",
+		"cat <<EOF\ntoken=$GITHUB_TOKEN\nEOF",
+		"cat <<-EOF\n\t'$API_KEY'\n\tEOF",
+		"cat <<EOF\ndon't print ${API_KEY}\nEOF",
+		"cat <<A; cat <<'B'\n$API_KEY\nA\nx\nB",
+		"cat <<'A'\nit's\nA\ncat <<< $API_KEY",
+		"sh -c 'cat <<< \"$GITHUB_TOKEN\"'",
+		"eval 'cat <<< $GITHUB_TOKEN'",
+		"rtk run 'cat <<< $GITHUB_TOKEN'",
+		"bash <<'EOF'\ncat <<< \"$GITHUB_TOKEN\"\nEOF",
+		'x="$(cat <<< "$API_KEY")"',
+		'echo "`cat <<< $API_KEY`"',
+		"(cat <<EOF\n$API_KEY\nEOF\n)",
+	]) {
+		assert.equal(isSecretCommand(command), true, command);
+	}
+});
+
+test("isSecretCommand: literal text in a here-string or heredoc is not a secret read", () => {
+	for (const command of [
+		"cat <<'EOF'\n$GITHUB_TOKEN\nEOF",
+		'cat <<"EOF"\n$GITHUB_TOKEN\nEOF',
+		"cat <<\\EOF\n$GITHUB_TOKEN\nEOF",
+		"cat <<'EOF'\ncat <<< $GITHUB_TOKEN\nEOF",
+		"cat > notes.md <<'EOF'\n```\ncat <<< \"$API_KEY\"\n```\nEOF",
+		"git commit -m \"$(cat <<'EOF'\nread \"$API_KEY\" with <<< $API_KEY\nEOF\n)\"",
+		"cat <<EOF\n\\$GITHUB_TOKEN costs $HOME\nEOF",
+		"cat <<< '$GITHUB_TOKEN'",
+		"cat <<< \\$GITHUB_TOKEN",
+		'cat <<< "\\$GITHUB_TOKEN"',
+		'cat <<< "$HOME"',
+		"ls # <<< $API_KEY",
+		"grep '<<< $API_KEY' a.sh",
+		"cat <<EOF\nx\nEOF\nls $API_KEY",
+	]) {
+		assert.equal(isSecretCommand(command), false, command);
+	}
+});
+
+test("isSecretCommand: a credential-named variable on stdin of a line over the length cap", () => {
+	assert.equal(isSecretCommand(`cat > notes.md <<EOF\n${"x\n".repeat(6000)}$API_KEY\nEOF`), true);
+	assert.equal(isSecretCommand(`cat > notes.md <<'EOF'\n${"x\n".repeat(6000)}$API_KEY\nEOF`), false);
+});
+
+test("bash writes: a redirect is judged in the directory of its own command, where the shell opens it", () => {
+	// `/etc` exists everywhere these run; nothing is executed
+	const writes = (command: string) => outsideCwdBashWrites(command, CTX);
+	assert.deepEqual(writes("grep x f > o; cd /etc && ls"), []);
+	assert.deepEqual(writes("echo > o; cd /etc"), []);
+	assert.deepEqual(writes("env -C /etc echo x > o"), []);
+	assert.deepEqual(writes("cd /etc && ls; echo x"), []);
+	for (const command of [
+		"cd /etc && echo > o",
+		"cd /etc; echo > o",
+		"cd /etc && ls > o",
+		"cd /etc && env -C /tmp true > o",
+		"cd /etc && true || echo > o",
+		"echo > a; cd /etc && echo > o",
+		// not simple enough to pair: every directory of the line counts
+		"for i in 1 2; do echo > o; cd /etc; done",
+		"cd /etc; { cd /home/user/project; } > o",
+		"cd /etc; if true; then cd /home/user/project; fi > o",
+		"f() { echo > o; }; cd /etc; f",
+		"pushd /etc; ls; pushd /tmp; popd; echo > o",
+		'cd /etc; ls; cd "$X"; echo > o',
+		'cd "$(echo /etc)" && echo > o',
+	]) {
+		assert.ok(writes(command).includes("o"), command);
+	}
+});
+
+test("bash writes: the target of an input redirect is not a write", () => {
+	const writes = (command: string) => outsideCwdBashWrites(command, CTX);
+	for (const command of ["tee out < /etc/hostname", "tee out </etc/hostname", "tee out 0< /etc/hostname", 'tee out < "/etc/hostname"', "tee out < /etc/hostname | cat", "echo $(tee out < /etc/hostname)"]) {
+		assert.deepEqual(writes(command), [], command);
+		assert.ok(outsideCwdReadPaths(command, CTX).includes("/etc/hostname") || command.includes("$("), command);
+	}
+	// read-write, quoted, here-string and real operands still count
+	for (const command of ["tee out <> /etc/hostname", "tee '<' /etc/hostname", "tee \\< /etc/hostname", "tee /etc/hostname < out", "tee < out /etc/hostname", "cat <<< x | tee /etc/hostname", "# don't\ntee '<' /etc/hostname", "tee out < in /etc/hostname"]) {
+		assert.ok(writes(command).includes("/etc/hostname"), command);
+	}
+});
+
+test("outsideCwdReadPaths: after a `cd` that may not run, every directory the shell may be in is read", () => {
+	for (const command of ["cd /etc; false && cd /home/user/project; cat hostname", "cd /etc || cd /home/user/project; cat hostname", "cd /etc; cd /home/user/missing; cat hostname"]) {
+		assert.ok(outsideCwdReadPaths(command, CTX).includes("/etc"), command);
 	}
 });

@@ -211,6 +211,7 @@ import { attentionSequence, type AttentionLabel } from "./attention.ts";
 import {
 	type ChoiceEvent,
 	type ChoiceOutcome,
+	type SessionGrant,
 	logChoice,
 	logDecision,
 	logPattern,
@@ -1949,22 +1950,17 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return undefined;
 		}
 		if ((choice === ALLOW_EDITS || choice === ALLOW_EDITS_SHARED) && primary.includes(choice)) {
-			report("allow-edits");
-			sessionEdits = true;
-			syncGrants();
-			if (relay !== undefined) {
-				try {
-					relay.setSessionFlag("edits");
-				} catch {
-					// the local flag stands
-				}
-			}
+			report("allow-edits", { grant: { kind: "edits" } });
+			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("edits"), () => {
+				sessionEdits = true;
+				syncGrants();
+			});
 			refreshStatus(ctx);
 			ui.notify("Edits in the working directory allowed for this session (until /new, /resume, fork or exit). Protected paths, outside paths and secrets still ask.", "info");
 			return undefined;
 		}
 		if ((choice === ALLOW_LOOP_GLOBS || choice === ALLOW_LOOP_GLOBS_SHARED) && primary.includes(choice)) {
-			report("remember-session", { remembered: "loops over globs", scope: "session" });
+			report("remember-session", { remembered: "loops over globs", scope: "session", grant: { kind: "loop-globs" } });
 			shareGrant(relay?.grantLoopGlobs === undefined ? undefined : () => relay.grantLoopGlobs?.(), () => {
 				grants.allowLoopGlobs();
 				syncGrants();
@@ -1973,7 +1969,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return undefined;
 		}
 		if ((choice === ALLOW_PYTHON_WHILE || choice === ALLOW_PYTHON_WHILE_SHARED) && primary.includes(choice)) {
-			report("remember-session", { remembered: "python while loops", scope: "session" });
+			report("remember-session", { remembered: "python while loops", scope: "session", grant: { kind: "python-while" } });
 			shareGrant(relay?.grantPythonWhile === undefined ? undefined : () => relay.grantPythonWhile?.(), () => {
 				grants.allowPythonWhile();
 				syncGrants();
@@ -1987,21 +1983,16 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return undefined;
 		}
 		if (choice === ALLOW_OUTSIDE_READS) {
-			report("outside-reads");
-			grants.allowOutsideReads();
-			syncGrants();
-			if (relay !== undefined) {
-				try {
-					relay.setSessionFlag("outsideReads");
-				} catch {
-					// the local flag stands
-				}
-			}
+			report("outside-reads", { grant: { kind: "outside-reads" } });
+			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("outsideReads"), () => {
+				grants.allowOutsideReads();
+				syncGrants();
+			});
 			ui.notify("Reads outside the working directory allowed for this session. Secrets still ask.", "info");
 			return undefined;
 		}
 		if (grantDirs !== undefined && choice === readGrantLabel(grantDirs)) {
-			report("outside-read-dirs");
+			report("outside-read-dirs", { grant: { kind: "read-dirs", dirs: grantDirs } });
 			shareGrant(relay?.grantReadDirs === undefined ? undefined : () => relay.grantReadDirs?.(grantDirs), () => addReadDirs(grantDirs));
 			ui.notify(`Reads from ${grantDirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ")} allowed for this session. Secrets still ask; /permissions lists and removes it.`, "info");
 			return undefined;
@@ -2024,12 +2015,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (secretKey !== undefined && choice === secretGrantLabel(call.toolName)) {
 			const covered = call.toolName === "bash" || call.toolName === "powershell" ? "this exact command" : `${call.toolName} on this path`;
-			report("remember-session", { remembered: `${covered}, for the secret it touches`, scope: "session" });
+			report("remember-session", { remembered: `${covered}, for the secret it touches`, scope: "session", grant: { kind: "secret-call" } });
 			shareGrant(relay?.grantSecretCalls === undefined ? undefined : () => relay.grantSecretCalls?.([secretKey]), () => addSecretCalls([secretKey]));
 			return undefined;
 		}
 		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
-			report("remember-session", { remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
+			report("remember-session", { remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session", grant: { kind: "run-dirs", dirs: runDirs } });
 			shareGrant(relay?.grantRunDirs === undefined ? undefined : () => relay.grantRunDirs?.(runDirs), () => addRunDirs(runDirs));
 			ui.notify(`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`, "info");
 			// judged again: the rest of the command may still need an answer
@@ -2037,7 +2028,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
 		}
 		if (gitRoots !== undefined && choice === gitGrantLabel(gitRoots)) {
-			report("remember-session", { remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session" });
+			report("remember-session", { remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session", grant: { kind: "git-dirs", dirs: gitRoots } });
 			shareGrant(relay?.grantGitRepos === undefined ? undefined : () => relay.grantGitRepos?.(gitRoots), () => addGitRepos(gitRoots));
 			ui.notify(`Git allowed in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session. Dangerous git commands still ask.`, "info");
 			// judged again: the rest of the command may still need an answer
@@ -2064,8 +2055,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			}
 		}
 		if (choice === OTHER_PATTERN && ladder !== undefined) {
-			if (await patternFlow(subject, ui, grantText, ladder, toolCallId)) {
-				report("pattern-flow");
+			const saved = await patternFlow(subject, ui, grantText, ladder, toolCallId);
+			if (saved !== undefined) {
+				report("pattern-flow", saved);
 				return undefined;
 			}
 			// Esc in the picker falls through to the reject below
@@ -2074,7 +2066,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const command = commandOf(call.input);
 			// redacted before it is cut: a cut inside a quoted secret would leave a half that no rule can see
 			const shown = redactCommand(command);
-			report("remember-session", { remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`, scope: "session" });
+			report("remember-session", { remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`, scope: "session", grant: { kind: "exact", ...(exactTokens === undefined ? {} : { tokens: true as const }) } });
 			if (exactTokens === undefined) rememberVerbatim(command);
 			else rememberForSession([{ tokens: exactTokens, exact: true }]);
 			ui.notify("Allowed for this session: this exact command, character for character. Plan mode still asks; /permissions lists and removes it.", "warning");
@@ -2088,7 +2080,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return undefined;
 		}
 		if (choice !== undefined && choice === sessionLabel && prefixes !== undefined) {
-			report("remember-session", { remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "), scope: "session" });
+			report("remember-session", { remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "), scope: "session", grant: { kind: "prefixes", prefixes } });
 			// Accepted with the Enter that chose the option — no second prompt.
 			rememberForSession(prefixes.map((tokens) => ({ tokens, exact: false })));
 			// The list is shared with plan mode: say so, since a remembered
@@ -2117,23 +2109,15 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	}
 
 	function rememberForSession(patterns: readonly Pattern[]): void {
-		for (const p of patterns) {
-			grants.addPattern(p.tokens, p.exact);
-		}
-		syncGrants();
 		// "… for this session" answered in a child covers the whole pi session:
-		// write it through to the parent's session list, which the parent and other
-		// in-process children read live.
-		if (childMode !== undefined) {
-			const relay = findUiRelay();
-			if (relay !== undefined) {
-				try {
-					relay.rememberSession(patterns);
-				} catch {
-					// the local copy above is enough for this child
-				}
+		// the parent's session list holds it, which the child and its siblings read live.
+		const relay = childMode !== undefined ? findUiRelay() : undefined;
+		shareGrant(relay === undefined ? undefined : () => relay.rememberSession(patterns), () => {
+			for (const p of patterns) {
+				grants.addPattern(p.tokens, p.exact);
 			}
-		}
+			syncGrants();
+		});
 	}
 
 	/** Rule sources that count as approval in the Why breakdown and the tool-row badge (project allow rules and command grants apply in default mode only). */
@@ -2277,14 +2261,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	/** "Yes, and always allow `<key>` in this project": the allow rule `Tool(x)` / `Mcp(server/tool)`; the session grant when the file can't take it. */
 	function saveToolToProject(where: { cwd: string }, ui: AskUI, key: string, relay: UiRelay | undefined): void {
 		const { loaded } = syncProject(where);
-		const shared = (): void => {
-			addToolGrant(key);
-			try {
-				relay?.grantTool?.(key);
-			} catch {
-				// the local grant stands
-			}
-		};
+		const shared = (): void => shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(key), () => addToolGrant(key));
 		try {
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", [key], allowActive(loaded) ? loaded.hash : undefined);
 			projectState = undefined;
@@ -2324,41 +2301,43 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 * scope. true = the call is allowed (also when a typed pattern was invalid:
 	 * allowed once); false = Esc at a step, which rejects like the main dialog.
 	 */
-	async function patternFlow(subject: AskSubject, ui: AskUI, command: string, ladder: readonly PatternChoice[], toolCallId: string): Promise<boolean> {
+	async function patternFlow(subject: AskSubject, ui: AskUI, command: string, ladder: readonly PatternChoice[], toolCallId: string): Promise<{ grant?: SessionGrant } | undefined> {
 		const shown = command.length > DESCRIBE_COMMAND_LIMIT ? `${command.slice(0, DESCRIBE_COMMAND_LIMIT)}\u2026` : command;
 		const ladderTitle = dialogTitle([[seg("Which commands should be allowed?", "bold")], blankLine(), ...commandLines("  ", shown)]);
 		const picked = await ui.dialog(ladderTitle, undefined, [...ladder.map((c) => c.label), TYPE_PATTERN], "reject");
-		if (picked === undefined) return false;
+		if (picked === undefined) return undefined;
 		let pattern: Pattern;
 		if (picked === TYPE_PATTERN) {
 			const typed = await ui.input("Command pattern (e.g. git commit * or npm test)");
-			if (typed === undefined) return false;
+			if (typed === undefined) return undefined;
 			const parsed = typed.trim() === "" ? { error: "empty pattern" } : parsePattern(typed, "allow");
 			if ("error" in parsed) {
 				ui.notify(sanitizeForTerminal(`Pattern not accepted (${parsed.error}); allowed once`), "warning");
-				return true;
+				return {};
 			}
 			pattern = { tokens: parsed.tokens, exact: parsed.exact };
 			const covers = coversCommand(command, { cwd: subject.cwd, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan" }, pattern.exact ? [] : [[...pattern.tokens]], pattern.exact ? [[...pattern.tokens]] : []);
 			if (!covers) ui.notify(sanitizeForTerminal(`\`${patternText(pattern)}\` doesn't cover this command; allowed once, rule still saved`), "warning");
 		} else {
 			const choice = ladder.find((c) => c.label === picked);
-			if (choice === undefined) return false;
+			if (choice === undefined) return undefined;
 			pattern = { tokens: choice.tokens, exact: choice.exact };
 		}
 		const scopes = subject.mode === "default" ? [SCOPE_SESSION, SCOPE_PROJECT] : [SCOPE_SESSION];
 		const scopeTitle = dialogTitle([[seg("Allow ", "bold"), seg(`\`${patternText(pattern)}\``, "command")]]);
 		const scope = await ui.dialog(scopeTitle, undefined, scopes, "reject");
-		if (scope === undefined) return false;
+		if (scope === undefined) return undefined;
 		if (scope === SCOPE_PROJECT) {
 			logPattern(pi, toolCallId, patternText(pattern), "project");
 			saveToProject(subject, ui, [pattern]);
-		} else {
-			logPattern(pi, toolCallId, patternText(pattern), "session");
-			rememberForSession([pattern]);
-			ui.notify(sanitizeForTerminal(`Allowed for this session: ${patternText(pattern)}\nThis also runs without asking in plan mode; /permissions lists it.`), "warning");
+			return {};
 		}
-		return true;
+		logPattern(pi, toolCallId, patternText(pattern), "session");
+		rememberForSession([pattern]);
+		ui.notify(sanitizeForTerminal(`Allowed for this session: ${patternText(pattern)}\nThis also runs without asking in plan mode; /permissions lists it.`), "warning");
+		if (!pattern.exact) return { grant: { kind: "prefixes", prefixes: [pattern.tokens] } };
+		// a typed exact pattern may name another command, which the kind alone cannot say
+		return picked === TYPE_PATTERN ? {} : { grant: { kind: "exact", tokens: true } };
 	}
 
 	function rejectionReason(description: string, child = childMode !== undefined): string {

@@ -113,6 +113,45 @@ test("subprocess cwd and chdir move where the effects are judged", () => {
 	runs(py(`import subprocess\nsubprocess.run(["rm", "-rf", "build"])`));
 });
 
+test("a secret name after a chdir to an unknown place asks", () => {
+	const gone = (...lines: string[]) => py(`import os, subprocess`, `d = input()`, `os.chdir(d)`, ...lines);
+	asks([
+		gone(`print(open(".netrc").read())`),
+		gone(`subprocess.run(["cat", ".netrc"])`),
+		gone(`subprocess.run(["cat", ".netrc"], cwd="src")`),
+		py(`from os import *`, `chdir(input())`, `print(open(".netrc").read())`),
+		py(`import os`, `os.fchdir(int(input()))`, `print(open(".netrc").read())`),
+		py(`from os import *`, `fchdir(int(input()))`, `print(open(".netrc").read())`),
+	]);
+	runs([
+		gone(`print(open("netrc.md").read())`),
+		gone(`subprocess.run(["cat", "netrc.md"], cwd="src")`),
+		py(`from os import *`, `chdir(input())`, `print(open("notes.txt").read())`),
+		py(`import os`, `os.chdir("src")`, `print(open(".netrc").read())`),
+	]);
+});
+
+test("a secret name in python after a cd to an unknown place asks", () => {
+	const read = (name: string) => `python3 -c 'print(open("${name}").read())'`;
+	const moves = [`cd "$X" &&`, `cd $X &&`, `cd "$X";`, `cd \${X}\n`, `pushd "$X" &&`, `popd &&`, `cd "$(pwd)/x" &&`, `cd \`pwd\` &&`, `cd - &&`, `cd -P -- "$X" &&`, `cd "$X" || exit 1;`, `cd /srv/example* &&`, `cd "$X" && cd src &&`, `eval "cd $X" &&`, `FOO=1 cd "$X" &&`, `\\cd "$X" &&`, `if cd "$X"; then`];
+	asks([
+		...moves.map((move) => `${move} ${read(".netrc")}`),
+		`bash -c 'cd $X && python3 -c "open(\\".netrc\\")"'`,
+		`cd "$X" && ${py(`import subprocess`, `subprocess.run(["cat", ".netrc"])`)}`,
+		`cd "$HOME/.pi/agent" && ${read("auth.json")}`,
+		`pushd ~/.pi/agent && ${read("auth.json")}`,
+		// a delete in an unknown place asks, as `rm` there does (CODE-1, UNKNOWN-1)
+		`cd "$X" && ${py(`import os`, `os.remove("keep.txt")`)}`,
+	]);
+	runs([
+		...moves.map((move) => `${move} ${read("netrc.md")}`),
+		`cd "$X" && ${py(`open("f", "w").write("x")`)}`,
+		`echo 'cd $X' && ${read("netrc.md")}`,
+		`cd src && ${read(".netrc")}`,
+		`${read(".netrc.md")} && cd "$X"`,
+	]);
+});
+
 test("node code attached to --eval is read", () => {
 	asks(`node --eval='require("fs").rmSync("${other}", {recursive: true})'`);
 });
@@ -142,4 +181,40 @@ test("every line of a multi-line inline command is judged", () => {
 	asks(`node -e 'require("child_process").execSync("true\\ngit push --force")'`);
 	asks("node -e 'require(\"child_process\").execSync(`true\ngit push --force`)'");
 	runs(py(`import os\nos.system("echo a\\necho b")`));
+});
+
+test("`env -C` moves inline python like it moves a shell command", () => {
+	const read = (name: string) => `python3 -c 'print(open("${name}").read())'`;
+	const secret = read(".netrc");
+	const body = 'print(open(".netrc").read())';
+	asks([
+		`env -C "$X" cat .netrc`,
+		`env -C "$X" ${secret}`,
+		`env -C"$X" ${secret}`,
+		`env -C $X ${secret}`,
+		`env --chdir="$X" ${secret}`,
+		`env --chdir "$X" ${secret}`,
+		`env -u FOO -C "$X" LANG=C ${secret}`,
+		`env -C "$X" -- ${secret}`,
+		`/usr/bin/env -C "$X" ${secret}`,
+		`timeout 5 env -C "$X" ${secret}`,
+		`nice env -C "$X" ${secret}`,
+		`rtk env -C "$X" ${secret}`,
+		`env -C "$X" timeout 5 ${secret}`,
+		`ls && env -C "$X" ${secret}`,
+		`env -C "$X" sh -c 'python3 -c "print(open(\\".netrc\\").read())"'`,
+		`env -C "$X" python3 <<'EOF'\n${body}\nEOF`,
+		`env -C "$X" python3 <<<'${body}'`,
+		`echo '${body}' | env -C "$X" python3`,
+		`env -C ~ ${secret}`,
+	]);
+	// a known directory is where every effect is judged
+	asks([`env -C ${other} python3 -c 'open("keep.txt", "w").write("x")'`, `env -C ${other} python3 -c 'import os; os.remove("keep.txt")'`, `cd -P ${other} && python3 -c 'import os; os.remove("keep.txt")'`]);
+	runs([
+		`env -C "$X" ${read("netrc.md")}`,
+		`env -C src ${secret.replace(".netrc", "notes.txt")}`,
+		`env -C src python3 -c 'open("a.txt", "w").write("x")'`,
+		`env -C "$X" python3 -c 'print(1)'`,
+		`python3 -c 'open("src/a.txt", "w").write("x")' && env -C build ls`,
+	]);
 });

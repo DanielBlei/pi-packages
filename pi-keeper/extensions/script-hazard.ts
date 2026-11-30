@@ -166,18 +166,33 @@ function inlineScript(unit: readonly string[]): string | undefined {
 	return attached?.slice(attached.indexOf("=") + 1);
 }
 
+function unitEffects(unit: readonly string[]): string[] {
+	const script = inlineScript(unit);
+	return script === undefined ? [] : effects(script, (unit[0] ?? "").slice((unit[0] ?? "").lastIndexOf("/") + 1));
+}
+
 /**
  * The hazard lines of every inline one-liner among `units` (a command split into simple commands with their
- * quotes removed). `prefix` gives the `cd` moves in front of a unit.
+ * quotes removed), behind the `cd` moves written in front of it. `placed` adds each one in the directory the
+ * shared walker puts it (`env -C`, a subshell's `cd`); a one-liner the walker splits otherwise gets all of them.
  */
-export function scriptHazardLines(units: ReadonlyArray<readonly string[]>): string[] {
+export function scriptHazardLines(units: ReadonlyArray<readonly string[]>, placed: ReadonlyArray<{ unit: readonly string[]; dir: string | undefined }> = [], cwd?: string): string[] {
 	const lines: string[] = [];
+	const walked = new Map<string, Set<string>>();
+	const everywhere = new Set<string>();
+	for (const { unit, dir } of placed) {
+		if (!/(^|\/)(node|nodejs|bun|deno|perl|ruby)$/.test(unit[0] ?? "")) continue;
+		const move = dir === cwd ? "" : `cd ${dir === undefined ? UNKNOWN : word(dir)} && `;
+		const key = JSON.stringify(unit);
+		walked.set(key, (walked.get(key) ?? new Set()).add(move));
+		if (move !== "") everywhere.add(move);
+	}
 	let moves = "";
 	for (const unit of units) {
 		if ((unit[0] === "cd" || unit[0] === "pushd") && unit[1] !== undefined) moves += `cd ${word(unit[1])} && `;
-		const script = inlineScript(unit);
-		const interpreter = (unit[0] ?? "").slice((unit[0] ?? "").lastIndexOf("/") + 1);
-		if (script !== undefined) lines.push(...effects(script, interpreter).map((line) => moves + line));
+		const found = unitEffects(unit);
+		const places = new Set([moves, ...(walked.get(JSON.stringify(unit)) ?? everywhere)]);
+		for (const move of places) lines.push(...found.map((line) => move + line));
 	}
-	return lines;
+	return [...new Set(lines)];
 }

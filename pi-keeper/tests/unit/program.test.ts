@@ -668,12 +668,16 @@ test("python: near-misses are refused with their problem, twins expand", { skip:
 		[`python3 - <<'EOF'\nprint(1)`, { problem: PROBLEMS.pyHeredocOpen }],
 		[`python3 - <<'EOF'`, { problem: PROBLEMS.pyHeredocOpen }],
 		// after a pipe
-		[`ls | ${READ}`, { problem: PROBLEMS.pyPipe }],
+		// a `-c` script reads what is piped to it as data
+		[`ls | ${READ}`, { text: "ls | cat -- 'data/a.json'" }],
+		[`ls | python3 x.py && ${READ}`, { problem: PROBLEMS.pyPipe }],
 		[`ls |& ${READ}`, { problem: PROBLEMS.pyPipe }],
 		[`ls | python3 - <<'EOF'\nprint(1)\nEOF`, { problem: PROBLEMS.pyPipe }],
 		[`ls || ${READ}`, { text: "ls || cat -- 'data/a.json'" }],
 		// the run directory
-		[`cd data && ${READ}`, { problem: PROBLEMS.pyDir("cd") }],
+		// a certain `cd` moves the script: its effects are named where it lands
+		[`cd data && ${READ}`, { text: `cd data && cat -- '${pyRoot}/data/data/a.json'` }],
+		[`cd nope && ${READ}`, { problem: PROBLEMS.pyDir("cd") }],
 		[`c''d data; ${READ}`, { problem: PROBLEMS.pyDir("cd") }],
 		[`pushd data; ${READ}`, { problem: PROBLEMS.pyDir("pushd") }],
 		[`for f in a b; do ${READ}; cd data; done`, { problem: PROBLEMS.pyDir("cd") }],
@@ -870,7 +874,8 @@ test("python: every cat variant that is not exactly `cat <<'D' | python3` keeps 
 	pyKeeps(`cat <<'EOF' | echo | python3${b}`, PROBLEMS.pyPipe);
 	pyKeeps(`echo hi | python3 -`, PROBLEMS.pyPipe);
 	pyKeeps(`cat data/a.json | python3 -`, PROBLEMS.pyPipe);
-	pyCheck(`cd data && cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { problem: PROBLEMS.pyDir("cd") });
+	pyCheck(`cd data && cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { text: `cd data && cat -- '${pyRoot}/data/data/a.json'` });
+	pyCheck(`cd data; cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { problem: PROBLEMS.pyDir("cd") });
 	pyCheck(`cat <<'EOF' | python3\nprint(1)`, { problem: PROBLEMS.pyHeredocOpen });
 	pyCheck(`cat <<'EOF' | python3`, { problem: PROBLEMS.pyHeredocOpen });
 	pyCheck(`cat <<'EOF' | python3\nimport requests\nEOF`, { problem: "python: import requests is not on the allow-list" });
