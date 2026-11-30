@@ -6,6 +6,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ModeName } from "./modes.ts";
+import { sanitizeForTerminal } from "./preview.ts";
 import { commandOf, pathOf, type Decision, type ToolCall } from "./rules.ts";
 import { SECRET_ENV_NAME } from "./utils.ts";
 
@@ -218,6 +219,49 @@ export type ChoiceOutcome =
 	// a background child's own ask, sent to its parent (the choice holds the answer)
 	| "parent-ask";
 
+/**
+ * The session grant an answer made, structured so scripts/replay.ts can apply it again. It holds no command or file
+ * text of its own: a `secret-call` or `exact` grant names only its kind (replay takes the command from the session's
+ * own tool call), and directories and prefixes are cut to what the row's `remembered` or `choice` text already shows.
+ */
+export type SessionGrant =
+	| { kind: "edits" | "outside-reads" | "loop-globs" | "python-while" | "secret-call" }
+	| { kind: "read-dirs" | "run-dirs" | "git-dirs"; dirs: readonly string[] }
+	| { kind: "prefixes"; prefixes: ReadonlyArray<readonly string[]> }
+	/** `tokens`: kept as an exact token pattern (a subagent's answer), else as the whole text. */
+	| { kind: "exact"; tokens?: true };
+
+/** The leading entries that stay whole within `budget` characters of the joined text; one that must be rewritten for the log is dropped. */
+function wholeWithin<T>(items: readonly T[], text: (item: T) => string, budget: number): T[] {
+	const kept: T[] = [];
+	let used = -2;
+	for (const item of items) {
+		const shown = text(item);
+		used += shown.length + 2;
+		if (used > budget) break;
+		if (sanitizeForTerminal(shown) === shown && redactCommand(shown) === shown) kept.push(item);
+	}
+	return kept;
+}
+
+function boundGrant(grant: SessionGrant | undefined): SessionGrant | undefined {
+	if (grant === undefined) return undefined;
+	switch (grant.kind) {
+		case "prefixes":
+			return { kind: grant.kind, prefixes: wholeWithin(grant.prefixes, (p) => `${p.join(" ")} *`, LABEL_LIMIT) };
+		case "read-dirs":
+			// no `remembered` for these: the choice label names the first two (readGrantLabel)
+			return { kind: grant.kind, dirs: wholeWithin(grant.dirs.slice(0, 2), (d) => `${d}/`, LABEL_LIMIT - "Yes, and allow reading from ".length) };
+		case "run-dirs":
+		case "git-dirs":
+			return { kind: grant.kind, dirs: wholeWithin(grant.dirs, (d) => `${d}/`, LABEL_LIMIT - "work in ".length) };
+		case "exact":
+			return grant.tokens === true ? { kind: grant.kind, tokens: true } : { kind: grant.kind };
+		default:
+			return { kind: grant.kind };
+	}
+}
+
 export interface ChoiceEvent {
 	toolCallId: string;
 	tool: string;
@@ -233,6 +277,8 @@ export interface ChoiceEvent {
 	/** Pattern(s) remembered, when the outcome saved one. */
 	remembered?: string;
 	scope?: "session" | "project";
+	/** The session grant the answer made, if any. */
+	grant?: SessionGrant;
 	/** "No, and tell pi what to do instead" text. */
 	feedback?: string;
 	/** Set when the dialog was relayed from a subagent child to the parent's UI. */
@@ -258,6 +304,7 @@ export function logChoice(pi: ExtensionAPI, event: ChoiceEvent): void {
 		...(event.via !== undefined ? { via: event.via } : {}),
 		remembered: shrinkOptional(event.remembered, LABEL_LIMIT),
 		scope: event.scope,
+		...(event.grant !== undefined ? { grant: boundGrant(event.grant) } : {}),
 		feedback: shrinkOptional(event.feedback, TEXT_LIMIT, TEXT_HEAD),
 	});
 }

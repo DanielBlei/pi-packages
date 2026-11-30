@@ -97,13 +97,15 @@ npm run replay -- compare /tmp/old.jsonl /tmp/new.jsonl [--fixture tests/fixture
 
 `compare` prints each row (`key | origin | old -> new | old reason`), the totals (recorded
 dialogs, old dialogs recomputed with each disagreement listed, new dialogs), the flips grouped
-by old reason, the rows that became allow, and then runs the `guard: true` fixture entries on
-both trees in every mode. It exits 1 on any new allow. It warns when the two runs have
+by old reason, the rows that became allow, and then runs the `guard` fixture entries on
+both trees, in each mode an entry guards. It exits 1 on any new allow. It warns when the two runs have
 different environment fingerprints (node, platform, tmpdir, env names, project rules).
 
-What the replay cannot know: session grants are not in the log, so every row is decided with
-none (the self-check shows where that differs from what happened). A second, labelled count
-adds the prefix grants parsed from recorded choices. A background ask is paired with the
+What the replay cannot know: the first count decides every row with no session grants (the
+self-check shows where that differs from what happened). A second, labelled count applies the
+grants recorded in the `grant` field of choice rows; logs without the field give only the
+prefix grants parsed from the recorded choices. Fetch-host and tool grants are not applied,
+and a removal in `/permissions` is not logged. A background ask is paired with the
 child call whose command, redacted and shortened like the log's `target`, equals the
 recorded target; ambiguous or missing pairs are listed and left out of the counts. The scratch
 dir comes from the session's `Scratch dir:` message, or from the single

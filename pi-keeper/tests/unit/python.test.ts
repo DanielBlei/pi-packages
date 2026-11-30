@@ -719,3 +719,195 @@ test("os.walk: the script cannot send the walk somewhere else", { skip }, () => 
 		pass(loop(body));
 	}
 });
+
+test('`__name__ == "__main__"` is the one dunder a script may read', { skip }, () => {
+	pass(src("def main():", "    print(1)", 'if __name__ == "__main__":', "    main()"));
+	// the body is analyzed like any other
+	refuse(src('if __name__ == "__main__":', '    eval("1")'), PYTHON_PROBLEMS.forbiddenName("eval"));
+	for (const line of ["print(__name__)", "x = __name__", 'print(__name__ != "__main__")', 'print("__main__" == __name__)', 'print(__name__ == "x")', "print(__name__ == x)", 'print(__name__ == "__main__" == x)', 'print(x == __name__ == "__main__")', 'print(__name__ in "__main__")', 'print(__name__.upper() == "__main__")']) {
+		refuse(src('x = "a"', line), PYTHON_PROBLEMS.dunder("__name__"));
+	}
+	refuse(src('__name__ = "__main__"'), PYTHON_PROBLEMS.dunder("__name__"));
+	refuse(src('if __file__ == "__main__":', "    print(1)"), PYTHON_PROBLEMS.dunder("__file__"));
+});
+
+// ---- listings as paths, stdin data, yaml, sqlite3, zipfile ---------------------------------
+
+test("a comprehension or a named listing folds like a for loop and asks for the recursive walk", { skip }, () => {
+	const comp = pass(src("import glob", 'print([open(f).read() for f in glob.glob("data/*.json")])'));
+	assert.deepEqual(comp.effects.patterns, ["data/*.json"]);
+	assert.deepEqual(comp.effects.walked, ["data"]);
+	assert.deepEqual(pass(src("import os", 'print(sum(len(open("data/" + n).read()) for n in os.listdir("data")))')).effects.walked, ["data"]);
+	assert.deepEqual(pass(src("from pathlib import Path", 'print({p.name: p.read_text() for p in Path("data").iterdir()})')).effects.walked, ["data"]);
+	assert.deepEqual(pass(src("import glob", 'files = sorted(glob.glob("data/*.json"))', "print(len(files))", "for f in files:", "    print(open(f).read())")).effects.walked, ["data"]);
+	assert.deepEqual(pass(src("import glob", 'print([open(f).read() for f in glob.glob("*.json")])')).effects.walked, ["."]);
+	// a plain for loop keeps its old effects
+	assert.equal(pass(src("import glob", 'for f in glob.glob("data/*.json"):', "    print(open(f).read())")).effects.walked, undefined);
+});
+
+test("listing paths that stay refused", { skip }, () => {
+	const no = (...lines: string[]) => refuse(src("import glob, os", ...lines), PYTHON_PROBLEMS.pathNotLiteral("open"));
+	no('files = glob.glob("data/*")', 'files.append("/etc/hosts")', "for f in files:", "    print(open(f).read())");
+	no('files = glob.glob("data/*")', "other = files", "for f in files:", "    print(open(f).read())");
+	no('files = glob.glob("data/*")', 'files = ["/etc/hosts"]', "for f in files:", "    print(open(f).read())");
+	no('print([open(f).read() for f in glob.glob("data/*") for f in ["/etc/hosts"]])');
+	no('print([open(n).read() for n in os.listdir("data")])');
+	no('print(open(glob.glob("data/*")[0]).read())');
+	no('f = "x"', 'print([open(f).read() for f in glob.glob("data/*")])');
+});
+
+test("sys.stdin is data only when the caller says stdin is data", { skip }, () => {
+	const stdin = { stdinData: true };
+	pass(src("import sys, json", "print(json.load(sys.stdin))", "for line in sys.stdin:", "    print(line.strip())", "print(sys.stdin.read())"), stdin);
+	refuse(src("import sys", "print(sys.stdin.read())"), PYTHON_PROBLEMS.unknownAttribute("sys.stdin"));
+	refuse(src("import sys", "open(sys.stdin.read())"), PYTHON_PROBLEMS.pathNotLiteral("open"), stdin);
+	refuse(src("import sys", "for l in sys.stdin:", "    open(l)"), PYTHON_PROBLEMS.pathNotLiteral("open"), stdin);
+	refuse(src("import sys", "eval(sys.stdin.read())"), PYTHON_PROBLEMS.forbiddenName("eval"), stdin);
+	refuse(src("import sys", "print(sys.stdin.read().format(1))"), PYTHON_PROBLEMS.formatString("format on a non-literal"), stdin);
+	refuse(src("import sys", "sys.stdin.write('x')"), PYTHON_PROBLEMS.writeHandle("write"), stdin);
+	refuse(src("import sys", "print(1, file=sys.stdin)"), PYTHON_PROBLEMS.writeHandle("print file="), stdin);
+});
+
+const hasYaml = spawnSync("python3", ["-c", "import yaml"], { stdio: "ignore" }).status === 0;
+
+test("yaml: safe forms only, modelled without importing it", { skip }, () => {
+	pass(src("import yaml", 'print(yaml.safe_load(open("data/c.yaml")))', "print(yaml.safe_dump({'a': 1}, sort_keys=False))"));
+	pass(src("import yaml", "try:", '    print(list(yaml.safe_load_all("a: 1")))', "except yaml.YAMLError as e:", "    print(e)"));
+	pass(src("import yaml", 'print(yaml.load("a: 1", Loader=yaml.SafeLoader))', 'print(yaml.load("a: 1", yaml.CSafeLoader))'));
+	pass(src("from yaml import load, SafeLoader", 'print(load("a: 1", Loader=SafeLoader))'));
+	const bad = (problem: string, ...lines: string[]) => refuse(src("import yaml", ...lines), problem);
+	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), 'yaml.load("x")');
+	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), 'yaml.load("x", Loader=yaml.Loader)');
+	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), 'L = 1', 'yaml.load("x", Loader=L)');
+	bad(PYTHON_PROBLEMS.badArgs("yaml.safe_dump"), "yaml.safe_dump({}, open('data/o', 'w'))");
+	bad(PYTHON_PROBLEMS.badArgs("yaml.safe_dump stream"), "yaml.safe_dump({}, stream=1)");
+	bad(PYTHON_PROBLEMS.unknownAttribute("yaml.unsafe_load"), 'yaml.unsafe_load("x")');
+	bad(PYTHON_PROBLEMS.unknownAttribute("yaml.full_load"), 'yaml.full_load("x")');
+	bad(PYTHON_PROBLEMS.unknownAttribute("yaml.sys"), "print(yaml.sys.modules)");
+	bad(PYTHON_PROBLEMS.unknownAttribute("yaml.SafeLoader.add_constructor"), "yaml.SafeLoader.add_constructor(1, 2)");
+	bad(PYTHON_PROBLEMS.effectRef("yaml.load"), "f = yaml.load");
+	bad(PYTHON_PROBLEMS.effectRef("yaml.SafeLoader"), "x = yaml.SafeLoader");
+	bad(PYTHON_PROBLEMS.effectRef("yaml.SafeLoader"), 'yaml.SafeLoader("a: 1")');
+	bad(PYTHON_PROBLEMS.moduleValue("yaml"), "y = yaml");
+	refuse(src("from yaml import sys"), PYTHON_PROBLEMS.unknownAttribute("yaml.sys"));
+	refuse(src("import yaml.loader"), PYTHON_PROBLEMS.unknownImport("yaml.loader"));
+});
+
+test("yaml: a local module or a dependency in the run directory shadows", { skip }, () => {
+	for (const [name, dir] of [["yaml.py", false], ["yaml", true], ["_yaml.py", false], ["codecs.py", false]] as const) {
+		const at = mkdtempSync(join(root, "yshadow-"));
+		if (dir) mkdirSync(join(at, name));
+		else writeFileSync(join(at, name), "");
+		refuse(src("import yaml"), PYTHON_PROBLEMS.shadow(name), { runDir: at });
+	}
+});
+
+const dbDir = join(root, "db");
+mkdirSync(dbDir);
+writeFileSync(join(dbDir, "app.db"), "");
+writeFileSync(join(dbDir, "a.zip"), "");
+
+test("sqlite3: an existing or read-only database and one read statement", { skip }, () => {
+	const at = { runDir: dbDir };
+	const v = pass(src("import sqlite3", 'conn = sqlite3.connect("app.db")', 'cur = conn.execute("SELECT * FROM t WHERE a = ?", (1,))', "print(cur.fetchone(), cur.fetchmany(2), cur.fetchall())", 'for row in conn.execute("WITH x AS (SELECT 1) SELECT * FROM x;"):', "    print(row)", 'print(conn.execute("PRAGMA table_info(t)").fetchall())', 'conn.execute("EXPLAIN QUERY PLAN SELECT 1")', 'conn.execute("PRAGMA user_version")', "conn.close()"), at);
+	assert.deepEqual(v.effects.reads, ["app.db"]);
+	pass(src("import sqlite3", 'with sqlite3.connect("file:other.db?mode=ro", uri=True) as c:', '    print(c.execute("SELECT 1").fetchall())'), at);
+	for (const target of ['"new.db"', '"."']) refuse(src("import sqlite3", `sqlite3.connect(${target})`), PYTHON_PROBLEMS.noDatabase(target.slice(1, -1)), at);
+	for (const call of ['sqlite3.connect(":memory:")', 'sqlite3.connect("")', 'sqlite3.connect("file:app.db?mode=rw")', 'sqlite3.connect("file:app.db?mode=ro&mode=rw", uri=True)', 'sqlite3.connect("file:app.db", uri=True)', 'sqlite3.connect("file:x%3f?mode=ro", uri=True)', 'sqlite3.connect("file://h/x?mode=ro", uri=True)', 'sqlite3.connect("app.db", uri=True)', 'sqlite3.connect("app.db", isolation_level=None)', 'sqlite3.connect(database="app.db")']) {
+		refuse(src("import sqlite3", call), PYTHON_PROBLEMS.badArgs("sqlite3.connect"), at);
+	}
+	refuse(src("import sqlite3", 'n = "app.db"', "sqlite3.connect(n + input())"), PYTHON_PROBLEMS.pathNotLiteral("sqlite3.connect"), at);
+});
+
+test("sqlite3: statements and methods that stay refused", { skip }, () => {
+	const at = { runDir: dbDir };
+	const head = ["import sqlite3", 'c = sqlite3.connect("app.db")'];
+	for (const sql of ["DELETE FROM t", "DROP TABLE t", "WITH x AS (SELECT 1) DELETE FROM t", "SELECT 1; DELETE FROM t", "ATTACH 'o.db' AS o", "VACUUM INTO 'o.db'", "PRAGMA user_version = 2", "PRAGMA journal_mode(wal)", "PRAGMA writable_schema", "EXPLAIN PRAGMA user_version", "EXPLAIN DELETE FROM t", "SELECT load_extension('x')", "SELECT 1 -- x", "/* x */ SELECT 1", "(SELECT 1)", ""]) {
+		refuse(src(...head, `c.execute(${JSON.stringify(sql)})`), PYTHON_PROBLEMS.sql(), at);
+	}
+	for (const line of ['c.execute(f"SELECT {1}")', 'q = "SELECT 1"\nc.execute(q)', 'c.execute("SELECT " + "1")', "c.execute()"]) {
+		refuse(src(...head, line), PYTHON_PROBLEMS.badArgs("sqlite3.Connection.execute"), at);
+	}
+	for (const method of ["executescript", "executemany", "cursor", "commit", "backup", "load_extension", "enable_load_extension", "create_function", "iterdump"]) {
+		refuse(src(...head, `c.${method}("x")`), PYTHON_PROBLEMS.unknownMethod(method), at);
+	}
+	refuse(src(...head, 'c.execute("SELECT 1").execute("DELETE FROM t")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
+	refuse(src(...head, "d = c", 'd.execute("SELECT 1")'), PYTHON_PROBLEMS.handleUse("c"), at);
+	refuse(src("import sqlite3", 'sqlite3.connect("app.db").execute("SELECT 1")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
+	// a second binding of the name leaves the connection nowhere to go
+	refuse(src(...head, "def f(c):", '    c.execute("DELETE FROM t")'), PYTHON_PROBLEMS.handleUse("sqlite3.connect"), at);
+	refuse(src(...head, 'f = c.execute'), PYTHON_PROBLEMS.unknownAttribute("execute"), at);
+	refuse(src("import sqlite3", "f = sqlite3.connect"), PYTHON_PROBLEMS.effectRef("sqlite3.connect"), at);
+	refuse(src("import sqlite3", "sqlite3.sys.exit()"), PYTHON_PROBLEMS.unknownAttribute("sqlite3.sys"), at);
+	refuse(src(...head, "c.row_factory = 1"), PYTHON_PROBLEMS.attrStore("row_factory"), at);
+});
+
+test("zipfile: reading one literal archive", { skip }, () => {
+	const at = { runDir: dbDir };
+	const v = pass(src("import zipfile", 'with zipfile.ZipFile("a.zip") as z:', "    print(z.namelist(), z.infolist(), z.testzip())", '    print(z.getinfo("m.txt"))', "    for n in z.namelist():", "        print(n)", '    print(z.read("m.txt"))', '    with z.open("m.txt", "r") as fh:', "        print(fh.read())", 'y = zipfile.ZipFile("a.zip", mode="r")', "y.close()"), at);
+	assert.deepEqual(v.effects.reads, ["a.zip", "a.zip/m.txt"]);
+	assert.deepEqual(pass(src("from zipfile import ZipFile", 'z = ZipFile("a.zip", "r")', 'z.read(".env")'), at).effects.reads, ["a.zip", "a.zip/.env"]);
+	for (const call of ['zipfile.ZipFile("a.zip", "w")', 'zipfile.ZipFile("a.zip", mode="a")', 'zipfile.ZipFile("a.zip", "r", metadata_encoding="x")', "zipfile.ZipFile()"]) {
+		refuse(src("import zipfile", call), PYTHON_PROBLEMS.badArgs("zipfile.ZipFile"), at);
+	}
+	const head = ["import zipfile", 'z = zipfile.ZipFile("a.zip")'];
+	for (const method of ["extract", "extractall", "write", "writestr", "mkdir", "setpassword", "printdir"]) {
+		refuse(src(...head, `z.${method}("x")`), PYTHON_PROBLEMS.unknownMethod(method), at);
+	}
+	refuse(src(...head, 'z.open("m", "w")'), PYTHON_PROBLEMS.badArgs("zipfile.ZipFile.open"), at);
+	refuse(src(...head, "f = z.extractall"), PYTHON_PROBLEMS.unknownAttribute("extractall"), at);
+	refuse(src(...head, "y = z", "y.extractall()"), PYTHON_PROBLEMS.handleUse("z"), at);
+	refuse(src("import zipfile", "C = zipfile.ZipFile"), PYTHON_PROBLEMS.effectRef("zipfile.ZipFile"), at);
+	refuse(src("import zipfile", "print(zipfile.os.sep)"), PYTHON_PROBLEMS.unknownAttribute("zipfile.os"), at);
+	for (const name of ["zipfile.py", "sqlite3"]) {
+		const dir = mkdtempSync(join(root, "zshadow-"));
+		if (name.endsWith(".py")) writeFileSync(join(dir, name), "");
+		else mkdirSync(join(dir, name));
+		refuse(src(`import ${name.split(".")[0]}`), PYTHON_PROBLEMS.shadow(name), { runDir: dir });
+	}
+});
+
+test("a comprehension that only names files keeps passing when its pattern cannot be folded", { skip }, () => {
+	pass(src("from pathlib import Path", 'print([p.name for p in Path("data").glob("[ab]*")])'));
+	pass(src("from pathlib import Path", 'files = Path("data").glob("[ab]*")', "for p in sorted(files):", "    print(p.name)"));
+});
+
+test("a zip archive or a connection is only the receiver of its own methods, so no call skips a check", { skip }, () => {
+	const at = { runDir: dbDir };
+	const zip = ["import zipfile", 'z = zipfile.ZipFile("a.zip")'];
+	const use = (name: string) => PYTHON_PROBLEMS.handleUse(name);
+	for (const [problem, ...lines] of [
+		[use("zipfile.ZipFile"), 'print(zipfile.ZipFile("a.zip").read(".env"))'],
+		[use("zipfile.ZipFile"), 'print([zipfile.ZipFile("a.zip")][0].read(".env"))'],
+		[use("zipfile.ZipFile"), "def f():", '    return zipfile.ZipFile("a.zip")', 'print(f().read(".env"))'],
+		[use("zipfile.ZipFile"), 'for y in [zipfile.ZipFile("a.zip")]:', '    print(y.read(".env"))'],
+		[use("zipfile.ZipFile"), 'y = zipfile.ZipFile("a.zip")', 'y = 1'],
+	]) {
+		refuse(src("import zipfile", ...lines), problem as string, at);
+	}
+	for (const line of ["y = z", "r = z.read", "print(list(map(z.read, z.namelist())))", "print([z][0])", "def f(a=z):\n    pass", "z()", "print(z)"]) {
+		refuse(src(...zip, line), use("z"), at);
+	}
+	const sql = ["import sqlite3", 'c = sqlite3.connect("app.db")'];
+	for (const line of ['c("PRAGMA user_version = 3")', 'list(map(c, ["PRAGMA user_version = 3"]))', "d = c", "f = c.close", "with c:\n    pass"]) {
+		const verdict = analyzePythonScript(src(...sql, line), opts(at));
+		assert.ok(!verdict.ok, line);
+	}
+});
+
+test("a zip member is always a literal name that the secret check sees", { skip }, () => {
+	const at = { runDir: dbDir };
+	const head = ["import zipfile", 'z = zipfile.ZipFile("a.zip")'];
+	const label = (m: string) => PYTHON_PROBLEMS.pathNotLiteral(`zipfile.ZipFile.${m}`);
+	refuse(src(...head, "print([z.read(n) for n in z.namelist()])"), label("read"), at);
+	refuse(src(...head, "for n in z.namelist():", "    print(z.read(n))"), label("read"), at);
+	refuse(src(...head, 'print(z.read(".e" + "nv"))'), label("read"), at);
+	refuse(src(...head, 'n = ".env"', "print(z.read(n))"), label("read"), at);
+	refuse(src(...head, "print(z.read(z.infolist()[0]))"), label("read"), at);
+	refuse(src(...head, "for n in z.namelist():", "    print(z.open(n).read())"), label("open"), at);
+	refuse(src(...head, "print(z.getinfo(z.namelist()[0]))"), label("getinfo"), at);
+	// the archive must still be known where the member is read
+	refuse(src("import zipfile", 'for p in ["a.zip"]:', "    z = zipfile.ZipFile(p)", 'print(z.read(".env"))'), label("read"), at);
+	assert.deepEqual(pass(src(...head, 'with z.open(".env") as fh:', "    print(fh.read())"), at).effects.reads, ["a.zip", "a.zip/.env"]);
+	assert.deepEqual(pass(src(...head, 'print(z.getinfo("m"))'), at).effects.reads, ["a.zip", "a.zip/m"]);
+});

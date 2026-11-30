@@ -8,9 +8,23 @@
   glob, which failed closed. Brackets are now read as the shell reads them, and the code of `python3 -c` /
   `node -e` and the text of `echo` / `printf` are no longer expanded against the files on disk. Printing a line
   such as `echo 'shopt -s dotglob'` no longer warns either.
+- False asks on plain reads: `cd <readable dir> && <reads>`; a heredoc or here-string of plain text for `wc`,
+  `cat`, `head`, `tail`, `grep`, `cut`, `tr`, `sort` or `uniq`; `od`, and `xxd` without `-r` or an output file.
+- False asks on inline python: after `cd <dir in the project> &&`; `if __name__ == "__main__":`; comprehensions
+  over directory listings; a piped `python3 -c` that reads stdin; read-only use of `yaml`, `sqlite3` and
+  `zipfile`.
+- False asks after the directory fixes: the target of `< file` is a read, not a write; a redirect is judged where
+  the shell opens it (a redirect before a `cd`, or after `env -C`); and python after a variable command word now
+  says why it is refused.
 
 ### Changed
 
+- Paths are judged where they land: after `cd`, `pushd` and `-C`, in subshells and in `sh -c`.
+- No remembered or project command rule covers a command run in an unknown or outside directory (the shared
+  `/tmp` counts as outside; the scratch dir is covered), so `make -C "$X"` asks in default and plan. An approval of one exact command
+  text is not affected.
+- Auto: after `cd $(some command)` the directory is unknown, so writes and commands such as `make` now run
+  where they asked before (nothing dangerous is identified). Visible deletes, secret names and protected paths still ask.
 - The rules are now written down as ADRs (`docs/adr/`): one table for the session and one for subagents, each
   row tested in every mode.
 - Subagents of an auto session now run in auto by default (while their asks can reach you); turn *Subagents
@@ -35,6 +49,19 @@
 
 ### Security
 
+- A delete or move in inline python after a `cd` that cannot be followed (`cd "$X"`, `env -C "$X"`) now asks
+  in auto, as the shell command does.
+- Inline `node`, `perl` and `ruby` effects are judged in the directory of `env -C`.
+- A `cd` that may not run no longer hides a read outside the project.
+- After an unknown location, `touch`, `tee`, `ln` and the other recognised writers ask for protected paths such
+  as `.git/config`.
+- Secrets are found after a `cd` or `-C` (`cd ~ && cat .netrc`), and by a secret-looking name when the
+  directory is unknown.
+- A `..` in a path no longer hides a protected file.
+- The output file of `xxd`, `less -o` and `iconv -o` is judged as a write, and so is extracting a zip or tar
+  archive in inline python.
+- A credential variable in a here-string or an unquoted heredoc asks, as with `echo`
+  (`docker login --password-stdin <<< "$TOKEN"` now asks).
 - Auto no longer misses: `kubectl rollout restart … rollout history`; `node --eval=…`; inline code that moves with
   `cwd=` or `chdir`; the same inline script run in a second directory; a heredoc line like `EOF ` taken as the end;
   `Path("src", "/etc/…")`; scripts with more than 64 effects; `echo` words that `xargs` splits; a `cd` into a
@@ -99,7 +126,7 @@
   main agent and subagents (a child writing into its parent's scratch dir asked before). The dir must be yours,
   not group or world writable, with no symlink or hard link on the way. Only creating commands count (`mkdir`,
   `touch`, `tee`, `cp`, redirects, `git clone`, python writes); `rm`, `mv`, `ln`, `rsync` and destructive git
-  still ask, and so does `cd` into a dir that is not the session's own followed by a command. Secret files,
+  still ask, and so does `cd` into a dir that is not the session's own followed by more than reads. Secret files,
   project deny rules and protected names (`.git`, `.pi`, shell rc files) still apply, and a session whose
   project is under such a dir shares none. Plan mode keeps to the session's own scratch dir.
   Because of this, inline python is no longer analyzed when its interpreter or run directory is inside such a

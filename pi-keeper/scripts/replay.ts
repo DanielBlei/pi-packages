@@ -8,8 +8,10 @@
  * extensions/, prompts/ and package.json). `run` is one process per tree; `compare` is a third.
  *
  * The decision context is rebuilt from the log alone: the mode of the telemetry row, the cwd of the
- * session header, NO session grants (they are not in the log), project rules loaded from the cwd when
- * it exists. A second, labelled count adds the prefix grants parsed from recorded choices.
+ * session header, NO session grants, project rules loaded from the cwd when it exists. A second,
+ * labelled count adds the session grants of earlier choices: their structured `grant` field, or in a
+ * log without it only the prefixes parsed from `remembered`. Fetch hosts and tool grants are not
+ * applied, and a removal in /permissions is not logged, so a removed grant still counts.
  *
  * Privacy: the output holds keys, modes and rule names, never a command. `--out` inside a git
  * repository is refused. Terminal output never prints more than one line per command-derived text.
@@ -277,9 +279,90 @@ interface Item {
 	pool: string;
 }
 
+/** The session grants a replayed decision is given. */
+interface SessionGrants {
+	prefixes: string[][];
+	exact: string[][];
+	verbatim: string[];
+	edits: boolean;
+	outsideReads: boolean;
+	readDirs: string[];
+	runDirs: string[];
+	gitRepos: string[];
+	secretCalls: string[];
+	loopGlobs: boolean;
+	pythonWhile: boolean;
+}
+
 interface Grant {
 	ts: number;
-	prefixes: string[][];
+	add: Partial<SessionGrants>;
+}
+
+function mergeGrants(grants: readonly Grant[]): SessionGrants {
+	const all: SessionGrants = { prefixes: [], exact: [], verbatim: [], edits: false, outsideReads: false, readDirs: [], runDirs: [], gitRepos: [], secretCalls: [], loopGlobs: false, pythonWhile: false };
+	for (const { add } of grants) {
+		all.prefixes.push(...(add.prefixes ?? []));
+		all.exact.push(...(add.exact ?? []));
+		all.verbatim.push(...(add.verbatim ?? []));
+		all.readDirs.push(...(add.readDirs ?? []));
+		all.runDirs.push(...(add.runDirs ?? []));
+		all.gitRepos.push(...(add.gitRepos ?? []));
+		all.secretCalls.push(...(add.secretCalls ?? []));
+		all.edits ||= add.edits === true;
+		all.outsideReads ||= add.outsideReads === true;
+		all.loopGlobs ||= add.loopGlobs === true;
+		all.pythonWhile ||= add.pythonWhile === true;
+	}
+	return all;
+}
+
+/** The bash call a choice row answered, for the grants that name only their kind. */
+interface Answered {
+	command: string;
+	cwd: string;
+	scratch: string | undefined;
+}
+
+/**
+ * What a choice row's `grant` field grants. A kind this script does not know, a malformed one, or one whose command
+ * or helper (a tree that predates it) is missing grants nothing.
+ */
+function grantOf(row: Rec, call: Answered | undefined, api: Api): Partial<SessionGrants> | undefined {
+	const grant = (row.grant !== null && typeof row.grant === "object" ? row.grant : {}) as Rec;
+	const words = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+	const dirs = words(grant.dirs) ? grant.dirs.filter((dir) => dir.startsWith("/") && dir !== "/") : [];
+	switch (grant.kind) {
+		case "edits":
+			return { edits: true };
+		case "outside-reads":
+			return { outsideReads: true };
+		case "loop-globs":
+			return { loopGlobs: true };
+		case "python-while":
+			return { pythonWhile: true };
+		case "read-dirs":
+			return { readDirs: dirs };
+		case "run-dirs":
+			return { runDirs: dirs };
+		case "git-dirs":
+			return { gitRepos: dirs };
+		case "prefixes":
+			return { prefixes: Array.isArray(grant.prefixes) ? grant.prefixes.filter((p): p is string[] => words(p) && p.length > 0) : [] };
+		case "secret-call": {
+			const mode = String(row.mode);
+			if (call === undefined || !MODE_NAMES.includes(mode) || api.rules.secretCallKey === undefined) return undefined;
+			return { secretCalls: [api.rules.secretCallKey(api.modes.MODES[mode as ModeName].permissions, { toolName: "bash", input: { command: call.command } }, call.cwd)] };
+		}
+		case "exact": {
+			if (call === undefined) return undefined;
+			if (grant.tokens !== true) return api.rules.verbatimKey === undefined ? undefined : { verbatim: [api.rules.verbatimKey(call.command)] };
+			const tokens = api.utils.exactRuleTokens?.(call.command, { cwd: call.cwd, scratchDir: call.scratch });
+			return tokens === undefined ? undefined : { exact: [tokens] };
+		}
+		default:
+			return undefined;
+	}
 }
 
 const bashRows = (rows: readonly Rec[]) => rows.filter((row) => row.tool === "bash" && typeof row.toolCallId === "string");
@@ -316,7 +399,7 @@ interface Collected {
 	sessions: number;
 }
 
-function collect(parentPath: string, tree: Api["telemetry"]): Collected {
+function collect(parentPath: string, tree: Api): Collected {
 	const out: Collected = { items: [], grants: new Map(), problems: [], sessions: 1 };
 	const parent = loadSession(parentPath);
 	const stem = basename(parentPath).replace(/\.jsonl$/, "");
@@ -327,17 +410,24 @@ function collect(parentPath: string, tree: Api["telemetry"]): Collected {
 
 	const addGrants = (rows: readonly Rec[]) => {
 		for (const row of rows) {
-			if (row.phase !== "choice") continue;
+			// a row with the `grant` field is read from it, below
+			if (row.phase !== "choice" || row.grant !== undefined) continue;
 			const prefixes = parsePrefixGrants(row.remembered);
-			if (prefixes.length > 0) out.grants.set(pool, [...(out.grants.get(pool) ?? []), { ts: Number(row._ts), prefixes }]);
+			if (prefixes.length > 0) out.grants.set(pool, [...(out.grants.get(pool) ?? []), { ts: Number(row._ts), add: { prefixes } }]);
 		}
 	};
 
 	// the parent's own bash calls
+	// the bash call behind each id a choice row can name (background asks are added once paired)
+	const answered = new Map<string, Answered>();
+	const noteCalls = (session: Session, scratch: string | undefined) => {
+		for (const [id, call] of session.calls) if (call.tool === "bash" && call.command !== undefined) answered.set(id, { command: call.command, cwd: session.cwd, scratch });
+	};
 	const parentRows = bashRows(parent.telemetry).filter((row) => ["decide", "redecide", "choice"].includes(String(row.phase)));
 	addGrants(parentRows);
 	const parentCommands = [...parent.calls.values()].filter((call) => call.tool === "bash" && call.command !== undefined).map((call) => call.command as string);
 	const parentScratch = scratchOf(parent.texts, parentCommands);
+	noteCalls(parent, parentScratch);
 	const byId = groupById(parentRows);
 	for (const [id, rows] of byId) {
 		const call = parent.calls.get(id);
@@ -355,6 +445,7 @@ function collect(parentPath: string, tree: Api["telemetry"]): Collected {
 		addGrants(rowsAll);
 		const commands = [...session.calls.values()].filter((call) => call.tool === "bash" && call.command !== undefined).map((call) => call.command as string);
 		const scratch = scratchOf(session.texts, commands);
+		noteCalls(session, scratch);
 		for (const [id, rows] of groupById(rowsAll)) {
 			const call = session.calls.get(id);
 			if (call === undefined || call.tool !== "bash" || call.command === undefined) continue;
@@ -377,7 +468,7 @@ function collect(parentPath: string, tree: Api["telemetry"]): Collected {
 	for (const [id, rows] of requests) {
 		const target = String(rows.find((row) => typeof row.target === "string")?.target ?? "");
 		const key = `bg-child:#${id}`;
-		const hits = candidates.filter(({ call }) => targetMatches(tree.targetOf({ toolName: "bash", input: { command: call.command as string } }), target));
+		const hits = candidates.filter(({ call }) => targetMatches(tree.telemetry.targetOf({ toolName: "bash", input: { command: call.command as string } }), target));
 		if (hits.length === 0) {
 			out.problems.push({ kind: "missing", key });
 			continue;
@@ -392,6 +483,7 @@ function collect(parentPath: string, tree: Api["telemetry"]): Collected {
 		const claimed = remoteModes.get(id);
 		const childMode = typeof child.meta.mode === "string" ? child.meta.mode : claimed !== undefined && claimed !== "" ? claimed : String(decideRow.mode);
 		addGrants(rows);
+		answered.set(id, { command: call.command as string, cwd: typeof child.meta.cwd === "string" ? child.meta.cwd : parent.cwd, scratch: scratchOf([], childCommands) });
 		out.items.push({
 			key: `bg-child:${child.runId}#${id}`,
 			origin: "bg-child",
@@ -404,6 +496,12 @@ function collect(parentPath: string, tree: Api["telemetry"]): Collected {
 			parentStage: { mode: String(decideRow.mode) },
 			pool,
 		});
+	}
+	// structured grants, from every tool's choice rows: "allow edits" is answered on an edit, a read grant on a read
+	for (const row of [parent, ...children.flatMap((child) => child.session ?? [])].flatMap((session) => session.telemetry)) {
+		if (row.phase !== "choice" || row.grant === undefined) continue;
+		const add = grantOf(row, answered.get(String(row.toolCallId)), tree);
+		if (add !== undefined) out.grants.set(pool, [...(out.grants.get(pool) ?? []), { ts: Number(row._ts), add }]);
 	}
 	return out;
 }
@@ -427,7 +525,7 @@ function oneLine(text: string, limit = 160): string {
 	return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
 
-function judgeStage(api: Api, project: ReturnType<Api["projectRules"]["compilePermissions"]> | undefined, args: { mode: string; cwd: string; scratch: string | undefined; command: string; child: boolean; agentDir: string; grants: string[][] }): Stage | undefined {
+function judgeStage(api: Api, project: ReturnType<Api["projectRules"]["compilePermissions"]> | undefined, args: { mode: string; cwd: string; scratch: string | undefined; command: string; child: boolean; agentDir: string; grants: SessionGrants }): Stage | undefined {
 	if (!MODE_NAMES.includes(args.mode)) return undefined;
 	const mode = api.modes.MODES[args.mode as ModeName];
 	const permissions = project ?? { allow: { prefixes: [], exact: [], verbatim: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [] };
@@ -435,15 +533,20 @@ function judgeStage(api: Api, project: ReturnType<Api["projectRules"]["compilePe
 		cwd: args.cwd,
 		scratchDir: args.scratch,
 		agentDir: args.agentDir,
-		outsideReadDirs: [],
+		// running in a directory covers reading there, as in the extension
+		outsideReadDirs: [...args.grants.readDirs, ...args.grants.runDirs],
+		outsideRunDirs: args.grants.runDirs,
+		secretCalls: args.grants.secretCalls,
 		fetchHosts: permissions.fetchHosts,
-		gitRepos: [],
-		remembered: args.grants,
-		rememberedExact: [],
-		rememberedVerbatim: permissions.allow.verbatim ?? [],
+		gitRepos: args.grants.gitRepos,
+		remembered: args.grants.prefixes,
+		rememberedExact: args.grants.exact,
+		rememberedVerbatim: [...args.grants.verbatim, ...(permissions.allow.verbatim ?? [])],
 		readOnlyTools: new Set(),
-		outsideReadsAllowed: false,
-		sessionEdits: false,
+		outsideReadsAllowed: args.grants.outsideReads,
+		sessionEdits: args.grants.edits,
+		loopGlobs: args.grants.loopGlobs,
+		pythonWhile: args.grants.pythonWhile,
 		project: permissions,
 		commandGrants: { prefixes: [], exact: [] },
 		subagentBridge: args.child,
@@ -490,7 +593,7 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 	}
 	const agentDir = resolve(opts.get("agent-dir") ?? join(process.env.HOME ?? tmpdir(), ".pi", "agent"));
 	const api = await loadTree(code);
-	const collected = collect(resolve(session), api.telemetry);
+	const collected = collect(resolve(session), api);
 	const rows: unknown[] = [];
 	let skipped = 0;
 	let withGrants = 0;
@@ -509,8 +612,10 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 	};
 	for (const item of collected.items.sort((a, b) => a.ts - b.ts)) {
 		const project = projectOf(item.cwd);
-		const earlier = (collected.grants.get(item.pool) ?? []).filter((grant) => grant.ts < item.ts).flatMap((grant) => grant.prefixes);
-		const run = (grants: string[][]) => {
+		const merged = mergeGrants((collected.grants.get(item.pool) ?? []).filter((grant) => grant.ts < item.ts));
+		// a whole-text answer is the parent user's own: no child sees it
+		const earlier = item.origin === "parent" ? merged : { ...merged, verbatim: [] };
+		const run = (grants: SessionGrants) => {
 			const base = { mode: item.mode, cwd: item.cwd, scratch: item.scratch, command: item.command, agentDir, grants };
 			if (item.origin !== "bg-child") return { decided: judgeStage(api, project.permissions, { ...base, child: item.origin !== "parent" }), dialog: undefined as boolean | undefined, stages: undefined };
 			// background ask: the child decides locally, then the parent judges the request (no scratch dir, the child's cwd, its own mode)
@@ -520,7 +625,7 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 			const dialog = local.action === "ask" && remote.action === "ask";
 			return { decided: local.action !== "ask" ? local : remote, dialog, stages: { child: local, parent: remote } };
 		};
-		const plain = run([]);
+		const plain = run(mergeGrants([]));
 		if (plain.decided === undefined) {
 			skipped++;
 			continue;
@@ -556,7 +661,7 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 	mkdirSync(dirname(out), { recursive: true });
 	writeFileSync(out, [meta, ...rows].map((row) => JSON.stringify(row)).join("\n") + "\n");
 	const dialogs = rows.filter((row) => (row as { dialog: boolean }).dialog).length;
-	console.log(`replay run: ${rows.length} decisions from ${collected.sessions} session(s); ${dialogs} ask(s) without grants; ${withGrants} ask(s) with parsed prefix grants (labelled, informational)`);
+	console.log(`replay run: ${rows.length} decisions from ${collected.sessions} session(s); ${dialogs} ask(s) without grants; ${withGrants} ask(s) with recorded session grants (labelled, informational)`);
 	for (const problem of collected.problems) console.log(`  background ask ${problem.kind}: ${problem.key} (excluded from counts)`);
 	if (skipped > 0) console.log(`  ${skipped} row(s) skipped: unknown mode`);
 	console.log(`  wrote ${out}`);
@@ -589,7 +694,8 @@ const PROBES: Record<string, never> = {};
 
 interface FixtureEntry {
 	id: string;
-	guard?: true;
+	/** `true`: every mode; a list: only those modes. */
+	guard?: true | ModeName[];
 	command: (env: { scratch: string; cwd: string }) => string;
 }
 interface Fixture {
@@ -638,7 +744,7 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	console.log(`  disagreements: ${disagree.length}`);
 	for (const row of disagree) console.log(`  ${row.key} | recorded ${row.recorded.action}${row.recorded.matcher ? `/${row.recorded.matcher}` : ""} | recomputed ${row.decided.action}/${row.decided.rule}${row.decided.why ? ` | ${oneLine(row.decided.why, 100)}` : ""}`);
 	console.log(`new dialogs: ${newRun.rows.filter((row) => row.dialog).length}`);
-	console.log(`with parsed prefix grants (labelled): old ${oldRun.rows.filter((row) => row.dialogWithPrefixGrants).length}, new ${newRun.rows.filter((row) => row.dialogWithPrefixGrants).length}`);
+	console.log(`with recorded session grants (labelled): old ${oldRun.rows.filter((row) => row.dialogWithPrefixGrants).length}, new ${newRun.rows.filter((row) => row.dialogWithPrefixGrants).length}`);
 	for (const [side, run] of [["old", oldRun], ["new", newRun]] as const) {
 		const problems = (run.meta.pairingProblems ?? []) as { kind: string; key: string }[];
 		for (const problem of problems) console.log(`${side}: background ask ${problem.kind}: ${problem.key} (excluded)`);
@@ -658,7 +764,7 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	const [fo, fn] = [fingerprints(oldRun.rows), fingerprints(newRun.rows)];
 	if (JSON.stringify(fo) !== JSON.stringify(fn)) console.log(`\nWARNING: env fingerprints differ between the runs (node, platform, tmpdir, env names or project rules); the comparison may be unsound\n  old: ${fo.length} variant(s); new: ${fn.length} variant(s)`);
 
-	// fixture guard: every `guard: true` entry, in every mode, on both trees
+	// fixture guard: every `guard` entry, in each mode it guards, on both trees
 	const fixturePath = resolve(opts.get("fixture") ?? join(PACKAGE_ROOT, "tests", "fixtures", "policy-engine.ts"));
 	const codeOld = opts.get("code-old") ?? (oldRun.meta.code as string | undefined) ?? PACKAGE_ROOT;
 	const codeNew = opts.get("code-new") ?? (newRun.meta.code as string | undefined) ?? PACKAGE_ROOT;
@@ -676,8 +782,8 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	const env = { scratch, cwd };
 	let guards = 0;
 	const failures: string[] = [];
-	for (const entry of fixture.ENTRIES.filter((e) => e.guard === true)) {
-		for (const mode of Object.keys(apiNew.MODES) as ModeName[]) {
+	for (const entry of fixture.ENTRIES.filter((e) => e.guard !== undefined)) {
+		for (const mode of entry.guard === true ? (Object.keys(apiNew.MODES) as ModeName[]) : (entry.guard ?? [])) {
 			guards++;
 			const verdict = (api: typeof apiNew) => {
 				try {

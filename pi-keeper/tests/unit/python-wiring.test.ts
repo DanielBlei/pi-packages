@@ -131,11 +131,12 @@ test("a write into the scratch dir is allowed; a write into src asks", { skip },
 
 test("shapes outside the whole-unit form ask", { skip }, () => {
 	const cases: [string, string | RegExp][] = [
-		[`cd src && ${ONE_LINER}`, PROBLEMS.pyDir("cd")],
+		[`cd nope && ${ONE_LINER}`, PROBLEMS.pyDir("cd")],
 		[`cd src\n${ONE_LINER}`, PROBLEMS.pyDir("cd")],
 		[`for f in a b; do ${ONE_LINER}; cd src; done`, PROBLEMS.pyDir("cd")],
 		[`python3 -c "print('$x')"`, PROBLEMS.pyDouble],
-		[`ls | ${ONE_LINER}`, PROBLEMS.pyPipe],
+		[`ls |& ${ONE_LINER}`, PROBLEMS.pyPipe],
+		[`ls | python3 - <<'EOF'\nprint(1)\nEOF`, PROBLEMS.pyPipe],
 		[`${ONE_LINER} a.txt`, PROBLEMS.pyArgv],
 		[`${ONE_LINER} > out.txt`, PROBLEMS.pyArgv],
 		[`${ONE_LINER} &`, PROBLEMS.pyBackground],
@@ -375,7 +376,7 @@ test("shapes that must keep asking: interpreters, flags, producers, extra heredo
 		`env python3 - <<'EOF'\n${body}`, `env python3 -c 'print(1)'`, `/usr/bin/../bin/python3 -c 'print(1)'`, `uv run python -c 'print(1)'`,
 		`python3 -x - <<'EOF'\n${body}`, `python3 -i -c 'print(1)'`, `python3 -m json.tool a.json`, `python3 -m json.tool <<'EOF'\n{}\nEOF`, `python3 -uc 'print(1)'`, `python3 -W error -c 'print(1)'`,
 		`python3 -X dev -c 'print(1)'`, `python3 -O -c 'print(1)'`, `python3 -- - <<'EOF'\n${body}`, `python3 - arg <<'EOF'\n${body}`,
-		`ls | python3 -c 'print(1)'`, `echo x | python3`, `echo 'print(1)' | python3`, `printf 'print(1)' | python3 -`, `cat a.txt | python3`, `cat <<'EOF' | python3 -c 'print(1)'\n${body}`,
+		`ls |& python3 -c 'print(1)'`, `rm a.txt | python3 -c 'print(1)'`, `echo x | python3`, `echo 'print(1)' | python3`, `printf 'print(1)' | python3 -`, `cat a.txt | python3`, `cat <<'EOF' | python3 -c 'print(1)'\n${body}`,
 		`cat -n <<'EOF' | python3\n${body}`, `cat - <<'EOF' | python3\n${body}`, `cat <<'EOF' <a.txt | python3\n${body}`, `ls | cat <<'EOF' | python3\n${body}`, `\\cat <<'EOF' | python3\n${body}`,
 		`cat <<-'EOF' | python3\n${body}`, `cat <<<'print(1)' | python3`, `python3 <<<'print(1)'`, `python3 < a.txt`, `python3 - <<'EOF' <evil.py\n${body}`, `cat <<'EOF' | python3 |& cat\n${body}`,
 		`python3 - <<'EOF' &\n${body}`, `python3 - <<'EOF' | grep 'x'\n${body}`, `python3 - <<'EOF' | head \\\n${body}`, `cd src && cat <<'EOF' | python3\n${body}`,
@@ -465,4 +466,282 @@ for s in d.get("slides",[]):
     print("SLIDE", s["objectId"], json.dumps(s.get("slideProperties",{})))
 '`;
 	for (const mode of ["default", "auto", "plan"] as const) assert.equal(decide(mode, command).action, "allow", mode);
+});
+
+// `cd <project or repository dir> && python3 …`: the script is judged in the directory it runs in (ADR 0004)
+const READ_A = `python3 -c 'print(open("a.json").read())'`;
+const pyIn = (script: string) => `python3 -c '${script}'`;
+
+function judged(command: string, extra: Partial<EvalContext> = {}, env: Record<string, string> = {}) {
+	return expandCommand(command, { cwd: extra.cwd ?? cwd, scratch, env: { ...process.env, ...env } });
+}
+
+test("python after a certain cd is read in that directory", { skip }, () => {
+	const rows: [string, string][] = [
+		[`cd data && ${READ_A}`, `cd data && cat -- '${cwd}/data/a.json'`],
+		[`cd -- 'data' && ls && ${READ_A}`, `cd -- 'data' && ls && cat -- '${cwd}/data/a.json'`],
+		[`cd ${cwd}/data >/dev/null && ${READ_A}`, `cd ${cwd}/data >/dev/null && cat -- '${cwd}/data/a.json'`],
+		[`cd data && python3 - <<'EOF'\nprint(open("a.json").read())\nEOF`, `cd data && cat -- '${cwd}/data/a.json'`],
+		[`cd data && cat <<'EOF' | python3\nprint(open("a.json").read())\nEOF`, `cd data && cat -- '${cwd}/data/a.json'`],
+		[`cd data && ${READ_A} && cd ../plain && ${pyIn('print(open("one.json").read())')}`, `cd data && cat -- '${cwd}/data/a.json' && cd ../plain && cat -- '${cwd}/plain/one.json'`],
+		[`cd data && ${pyIn('import os; print(os.listdir("."))')}`, `cd data && ls -- '${cwd}/data'`],
+		[`cd data && ${pyIn('import glob; print(glob.glob("*.json"))')}`, `cd data && ls -- ${cwd}/data/*.json`],
+	];
+	for (const [command, text] of rows) {
+		assert.deepEqual(judged(command), { text, changed: true }, command);
+		// `cd --` is not read-only to the shell rules: their answer, not python's
+		if (command.startsWith("cd -- ")) continue;
+		for (const mode of ["default", "auto", "plan"] as const) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}`);
+	}
+	// from a subdirectory, the repository root is still the project
+	mkdirSync(join(cwd, ".git"), { recursive: true });
+	const sub = { cwd: join(cwd, "src") };
+	const up = `cd .. && ${pyIn('print(open("data/a.json").read())')}`;
+	assert.equal(judged(up, sub).problem, undefined);
+	rmSync(join(cwd, ".git"), { recursive: true });
+	assert.equal(judged(up, sub).problem, PROBLEMS.pyDir("cd"));
+});
+
+test("what python does after a cd is still judged there", { skip }, () => {
+	for (const mode of ["default", "plan"] as const) {
+		assert.equal(decide(mode, `cd data && ${pyIn('print(open(".env").read())')}`).rule, "secretBash", mode);
+		assert.equal(decide(mode, `cd data && ${pyIn('print(open("../.env").read())')}`).rule, "secretBash", mode);
+		assert.equal(decide(mode, `cd data && ${pyIn('print(open("/etc/hosts").read())')}`).rule, "outsideCwdRead", mode);
+		assert.equal(decide(mode, `cd data && ${pyIn('print(open("../../../../../../etc/hosts").read())')}`).rule, "outsideCwdRead", mode);
+		assert.equal(decide(mode, `cd data && ${pyIn('open("a.json", "w").write("x")')}`).action, "ask", mode);
+	}
+});
+
+test("python after a cd that is not certain, or leads outside the project, asks", { skip }, () => {
+	symlinkSync("/etc", join(cwd, "out"));
+	const commands = [
+		`cd data; ${READ_A}`,
+		`cd data\n${READ_A}`,
+		`cd data || ${READ_A}`,
+		`ls || cd data && ${READ_A}`,
+		`ls; cd data && ${READ_A}`,
+		`cd data && ls; ${READ_A}`,
+		`cd data | true && ${READ_A}`,
+		`cd data & ${READ_A}`,
+		`cd data && ${READ_A}\n${READ_A}`,
+		`cd nope && ${READ_A}`,
+		`cd / && ${READ_A}`,
+		`cd /etc && ${READ_A}`,
+		`cd /tmp && ${READ_A}`,
+		`cd .. && ${READ_A}`,
+		`cd out && ${READ_A}`,
+		`cd "$D" && ${READ_A}`,
+		`cd d* && ${READ_A}`,
+		`cd ~ && ${READ_A}`,
+		`cd && ${READ_A}`,
+		`cd - && ${READ_A}`,
+		`cd -P data && ${READ_A}`,
+		`cd data extra && ${READ_A}`,
+		`cd data 2>err.log && ${READ_A}`,
+		`pushd data && ${READ_A}`,
+		`command cd data && ${READ_A}`,
+		`FOO=1 cd data && ${READ_A}`,
+		`x=cd; $x data; ${READ_A}`,
+		`x=cd && $x data && ${READ_A}`,
+		`mv data moved && cd data && ${READ_A}`,
+		`rm -r data && cd data && ${READ_A}`,
+		`cd data && for f in a b; do ${READ_A}; done`,
+		`for f in a b; do cd data && ${READ_A}; done`,
+	];
+	for (const command of commands) {
+		assert.notEqual(judged(command).problem, undefined, command);
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+	}
+	assert.equal(judged(`cd data && ${READ_A}`, {}, { CDPATH: "/srv/example" }).problem, PROBLEMS.pyDir("cd"));
+	assert.equal(judged(`cd ./data && ${READ_A}`, {}, { CDPATH: "/srv/example" }).problem, undefined);
+	rmSync(join(cwd, "out"));
+});
+
+test("shadow modules and the interpreter are checked after a cd too", { skip }, () => {
+	mkdirSync(join(cwd, "shadowed", "bin"), { recursive: true });
+	writeFileSync(join(cwd, "shadowed", "json.py"), "x = 1\n");
+	assert.match(judged(`cd shadowed && ${pyIn("import json")}`).problem ?? "", /json\.py/);
+	// the project's own interpreter stays untrusted from a subdirectory
+	mkdirSync(join(cwd, "tools"), { recursive: true });
+	writeFileSync(join(cwd, "tools", "python3"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+	const env = { PATH: `${join(cwd, "tools")}:${process.env.PATH}` };
+	assert.match(judged(`cd data && ${pyIn("print(1)")}`, {}, env).problem ?? "", /interpreter/);
+	assert.match(judged(`cd data && ${join(cwd, "tools", "python3")} -c 'print(1)'`).problem ?? "", /interpreter/);
+	rmSync(join(cwd, "shadowed"), { recursive: true });
+	rmSync(join(cwd, "tools"), { recursive: true });
+});
+
+// ---- listings as paths, piped stdin, data modules ------------------------------------------
+
+const all = ["default", "auto", "plan"] as const;
+
+test("a comprehension over a listing runs where the piped list would", { skip }, () => {
+	const comp = (dir: string) => py(["import glob", `print([open(f).read() for f in glob.glob("${dir}/*")])`].join("\n"));
+	for (const mode of all) assert.equal(decide(mode, comp("plain")).action, "allow", mode);
+	for (const mode of all) assert.deepEqual(decide(mode, comp("mixed")), { action: "ask", rule: "secretSearch" }, mode);
+	const var_ = py(["import os", 'names = os.listdir("plain")', "for n in names:", '    print(open(os.path.join("plain", n)).read())'].join("\n"));
+	for (const mode of all) assert.equal(decide(mode, var_).action, "allow", mode);
+	assert.equal(expandCommand(comp("plain"), { cwd, scratch, env: process.env }).text, "cat -- plain/*; ls -- plain/*; ls -- 'plain' | xargs cat");
+	for (const mode of all) assert.notEqual(decide(mode, comp("/etc")).action, "allow", mode);
+});
+
+test("python -c reads piped stdin as data; the producer is still judged", { skip }, () => {
+	const script = `python3 -c 'import sys, json; print(json.load(sys.stdin))'`;
+	for (const mode of all) {
+		assert.equal(decide(mode, `cat data/a.json | ${script}`).action, "allow", mode);
+		assert.equal(decide(mode, `ls data | head | ${script} 2>&1`).action, "allow", mode);
+		assert.notEqual(decide(mode, `cat .env | ${script}`).action, "allow", mode);
+		assert.deepEqual(decide(mode, `curl -s https://example.com/x.json | ${script}`).rule, "dangerousBash", mode);
+	}
+	for (const mode of ["default", "plan"] as const) {
+		for (const command of [`rm -rf data | ${script}`, "cat data/a.json | python3", "cat data/a.json | python3 -", `ls |& ${script}`, script, `python3 -c 'import sys; print(sys.stdin.read())' < data/a.json`, `cat data/a.json | python3 - <<'E'\nimport sys\nprint(sys.stdin.read())\nE`]) {
+			assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+		}
+	}
+});
+
+test("a data module's file is judged like a read of it", { skip }, () => {
+	const sql = (path: string) => py(["import sqlite3", `c = sqlite3.connect("file:${path}?mode=ro", uri=True)`, 'print(c.execute("SELECT 1").fetchall())'].join("\n"));
+	const yaml = (path: string) => `python3 -c 'import yaml; print(yaml.safe_load(open("${path}")))'`;
+	const zip = (member: string) => py(["import zipfile", 'with zipfile.ZipFile("data/a.zip") as z:', `    print(z.read("${member}"))`].join("\n"));
+	for (const mode of all) {
+		for (const command of [sql("data/a.json"), yaml("data/a.json"), zip("m.txt")]) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}`);
+		for (const command of [sql(".env"), yaml(".env"), zip(".env")]) assert.deepEqual(decide(mode, command), { action: "ask", rule: "secretBash" }, `${mode}: ${command}`);
+		assert.deepEqual(decide(mode, sql("/etc/hosts")), { action: "ask", rule: "outsideCwdRead" }, mode);
+	}
+	for (const mode of ["default", "plan"] as const) {
+		assert.equal(decide(mode, py('import sqlite3\nc = sqlite3.connect("data/a.json")\nc.execute("DELETE FROM t")')).action, "ask", mode);
+		assert.equal(decide(mode, extractTo(`${scratch}/out`)).action, "ask", mode);
+	}
+});
+
+const extractTo = (target: string) => `python3 -c 'import zipfile; zipfile.ZipFile("data/a.zip").extractall("${target}")'`;
+
+test("zip extraction is a write to its target for the hazard checks", { skip }, () => {
+	const extract = extractTo;
+	for (const mode of all) assert.notEqual(decide(mode, extract("/home/user/out")).action, "allow", mode);
+	const named = py(["import zipfile", 'with zipfile.ZipFile("data/a.zip") as z:', '    z.extract("m", path="/etc")'].join("\n"));
+	assert.equal(decide("auto", named).action, "ask");
+	const tar = py(["import tarfile", 't = tarfile.open("data/a.tar")', 't.extractall(".git/hooks")'].join("\n"));
+	assert.equal(decide("auto", tar).action, "ask");
+	assert.equal(decide("auto", extract("src/out")).action, "allow");
+	// an `extractall` of something else is not a write
+	assert.equal(decide("auto", `python3 -c 'import pandas; pandas.Series(["a"]).str.extractall("/(a)")'`).action, "allow");
+});
+
+test("what a piped python -c prints goes only to head or tail", { skip }, () => {
+	const script = `python3 -c 'import sys; print(sys.stdin.read())'`;
+	for (const mode of ["default", "plan"] as const) {
+		for (const command of [`cat data/a.json | ${script} | head -n 5`, `cat data/a.json | ${script} 2>&1 | tail -20 && ls data`]) {
+			assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}`);
+		}
+		for (const command of [
+			`ls | ${script} | xargs cat`,
+			`ls | ${script} | head | xargs cat`,
+			`ls | ${script} | grep x`,
+			`ls | ${script} | ${script}`,
+			`ls | ${script} | while read f; do cat "$f"; done`,
+			`for f in data/a.json; do cat $f | ${script}; done | xargs cat`,
+			`cat $(ls; ls | ${script} | head)`,
+			`for f in a; do cat $f | ${script}; done 2>&1 | xargs cat`,
+			`if true; then ls | ${script}; fi | xargs cat`,
+			`cat <(ls; ls | ${script})`,
+		]) {
+			assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+		}
+	}
+});
+
+test("no spelling reads a secret zip member or writes through a connection unseen", { skip }, () => {
+	const z = 'z = zipfile.ZipFile("data/a.zip")';
+	const zip = (...lines: string[]) => py(["import zipfile", ...lines].join("\n"));
+	for (const mode of all) {
+		// the chained forms are refused: default and plan ask for unread code, auto reads the member name itself
+		for (const command of [zip('print(zipfile.ZipFile("data/a.zip").read(".env"))'), zip('print(zipfile.ZipFile("data/a.zip").open(".env").read())')]) {
+			assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+			if (mode === "auto") assert.equal(decide(mode, command).rule, "secretBash", command);
+		}
+		for (const command of [
+			zip('with zipfile.ZipFile("data/a.zip") as y:', '    print(y.read(".env"))'),
+			zip(z, 'print(z.read(".env"))'),
+		]) {
+			assert.deepEqual(decide(mode, command), { action: "ask", rule: "secretBash" }, `${mode}: ${command}`);
+		}
+		// refused or not, the archive itself is still a read
+		assert.notEqual(decide(mode, zip('y = zipfile.ZipFile("/etc/hosts")', "x = y")).action, "allow", mode);
+		assert.notEqual(decide(mode, py('import sqlite3\nc = sqlite3.connect(".env")\nd = c')).action, "allow", mode);
+	}
+	for (const mode of ["default", "plan"] as const) {
+		for (const command of [
+			zip(z, "print([z.read(n) for n in z.namelist()])"),
+			zip(z, "for n in z.namelist():", "    print(z.read(n))"),
+			zip(z, "y = z", 'print(y.read("m"))'),
+			zip(z, "print(list(map(z.read, z.namelist())))"),
+			py('import sqlite3\nc = sqlite3.connect("data/a.json")\nc("PRAGMA user_version = 3")'),
+		]) {
+			assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+		}
+	}
+});
+
+// CODE-1: after a location nobody knows, what python visibly does gets the answer of the shell form
+const NOWHERE: Array<(command: string) => string> = [
+	(c) => `cd "$X" && ${c}`,
+	(c) => `cd "$X"; ${c}`,
+	(c) => `cd - && ${c}`,
+	(c) => `pushd "$X" && ${c}`,
+	(c) => `env -C "$X" ${c}`,
+	(c) => `cd "$(git rev-parse --show-toplevel)" && ${c}`,
+];
+
+test("python deletes, renames and commands after an unknown location ask like the shell form", { skip }, () => {
+	const rows: [string, string][] = [
+		['import os; os.remove("keep.txt")', "rm keep.txt"],
+		['import os; os.unlink("keep.txt")', "rm keep.txt"],
+		['import pathlib; pathlib.Path("keep.txt").unlink()', "rm keep.txt"],
+		['import shutil; shutil.rmtree("build")', "rm -r build"],
+		['import os; os.rename("keep.txt", "b")', "mv keep.txt b"],
+		['import shutil; shutil.move("keep.txt", "b")', "mv keep.txt b"],
+		['import os; os.system("rm keep.txt")', "rm keep.txt"],
+		['import subprocess; subprocess.run(["rm", "keep.txt"])', "rm keep.txt"],
+	];
+	for (const at of NOWHERE) {
+		for (const [script, shell] of rows) {
+			for (const mode of all) assert.equal(decide(mode, at(pyIn(script))).action, decide(mode, at(shell)).action, `${mode}: ${at(pyIn(script))}`);
+			assert.equal(decide("auto", at(pyIn(script))).action, "ask", at(pyIn(script)));
+		}
+	}
+	const remove = 'import os; os.remove("keep.txt")';
+	for (const command of [`cd "$X" && python3 - <<'EOF'\n${remove}\nEOF`, `cd "$X" && cat <<'EOF' | python3\n${remove}\nEOF`]) assert.equal(decide("auto", command).action, "ask", command);
+});
+
+test("python reads and writes after an unknown location still run in auto, as the shell form does", { skip }, () => {
+	const scripts = [
+		"print(1)",
+		'print(open("keep.txt").read())',
+		'import os; print(os.listdir("."))',
+		'open("keep.txt", "w").write("a")',
+		'import os; os.mkdir("d")',
+		'import shutil; shutil.copy("keep.txt", "b")',
+		'import subprocess; subprocess.run(["ls"])',
+	];
+	for (const at of NOWHERE) for (const script of scripts) assert.equal(decide("auto", at(pyIn(script))).action, "allow", at(pyIn(script)));
+	// a script that runs before the move, or beside it in a subshell, is not in the unknown place
+	const remove = pyIn('import os; os.remove("keep.txt")');
+	for (const command of [`${remove}; cd "$X" && ls`, `(cd "$X" && ls); ${remove}`, `cd data && ${remove}`]) assert.equal(decide("auto", command).action, "allow", command);
+});
+
+test("a variable command word has its own refusal, which names no `cd`", { skip }, () => {
+	assert.equal(judged(`$EDITOR notes.txt; ${pyIn("print(1)")}`).problem, PROBLEMS.pyHidden("$EDITOR"));
+	assert.doesNotMatch(PROBLEMS.pyHidden("$EDITOR"), /`cd` changes/);
+	assert.equal(judged(`cd data; ${pyIn("print(1)")}`).problem, PROBLEMS.pyDir("cd"));
+});
+
+// the scratch dir takes writes unasked, so a module planted there between the check and the run would be imported
+test("python after a cd into the session scratch dir keeps asking", { skip }, () => {
+	const plant = pyIn(`open("${scratch}/json.py", "w").write("x = 1")`);
+	assert.equal(decide("default", plant).action, "allow");
+	for (const command of [`cd ${scratch} && ${pyIn("print(1)")}`, `${plant} && cd ${scratch} && ${pyIn("import json")}`]) {
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+	}
 });

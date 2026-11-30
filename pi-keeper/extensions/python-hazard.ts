@@ -9,7 +9,8 @@
  * run or imported. A delete or a command that can't be resolved becomes one on `"$PK_UNRESOLVED"`, which
  * the shell checks ask about; an unresolved write path is left out, as auto does for `tee $OUT`.
  *
- * Not seen: obfuscated code, and writes made inside libraries (`tarfile.extractall`, `df.to_csv`).
+ * Not seen: obfuscated code, and writes made inside libraries (`df.to_csv`). Extracting a zip or tar
+ * archive counts as a write to the target directory; the member names inside it are not seen.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -22,6 +23,7 @@ import sys
 import ast, json, re
 
 UNKNOWN = '"$PK_UNRESOLVED"'
+ARCHIVES = ("zipfile.ZipFile", "tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open")
 
 def quote(v):
     if v is None or "'" in v or any(ord(c) < 32 or ord(c) > 126 for c in v):
@@ -58,6 +60,7 @@ class Scan:
         self.names = {}
         self.stars = []
         self.parents = {}
+        self.archives = {}
         for node in ast.walk(tree):
             for child in ast.iter_child_nodes(node):
                 self.parents[child] = node
@@ -75,6 +78,30 @@ class Scan:
                     else:
                         self.names[a.asname or a.name] = node.module + "." + a.name
         self.bind()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and self.opens_archive(node.value):
+                self.archives.update((t.id, node.value) for t in node.targets if isinstance(t, ast.Name))
+            elif isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name) and self.opens_archive(node.context_expr):
+                self.archives[node.optional_vars.id] = node.context_expr
+
+    def opens_archive(self, node):
+        return isinstance(node, ast.Call) and self.dotted(node.func) in ARCHIVES
+
+    # the call that opened the archive this node stands for, if it is one
+    def archive_of(self, node):
+        if self.opens_archive(node):
+            return node
+        return self.archives.get(node.id) if isinstance(node, ast.Name) else None
+
+    # a literal member read from a zip archive, named under the archive so that a secret name asks
+    def member(self, opened, node):
+        name = None if node is None else self.literal(node)
+        if name is None:
+            return
+        archive = self.literal(self.arg(opened, 0, "file")) if self.arg(opened, 0, "file") is not None else None
+        path = quote(name if archive is None else archive + "/" + name.lstrip("/"))
+        if path:
+            self.emit("cat -- " + path)
 
     def bind(self):
         # names with exactly one binding: a plain constant, or the items of a literal glob or listing
@@ -278,6 +305,18 @@ class Scan:
                 self.write(first)
             if text is None or "r" in text or "+" in text:
                 self.read(first)
+        elif name == "zipfile.ZipFile":
+            mode = self.arg(node, 1, "mode")
+            if mode is None or self.literal(mode) == "r":
+                self.read(self.arg(node, 0, "file"))
+        elif name == "sqlite3.connect":
+            database = None if first is None else self.literal(first)
+            if database is not None:
+                if database.startswith("file:"):
+                    database = database[5:].split("?")[0]
+                path = quote(database)
+                if path:
+                    self.emit("cat -- " + path)
         elif name in ("os.remove", "os.unlink", "os.rmdir", "os.removedirs", "os.truncate"):
             self.delete(first)
         elif name == "shutil.rmtree":
@@ -309,6 +348,8 @@ class Scan:
                     self.emit("cd " + (self.path(where) or UNKNOWN) + " && " + line)
         elif name in ("os.chdir", "contextlib.chdir"):
             self.moves.append(self.path(first) or UNKNOWN)
+        elif name == "os.fchdir":
+            self.moves.append(UNKNOWN)
         elif name is not None and (name.startswith("os.exec") or name.startswith("os.spawn") or name.startswith("os.posix_spawn") or name in ("pty.spawn", "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell")):
             self.run(None)
         elif name in ("eval", "exec", "compile", "builtins.eval", "builtins.exec"):
@@ -340,7 +381,16 @@ class Scan:
         attr = func.attr
         receiver = func.value
         known = self.literal(receiver)
-        if attr in ("unlink", "rmdir") and not node.args:
+        opened = self.archive_of(receiver)
+        if attr in ("read", "open", "getinfo") and opened is not None and self.dotted(opened.func) == "zipfile.ZipFile":
+            self.member(opened, self.arg(node, 0, "name"))
+        elif attr in ("extract", "extractall") and opened is not None:
+            target = self.arg(node, 1 if attr == "extract" else 0, "path")
+            if target is None or (isinstance(target, ast.Constant) and target.value is None):
+                self.emit("touch -- '.'")
+            else:
+                self.write(target)
+        elif attr in ("unlink", "rmdir") and not node.args:
             self.delete(receiver)
         elif attr == "rmtree":
             self.delete(self.arg(node, 0, "path"), True)
@@ -399,7 +449,7 @@ class Scan:
                 self.environment(node)
 
 STARRED = {
-    "os": ("remove", "unlink", "rmdir", "removedirs", "system", "popen", "rename", "replace", "mkdir", "makedirs", "getenv", "environ", "symlink", "link", "chmod"),
+    "os": ("remove", "unlink", "rmdir", "removedirs", "system", "popen", "rename", "replace", "mkdir", "makedirs", "getenv", "environ", "symlink", "link", "chmod", "chdir", "fchdir"),
     "shutil": ("rmtree", "move", "copy", "copy2", "copyfile", "copytree"),
     "subprocess": ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"),
 }
@@ -410,7 +460,8 @@ try:
     out = list(scan.lines)
     # the script moves: each effect is also judged from where it may have moved to
     for move in scan.moves[:4]:
-        out += ["cd " + move + " && " + line for line in scan.lines if not line.startswith("cd ")]
+        # an unknown one also hides where a relative cwd= lies
+        out += ["cd " + move + " && " + line for line in scan.lines if move == UNKNOWN or not line.startswith("cd ")]
     if scan.overflow or len(scan.moves) > 4:
         out.append("rm -- " + UNKNOWN)
 except (SyntaxError, ValueError, RecursionError, MemoryError):

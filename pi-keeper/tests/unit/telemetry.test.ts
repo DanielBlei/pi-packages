@@ -1,8 +1,11 @@
 /**
  * Tests for the permission telemetry payloads. Run: npm test
  */
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	logChoice,
@@ -16,7 +19,18 @@ import {
 	TELEMETRY_ENTRY,
 	TARGET_LIMIT,
 	TEXT_LIMIT,
+	type SessionGrant,
 } from "../../extensions/telemetry.ts";
+import { makeSandbox, restoreBell, startPi, type Choice, type Harness, type Sandbox } from "../mocks/pi.ts";
+
+// the dialog wiring tests below answer their own asks: no parent session, no background asks
+process.env.PI_KEEPER_BACKGROUND_ASKS = "0";
+const sandboxes: Sandbox[] = [];
+const TMPDIR = process.env.TMPDIR;
+after(() => {
+	restoreBell();
+	for (const sandbox of sandboxes) sandbox.cleanup();
+});
 
 function fakePi(): { pi: ExtensionAPI; entries: Array<{ type: string; data: Record<string, unknown> }> } {
 	const entries: Array<{ type: string; data: Record<string, unknown> }> = [];
@@ -281,5 +295,95 @@ test("redactCommand hides bare header lines, attached and --header forms, -u:sec
 	for (const [input, expected] of L5_ROWS) {
 		assert.equal(redactCommand(input), expected, input);
 		assert.doesNotMatch(redactCommand(input), /S3CRET/, input);
+	}
+});
+
+/** The `grant` field a choice row gets for `grant`. */
+function loggedGrant(grant?: SessionGrant): unknown {
+	const { pi, entries } = fakePi();
+	logChoice(pi, { toolCallId: "c", tool: "bash", mode: "default", target: "x", matcher: null, options: { primary: [], secondary: [] }, choice: "Yes", outcome: "remember-session", waitMs: 1, ...(grant === undefined ? {} : { grant }) });
+	return "grant" in entries[0].data ? entries[0].data.grant : "absent";
+}
+
+test("a choice row carries the session grant, cut to what its text already shows", () => {
+	assert.equal(loggedGrant(), "absent");
+	assert.deepEqual(loggedGrant({ kind: "edits" }), { kind: "edits" });
+	assert.deepEqual(loggedGrant({ kind: "exact" }), { kind: "exact" });
+	assert.deepEqual(loggedGrant({ kind: "exact", tokens: true }), { kind: "exact", tokens: true });
+	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["npm", "test"]] }), { kind: "prefixes", prefixes: [["npm", "test"]] });
+	// only whole entries within the length of the logged text; the first that does not fit ends the list
+	const long = `/srv/example/${"d".repeat(100)}`;
+	assert.deepEqual(loggedGrant({ kind: "run-dirs", dirs: ["/srv/example/a", long, long, "/srv/example/b"] }), { kind: "run-dirs", dirs: ["/srv/example/a", long] });
+	assert.deepEqual(loggedGrant({ kind: "git-dirs", dirs: [`/srv/example/${"d".repeat(300)}`] }), { kind: "git-dirs", dirs: [] });
+	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["a".repeat(100)], ["b".repeat(100)]] }), { kind: "prefixes", prefixes: [["a".repeat(100)]] });
+	// the choice label names two read dirs, so no third is added
+	assert.deepEqual(loggedGrant({ kind: "read-dirs", dirs: ["/srv/example/a", "/srv/example/b", "/srv/example/c"] }), { kind: "read-dirs", dirs: ["/srv/example/a", "/srv/example/b"] });
+	// an entry the log would have to rewrite (a control character, a credential) is dropped
+	assert.deepEqual(loggedGrant({ kind: "read-dirs", dirs: ["/srv/example/\u001bx"] }), { kind: "read-dirs", dirs: [] });
+	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["tool", "--token=fake-token"], ["npm", "test"]] }), { kind: "prefixes", prefixes: [["npm", "test"]] });
+});
+
+/** One ask in a fresh session, answered with `choices`; the choice row it logged. */
+async function answered(toolName: string, input: Record<string, unknown> | ((sandbox: Sandbox) => Record<string, unknown>), choices: Choice[], mode?: "auto"): Promise<{ row: Record<string, unknown>; sandbox: Sandbox; h: Harness }> {
+	// startPi points TMPDIR into its sandbox: put it back, or each sandbox nests in the last
+	if (TMPDIR === undefined) delete process.env.TMPDIR;
+	else process.env.TMPDIR = TMPDIR;
+	const sandbox = makeSandbox();
+	sandboxes.push(sandbox);
+	mkdirSync(join(sandbox.cwd, "data"), { recursive: true });
+	writeFileSync(join(sandbox.cwd, "data", "a.json"), "{}");
+	writeFileSync(join(sandbox.cwd, ".env"), "TOKEN=synthetic\n");
+	mkdirSync(join(sandbox.tmp, "repo", ".git"), { recursive: true });
+	const h = await startPi({ sandbox });
+	await h.session();
+	if (mode !== undefined) await h.command("mode", mode);
+	for (const choice of choices) h.answer(/./, choice);
+	await h.tool(toolName, typeof input === "function" ? input(sandbox) : input);
+	h.assertNoPendingAnswers();
+	const row = h.entries
+		.filter((e) => e.type === "custom" && e.customType === TELEMETRY_ENTRY)
+		.map((e) => e.data as Record<string, unknown>)
+		.find((d) => d.phase === "choice");
+	assert.ok(row, `no choice row: ${toolName} ${h.dialogs.map((d) => d.options.join(" | ")).join(" // ")}`);
+	return { row, sandbox, h };
+}
+
+const bash = (command: string) => ({ command });
+
+test("each dialog answer that makes a session grant logs its kind", async () => {
+	const cases: Array<[string, Record<string, unknown>, Choice, SessionGrant, "auto"?]> = [
+		["edit", { path: "data/a.json", edits: [{ oldText: "{}", newText: "[]" }] }, "Yes, allow all edits this session", { kind: "edits" }],
+		["read", { path: "/etc/hosts" }, "Yes, allow reads outside the working directory for this session", { kind: "outside-reads" }],
+		["read", { path: "/etc/hosts" }, /^Yes, and allow reading from /, { kind: "read-dirs", dirs: ["/etc"] }],
+		["bash", bash('for f in data/*.json; do cat "$f"; done'), "Yes, and allow loops over globs this session", { kind: "loop-globs" }],
+		["bash", bash("cat .env"), "Yes, and allow exactly this call this session", { kind: "secret-call" }],
+		["bash", bash("npm install left-pad"), /don't ask again for `npm install`/, { kind: "prefixes", prefixes: [["npm", "install"]] }],
+		["bash", bash('bash -c "make x"'), "Yes, and don't ask again for this exact command this session", { kind: "exact" }],
+	];
+	for (const [tool, input, choice, grant, mode] of cases) {
+		const { row } = await answered(tool, input, [choice], mode);
+		assert.deepEqual(row.grant, grant, `${tool} ${JSON.stringify(input)}`);
+	}
+	const git = await answered("bash", (sb) => bash(`cd ${join(sb.tmp, "repo")} && git log`), [/^Yes, and allow git in /]);
+	assert.equal((git.row.grant as { kind: string }).kind, "git-dirs");
+	assert.deepEqual((git.row.grant as { dirs: string[] }).dirs.map((d) => `git in ${d}/`), [git.row.remembered]);
+	// a pattern picked in "Allow a different command pattern…" for this session
+	const pattern = await answered("bash", bash("npm install left-pad"), ["More…", "Allow a different command pattern…", "`npm install *`", "For this session"]);
+	assert.equal(pattern.row.outcome, "pattern-flow");
+	assert.deepEqual(pattern.row.grant, { kind: "prefixes", prefixes: [["npm", "install"]] });
+	const same = await answered("bash", bash("npm install left-pad"), ["More…", "Allow a different command pattern…", "`npm install left-pad` (exactly)", "For this session"]);
+	assert.deepEqual(same.row.grant, { kind: "exact", tokens: true });
+	if (spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0) {
+		const loop = await answered("bash", bash("python3 -c 'n = 0\nwhile n < 3:\n    n += 1\nprint(n)'"), [/^Yes, and allow python `while` loops/]);
+		assert.deepEqual(loop.row.grant, { kind: "python-while" });
+	}
+	const work = await answered("bash", bash("make -C /etc"), [/^Yes, allow working in /], "auto");
+	assert.deepEqual(work.row.grant, { kind: "run-dirs", dirs: ["/etc"] });
+});
+
+test("a plain Yes and a No log no grant", async () => {
+	for (const choice of ["Yes", "No"]) {
+		const { row } = await answered("bash", bash("npm install left-pad"), [choice]);
+		assert.equal("grant" in row, false, choice);
 	}
 });

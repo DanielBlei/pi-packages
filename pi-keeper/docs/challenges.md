@@ -7,7 +7,7 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 
 - **Plan approvals often do not lead to execution:** many go back to planning or are declined, and the plan view and plan prompt have changed since, so whether that shows in outcomes is not yet known.
 
-- **Prompts that remain:** reads outside the project, inline python that is not statically readable (an unknown import, a computed path, `python3 x.py`, a double-quoted `-c`), other heredocs than a plain scratch-dir write, `while`/`if`/`case` and functions, `$( )`, `cd` out of the project, a loop over a glob (once per session), edits to pi's `models.json` and recursive `rtk grep -r` over a tree with a `.env` still ask by design, and each one is a cost.
+- **Prompts that remain:** reads outside the project, inline python that is not statically readable (an unknown import, a computed path, `python3 x.py`, a double-quoted `-c` the shell would rewrite), other heredocs than a plain scratch-dir write or text fed to a data reader, `while`/`if`/`case` and functions, `$( )`, `cd` out of the project followed by more than reads or joined by `;`, a loop over a glob (once per session), edits to pi's `models.json` and recursive `rtk grep -r` over a tree with a `.env` still ask by design, and each one is a cost.
 
 - **Subagents:** background asks are limited (a reply takes up to about half a second; a parent blocked over 15 seconds looks gone to its children), and artifact writes are not scoped to the child's own directory because the artifact id is not the run id.
 
@@ -20,6 +20,34 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 - **A custom pi-subagents `singleRunOutputBaseDir` is not read:** a relative single-child `output` written there is not judged, so a report can land in the project unchecked.
 
 - **File lists that reach a reader are not all traced:** `while read` loops, `$(…)` (`cat $(ls)`) and a list file (`xargs cat < list.txt`) are not followed, like `cat $VAR`; ANSI-C escapes such as `$'\x2eenv'` are not decoded.
+
+- **What a piped list names is not inspected (for future review):** in `cat list.txt | xargs cat` and `python3 -c '…' | xargs cat` the names the list holds are never checked, so a secret or outside path in it is read unasked.
+
+- **Directory cases, for future review:**
+  - A command after `||` is not judged from the starting directory: auto runs `cd sub && cp a ../x || cp a ../x`, whose second `cp` would write outside the project.
+  - `cd -- <dir> && cat x` and, for an outside `<dir>`, `cd <dir>; cat x` still ask where `cd <dir> && cat x` can run.
+  - A write through a link followed by `..` onto an unprotected file is not seen as an outside write: auto runs `echo > link/../f`. `cp`, `tee` and `sed -i` ask there only when `f` exists, as an outside read.
+
+- **Python, for future review:**
+  - The *python `while` loops* session grant applies in plan mode too.
+  - Auto runs a script that reads a zip member by a computed name (a loop over `namelist()`) or through an alias of the archive, so a secret member is not seen there. Default and plan ask.
+- **A project answer that cannot be saved, for future review:** when a subagent picks *always … in this project* for read folders, fetch hosts or exact commands and the rules file cannot take it, the session fallback is held by the subagent only, and `/permissions` in the session does not list it.
+
+- **The current directory is followed only so far:** reads are judged from every directory a `cd` may leave the shell in, at most four. A `cd` after `&&`, followed by `;`, or one inside a loop or `if`, keeps the earlier directory possible even when it would have worked, which can add an ask (`for d in a b; do cd "$d"; ls; cd ..; done; ls`).
+
+- **Redirects and write lines, for future review:**
+  - Redirects are paired with their own command only on a line without groups, compound commands, substitutions, heredocs or an unknown directory. Elsewhere every directory of the line counts, which can add an ask.
+  - A line that writes and spells a protected directory asks even when nothing lands there: `env -C .git true > x`.
+  - A writing command's own output redirect also counts as its operand, where the command runs: `env -C <dir> tee a > log` judges `log` in `<dir>` too.
+  - The target of an input redirect inside a quoted nested script (`sh -c 'tee out < /etc/x'`) still counts as a write.
+  - Inline code in a line with an output redirect (`node -e '…' > log`) is not read.
+  - Some writers have no protected-path check even when the path is spelled plainly, so auto runs them on `.git/` and `.pi/`: `git config -f`, `mkfifo`, `mknod`, `mktemp`, `chgrp`, `csplit -f` and an `scp` download.
+
+- **Substituted directories:** only `$(pwd)` and `$(echo <word>)` are read. After any other substitution or variable (`cd "$X"`, `cd $(cat d)`) the place is unknown: auto runs and writes there without asking (deletes, secret names and protected paths still ask), and a glob there (`cat .ne*`) is not matched against secret names under home.
+
+- **Many here-strings on one line are slow:** about 1,500 `<<< a` in one command take tens of seconds to judge.
+
+- **Whole-text approvals ignore the directory:** a remembered exact line (also `BashExact(…)`) is not checked against where its commands run.
 
 - **A tilde inside quotes is treated like an unquoted one:** `cat "~root"` asks (fails closed).
 

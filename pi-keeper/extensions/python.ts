@@ -28,6 +28,8 @@ export interface PythonEffects {
 	patterns?: string[];
 	/** Literal roots the script walks recursively, only to name what is in them. Omitted when empty. */
 	trees?: string[];
+	/** Roots of listings whose names reach a path through a comprehension or a named listing: walked for secrets like a piped file list. Omitted when empty. */
+	walked?: string[];
 }
 
 export type PythonVerdict =
@@ -37,6 +39,8 @@ export type PythonVerdict =
 export interface AnalyzeOptions {
 	/** Directory the script will run in (python puts it first on sys.path). */
 	runDir: string;
+	/** The session cwd when the script runs elsewhere (after a `cd`): an interpreter inside it stays untrusted. */
+	sessionDir?: string;
 	/** Scratch dir. Writes are allowed only into it, and into shared temp dirs when `shared`. */
 	scratch?: string;
 	/** A literal write under any `<temp>/pi-keeper-*` dir passes too; the rules then judge the path itself. */
@@ -47,6 +51,8 @@ export interface AnalyzeOptions {
 	timeoutMs?: number;
 	/** Accept `while` statements (a session grant). Without it a script whose only problem is a `while` gets `whileNeedsGrant`. */
 	allowWhile?: boolean;
+	/** The script is a `-c` script fed by a pipe: `sys.stdin` is data it may read. */
+	stdinData?: boolean;
 }
 
 const P = "python: ";
@@ -80,6 +86,9 @@ export const PYTHON_PROBLEMS = {
 	decorator: (_detail = "") => `${P}decorators and type parameters are not allowed`,
 	badArgs: (name: string) => `${P}the arguments of ${name} are not on the allow-list`,
 	pathNotLiteral: (name: string) => `${P}the path given to ${name} is not a literal`,
+	sql: (_detail = "") => `${P}the statement is not one literal read-only SQL statement`,
+	handleUse: (name: string) => `${P}${name} may only be bound to a name or used in \`with\`, and that name only to call its own methods`,
+	noDatabase: (path: string) => `${P}the database ${path} is not an existing file`,
 	openFd: (_detail = "") => `${P}open() of something other than a literal path is not allowed`,
 	openMode: (mode: string) => `${P}open() mode ${mode} is not on the allow-list`,
 	writeOutsideScratch: (path: string) => `${P}writing ${path} is not inside the scratch directory`,
@@ -138,8 +147,14 @@ SCRATCH = sys.argv[1] if len(sys.argv) > 1 else ""
 RUNDIR = sys.argv[2] if len(sys.argv) > 2 else ""
 ALLOW_WHILE = len(sys.argv) > 3 and sys.argv[3] == "1"
 SHARED = [b for b in (sys.argv[4] if len(sys.argv) > 4 else "").split("\n") if b]
+STDIN_DATA = len(sys.argv) > 5 and sys.argv[5] == "1"
 
-MODULES = set("json csv re sys os os.path pathlib collections itertools functools operator statistics math datetime time string textwrap glob fnmatch difflib pprint typing dataclasses decimal fractions enum heapq bisect hashlib base64 unicodedata ast tomllib".split())
+MODULES = set("json csv re sys os os.path pathlib collections itertools functools operator statistics math datetime time string textwrap glob fnmatch difflib pprint typing dataclasses decimal fractions enum heapq bisect hashlib base64 unicodedata ast tomllib yaml sqlite3 zipfile".split())
+
+# yaml is installed outside the stdlib, which -I -S does not see: it is modelled, never imported. These
+# are the stdlib modules it loads, and the names a run directory could shadow it or its parser with.
+NOT_IMPORTED = {"yaml": ("codecs", "re", "io", "types", "datetime", "base64", "binascii", "collections.abc", "copyreg")}
+MODELLED_NAMES = {"yaml": ("yaml", "_yaml")}
 
 T = {}
 def add(mod, names, kind="pure"):
@@ -193,8 +208,44 @@ add("unicodedata", "normalize category name numeric")
 add("ast", "parse walk iter_child_nodes dump unparse literal_eval get_docstring")
 add("ast", "AST Module Expr Assign AnnAssign AugAssign FunctionDef AsyncFunctionDef ClassDef Import ImportFrom Call Name Attribute Constant For AsyncFor While If With AsyncWith Return Raise Try Assert Delete Global Nonlocal Pass Break Continue List Tuple Dict Set Subscript Slice Lambda ListComp DictComp SetComp GeneratorExp BoolOp BinOp UnaryOp Compare IfExp NamedExpr JoinedStr FormattedValue Starred Await Yield YieldFrom Match ExceptHandler keyword arg arguments alias Load Store", "value")
 add("tomllib", "load loads TOMLDecodeError")
+add("yaml", "safe_load safe_load_all YAMLError")
+add("yaml", "safe_dump", "yaml_dump")
+add("yaml", "load", "yaml_load")
+add("yaml", "SafeLoader CSafeLoader", "yaml_loader")
+add("sqlite3", "connect", "sqlite")
+add("zipfile", "ZipFile", "zip")
+if STDIN_DATA:
+    add("sys", "stdin", "stream")
 
-EFFECT_KINDS = set(["read", "list", "walk", "glob", "path", "dump", "writer", "pprint"])
+# the methods of an object made by a module's constructor, by the type of the name that holds it
+HANDLE_OF = {"sqlite3.connect": "sqlite3.Connection", "zipfile.ZipFile": "zipfile.ZipFile"}
+METHODS = {
+    "zipfile.ZipFile": set("namelist infolist getinfo read open testzip close".split()),
+    "sqlite3.Connection": set(["execute", "close"]),
+    "sqlite3.Cursor": set("fetchone fetchmany fetchall close".split()),
+}
+YAML_DUMP_ARGS = set("default_flow_style default_style sort_keys indent width allow_unicode explicit_start explicit_end".split())
+
+SQL_WRITES = set("INSERT UPDATE DELETE REPLACE DROP CREATE ALTER ATTACH DETACH VACUUM REINDEX ANALYZE PRAGMA BEGIN COMMIT ROLLBACK SAVEPOINT RELEASE LOAD_EXTENSION FTS3_TOKENIZER".split())
+PRAGMA_RE = re.compile(r"(?i)PRAGMA\s+(?:(?:main|temp)\.)?(?:(?:table_list|database_list|user_version|schema_version|journal_mode|page_count|page_size|encoding|integrity_check|quick_check)|(?:table_info|table_xinfo|index_list|index_info|index_xinfo|foreign_key_list)\s*\(\s*(?:\w+|'\w+')\s*\))")
+
+# one SELECT, WITH, EXPLAIN of those, or a PRAGMA that only reads. Anything unsure fails: a write word
+# even inside a quoted value, and comments, which could hide where the statement starts.
+def check_sql(sql):
+    if any(ord(c) > 126 or (ord(c) < 32 and c not in "\t\r\n") for c in sql):
+        fail("sql")
+    text = sql.strip()
+    if text.endswith(";"):
+        text = text[:-1].rstrip()
+    if ";" in text or "--" in text or "/*" in text:
+        fail("sql")
+    if PRAGMA_RE.fullmatch(text):
+        return
+    rest = re.sub(r"(?i)^EXPLAIN\s+(?:QUERY\s+PLAN\s+)?", "", text)
+    if not re.match(r"(?i)(?:SELECT|WITH)\b", rest) or SQL_WRITES & set(w.upper() for w in re.findall(r"\w+", rest)):
+        fail("sql")
+
+EFFECT_KINDS = set(["read", "list", "walk", "glob", "path", "dump", "writer", "pprint", "yaml_dump", "yaml_load", "yaml_loader", "sqlite", "zip"])
 RECURSIVE_Q = set(["os.fwalk"])
 UNBOUNDED_Q = set(["itertools.count", "itertools.cycle", "itertools.repeat"])
 FORMAT_METHODS = set(["format", "format_map"])
@@ -249,6 +300,10 @@ def analyze(src):
     WRITES = []
     PATTERNS = []
     TREES = []
+    DBS = []
+    WALKED = []
+    # the listing roots of the comprehension or named listing being visited
+    WALKING = []
     WHILE_SEEN = [False]
     PAT_OK = re.compile(r"^[A-Za-z0-9_\-./*?\[\]]+$")
 
@@ -290,6 +345,10 @@ def analyze(src):
                 fail("deviceRoot", p[:80])
             if p not in PATTERNS:
                 PATTERNS.append(p)
+        for roots in WALKING:
+            for root in roots:
+                if root not in WALKED:
+                    WALKED.append(root)
 
     # Recursive listings only name what they find. Nothing they yield can be folded to a literal, so it
     # never reaches a call that takes a path. A directory part in a pattern could step through a symlink.
@@ -300,8 +359,18 @@ def analyze(src):
         if "/" in pattern or pattern in ("", ".."):
             fail("badPattern", pattern[:80])
 
-    # identifiers: no double underscore anywhere
+    # __name__ == "__main__" is always true here: the name node of exactly that comparison is allowed
+    MAIN_NAMES = set()
     for n in ast.walk(tree):
+        if (isinstance(n, ast.Compare) and isinstance(n.left, ast.Name) and n.left.id == "__name__"
+                and len(n.ops) == 1 and isinstance(n.ops[0], ast.Eq)
+                and isinstance(n.comparators[0], ast.Constant) and n.comparators[0].value == "__main__"):
+            MAIN_NAMES.add(n.left)
+
+    # identifiers: no other double underscore anywhere
+    for n in ast.walk(tree):
+        if n in MAIN_NAMES:
+            continue
         for f in ("id", "attr", "arg", "name", "asname", "module"):
             v = getattr(n, f, None)
             if isinstance(v, str) and "__" in v:
@@ -592,6 +661,90 @@ def analyze(src):
         if not in_shared(p):
             fail("writeOutsideScratch", v)
 
+    # names bound exactly once to what a module constructor (or a connection's execute) returns
+    HANDLES = {}
+    def bound_values():
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                yield n.targets[0].id, n.value
+            elif isinstance(n, ast.With):
+                for it in n.items:
+                    if isinstance(it.optional_vars, ast.Name):
+                        yield it.optional_vars.id, it.context_expr
+    for nm, value in bound_values():
+        if BINDS.get(nm) == 1 and isinstance(value, ast.Call) and qual_of(value.func) in HANDLE_OF:
+            HANDLES[nm] = HANDLE_OF[qual_of(value.func)]
+    def is_execute(n):
+        return (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "execute"
+                and isinstance(n.func.value, ast.Name) and HANDLES.get(n.func.value.id) == "sqlite3.Connection")
+    for nm, value in bound_values():
+        if BINDS.get(nm) == 1 and is_execute(value):
+            HANDLES[nm] = "sqlite3.Cursor"
+    # An archive or a connection goes nowhere: .read, .close or a plain call on a copy of it would skip the
+    # checks here. Its constructor stands only where it is named, entered or dropped, and its name only
+    # in front of a method call.
+    CONFINED = ("sqlite3.Connection", "zipfile.ZipFile")
+    PLACED = set()
+    RECEIVERS = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and n.targets[0].id in HANDLES:
+            PLACED.add(id(n.value))
+        elif isinstance(n, ast.With):
+            for it in n.items:
+                if it.optional_vars is None or (isinstance(it.optional_vars, ast.Name) and it.optional_vars.id in HANDLES):
+                    PLACED.add(id(it.context_expr))
+        elif isinstance(n, ast.Expr):
+            PLACED.add(id(n.value))
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            RECEIVERS.add(id(n.func.value))
+    def confined(name):
+        return HANDLES.get(name) in CONFINED
+    def handle_of(n):
+        if isinstance(n, ast.Name):
+            return HANDLES.get(n.id)
+        return "sqlite3.Cursor" if is_execute(n) else None
+
+    # a member named in the script is judged by its name too, so a secret one asks
+    def record_member(label, recv, node):
+        v = fold(ARCHIVES[recv.id]) if recv.id in ARCHIVES else None
+        if v is None or v[0] not in ("s", "p") or not is_str_const(node):
+            fail("pathNotLiteral", label)
+        record(READS, v[1] + "/" + node.value.lstrip("/"))
+    ARCHIVES = {}
+    for nm, value in bound_values():
+        if HANDLES.get(nm) == "zipfile.ZipFile" and value.args:
+            ARCHIVES[nm] = value.args[0]
+
+    def handle_call(t, recv, attr, node):
+        args = node.args
+        label = t + "." + attr
+        if attr not in METHODS[t]:
+            fail("unknownMethod", attr)
+        if any(isinstance(a, ast.Starred) for a in args):
+            fail("splat", label)
+        if attr == "execute":
+            if node.keywords or len(args) not in (1, 2) or not is_str_const(args[0]):
+                fail("badArgs", label)
+            check_sql(args[0].value)
+        elif attr == "open":
+            modes = args[1:] + [k.value for k in node.keywords if k.arg == "mode"]
+            if len(args) not in (1, 2) or any(k.arg != "mode" for k in node.keywords) or len(modes) > 1:
+                fail("badArgs", label)
+            if modes and not (isinstance(modes[0], ast.Constant) and modes[0].value == "r"):
+                fail("badArgs", label)
+        elif attr in ("read", "getinfo"):
+            if node.keywords or len(args) != 1:
+                fail("badArgs", label)
+        elif attr == "fetchmany":
+            if node.keywords or len(args) > 1:
+                fail("badArgs", label)
+        elif args or node.keywords:
+            fail("badArgs", label)
+        if t == "zipfile.ZipFile" and attr in ("open", "read", "getinfo"):
+            record_member(label, recv, args[0])
+        visit(recv)
+        visit_all(node)
+
     def visit_all(node):
         for a in node.args:
             visit(a)
@@ -633,13 +786,60 @@ def analyze(src):
         else:
             fail("openMode", mode)
 
+    def literal_path(q, node):
+        v = fold(node)
+        if v is None or v[0] not in ("s", "p"):
+            fail("pathNotLiteral", q)
+        return v[1]
+
     def call_special(q, kind, node):
         args = node.args
         kws = node.keywords
         if kind == "open" or kind in EFFECT_KINDS and kind != "path":
             if any(isinstance(a, ast.Starred) for a in args):
                 fail("splat", q)
-        if kind == "open":
+        if kind in ("sqlite", "zip") and id(node) not in PLACED:
+            fail("handleUse", q)
+        if kind == "yaml_loader":
+            fail("effectRef", q)
+        elif kind == "yaml_load":
+            loaders = args[1:] + [k.value for k in kws if k.arg == "Loader"]
+            if len(args) not in (1, 2) or any(k.arg != "Loader" for k in kws) or len(loaders) != 1 or qual_of(loaders[0]) not in ("yaml.SafeLoader", "yaml.CSafeLoader"):
+                fail("badArgs", q)
+            # the loader itself is not visited: it may stand only here
+            visit(args[0])
+            return
+        elif kind == "yaml_dump":
+            # to a string only: a second argument or stream= is a write
+            if len(args) != 1:
+                fail("badArgs", q)
+            for k in kws:
+                if k.arg not in YAML_DUMP_ARGS:
+                    fail("badArgs", q + " " + str(k.arg))
+        elif kind == "sqlite":
+            if len(args) != 1 or any(k.arg != "uri" or not (isinstance(k.value, ast.Constant) and type(k.value.value) is bool) for k in kws):
+                fail("badArgs", q)
+            path = literal_path(q, args[0])
+            if kws and kws[0].value.value:
+                # exactly file:PATH?mode=ro: no other parameter, escape, fragment or authority
+                m = re.fullmatch(r"file:(?!//)([^?#%]+)\?mode=ro", path)
+                if not m or m.group(1) == ":memory:":
+                    fail("badArgs", q)
+                record(READS, m.group(1))
+            else:
+                # some builds read a file: name as a URI even without uri=True
+                if path.startswith("file:") or path in ("", ":memory:"):
+                    fail("badArgs", q)
+                record(READS, path)
+                DBS.append(path)
+        elif kind == "zip":
+            modes = args[1:] + [k.value for k in kws if k.arg == "mode"]
+            if len(args) not in (1, 2) or any(k.arg != "mode" for k in kws) or len(modes) > 1:
+                fail("badArgs", q)
+            if modes and not (isinstance(modes[0], ast.Constant) and modes[0].value == "r"):
+                fail("badArgs", q)
+            record(READS, literal_path(q, args[0]))
+        elif kind == "open":
             do_open(node)
         elif kind == "print":
             for k in kws:
@@ -713,6 +913,10 @@ def analyze(src):
     def method_call(recv, attr, node):
         args = node.args
         kws = node.keywords
+        t = handle_of(recv)
+        if t is not None:
+            handle_call(t, recv, attr, node)
+            return
         if attr == "format_map":
             fail("formatString", "format_map")
         elif attr == "format":
@@ -820,6 +1024,8 @@ def analyze(src):
                     fail("moduleValue", i)
                 call_special(q, T.get(q, "pure"), node)
             elif i in BOUND:
+                if confined(i):
+                    fail("handleUse", i)
                 visit_all(node)
             elif i in BUILTINS:
                 if i == "pow":
@@ -849,7 +1055,7 @@ def analyze(src):
             visit_all(node)
 
     def visit_name(node):
-        if not isinstance(node.ctx, ast.Load):
+        if not isinstance(node.ctx, ast.Load) or node in MAIN_NAMES:
             return
         i = node.id
         if i in ALIAS:
@@ -859,6 +1065,8 @@ def analyze(src):
             if T.get(q) in EFFECT_KINDS:
                 fail("effectRef", q)
         elif i in BOUND:
+            if confined(i) and id(node) not in RECEIVERS:
+                fail("handleUse", i)
             return
         elif i in BUILTINS:
             if i == "open":
@@ -1046,6 +1254,69 @@ def analyze(src):
                     no_dotdot(base[1])
                     return ("gp", [posixpath.join(base[1], "*"), posixpath.join(base[1], ".*")])
         return None
+    # the directory the names of a listing lie under: its pattern up to the first wildcard
+    def listing_roots(src):
+        if src[0] == "l":
+            return [src[1]]
+        out = []
+        for p in src[1]:
+            parts = []
+            for part in p.split("/")[:-1]:
+                if any(c in part for c in "*?["):
+                    break
+                parts.append(part)
+            out.append("/".join(parts) or ("/" if p.startswith("/") else "."))
+        return out
+
+    # for the forms that need not read anything: a listing that cannot be folded is left alone, not refused
+    def maybe_listing(it):
+        try:
+            return listing_source(it)
+        except Problem:
+            return None
+
+    # a name bound once at the top to a listing and only looped over or counted
+    LOOPED = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.For, ast.comprehension)):
+            it = n.iter
+            if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "sorted" and len(it.args) == 1 and not it.keywords:
+                it = it.args[0]
+            LOOPED.add(id(it))
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "len" and len(n.args) == 1:
+            LOOPED.add(id(n.args[0]))
+    LISTVARS = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) and BINDS.get(stmt.targets[0].id) == 1:
+            src = maybe_listing(stmt.value)
+            if src is not None:
+                LISTVARS[stmt.targets[0].id] = src
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in LISTVARS and id(n) not in LOOPED:
+            LISTVARS.pop(n.id, None)
+    def named_listing(it):
+        it = unsorted_iter(it)
+        return LISTVARS.get(it.id) if isinstance(it, ast.Name) else None
+
+    def try_comp(node):
+        if not isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)) or len(node.generators) != 1:
+            return False
+        gen = node.generators[0]
+        if gen.is_async or not isinstance(gen.target, ast.Name) or BINDS.get(gen.target.id) != 1:
+            return False
+        src = maybe_listing(gen.iter) or named_listing(gen.iter)
+        if src is None:
+            return False
+        visit(gen.iter)
+        nm = gen.target.id
+        FOLDED[nm] = src
+        WALKING.append(listing_roots(src))
+        for c in gen.ifs + ([node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]):
+            visit(c)
+        WALKING.pop()
+        FOLDED.pop(nm, None)
+        return True
+
     COMBOS = [1]
     DERIVED = []
     def try_for(node):
@@ -1053,6 +1324,7 @@ def analyze(src):
             return False
         nm = node.target.id
         items = lit_items(node.iter)
+        walking = None
         if items is not None:
             values = [("s", x) for x in dict.fromkeys(items)]
             if COMBOS[0] * len(values) > 64:
@@ -1060,10 +1332,15 @@ def analyze(src):
         else:
             src = listing_source(node.iter)
             if src is None:
-                return False
+                src = named_listing(node.iter)
+                if src is None:
+                    return False
+                walking = listing_roots(src)
             values = [src]
         visit(node.iter)
         COMBOS[0] *= len(values)
+        if walking is not None:
+            WALKING.append(walking)
         for val in values:
             FOLDED[nm] = val
             DERIVED.append([])
@@ -1071,6 +1348,8 @@ def analyze(src):
                 visit(c)
             for d in DERIVED.pop():
                 FOLDED.pop(d, None)
+        if walking is not None:
+            WALKING.pop()
         FOLDED.pop(nm, None)
         COMBOS[0] //= len(values)
         for c in node.orelse:
@@ -1079,6 +1358,8 @@ def analyze(src):
 
     def visit(node):
         if isinstance(node, ast.For) and try_for(node):
+            return
+        if try_comp(node):
             return
         if isinstance(node, ast.Call):
             return visit_call(node)
@@ -1103,7 +1384,9 @@ def analyze(src):
                 fail("formatString", "an f-string with a computed format spec")
         if isinstance(node, ast.With):
             for it in node.items:
-                if not is_open_call(it.context_expr):
+                e = it.context_expr
+                member = isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "open" and handle_of(e.func.value) == "zipfile.ZipFile"
+                if not (is_open_call(e) or member or (isinstance(e, ast.Call) and qual_of(e.func) in HANDLE_OF)):
                     fail("withNotOpen")
                 if it.optional_vars is not None and not isinstance(it.optional_vars, ast.Name):
                     fail("withNotOpen")
@@ -1129,12 +1412,14 @@ def analyze(src):
     try:
         importlib.import_module("site")
         for root in sorted(ROOTS):
-            importlib.import_module(root)
+            for name in NOT_IMPORTED.get(root, (root,)):
+                importlib.import_module(name)
+            CLOSURE.update(MODELLED_NAMES.get(root, ()))
     except BaseException as e:
         fail("importFailed", type(e).__name__)
     for name in list(sys.modules):
         CLOSURE.add(name.split(".")[0])
-    return {"ok": True, "closure": sorted(CLOSURE), "reads": READS, "lists": LISTS, "writes": WRITES, "patterns": PATTERNS, "trees": TREES, "whileSeen": WHILE_SEEN[0], "imports": sorted(ROOTS)}
+    return {"ok": True, "closure": sorted(CLOSURE), "reads": READS, "lists": LISTS, "writes": WRITES, "patterns": PATTERNS, "trees": TREES, "walked": WALKED, "dbs": DBS, "whileSeen": WHILE_SEEN[0], "imports": sorted(ROOTS)}
 
 def main():
     src = sys.stdin.buffer.read()
@@ -1162,6 +1447,8 @@ interface RawOk {
 	writes: string[];
 	patterns: string[];
 	trees: string[];
+	walked: string[];
+	dbs: string[];
 	whileSeen: boolean;
 	imports: string[];
 	closure: string[];
@@ -1178,6 +1465,14 @@ function isStringArray(v: unknown): v is string[] {
 function problemFromCode(code: string, detail: string): string {
 	const fn = (PYTHON_PROBLEMS as Record<string, ((d: string) => string) | undefined>)[code];
 	return fn ? fn(detail) : PYTHON_PROBLEMS.analyzer(`${code} ${detail}`);
+}
+
+function isFile(file: string): boolean {
+	try {
+		return statSync(file).isFile();
+	} catch {
+		return false;
+	}
 }
 
 function isExecutable(file: string): boolean {
@@ -1261,7 +1556,7 @@ function inside(child: string, parent: string): boolean {
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean): Raw {
+function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean, stdinData: boolean): Raw {
 	// Neutral, empty cwd: the analyzer imports allowed modules and must never see the run dir.
 	let neutral: string;
 	try {
@@ -1271,7 +1566,7 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, share
 	}
 	let result;
 	try {
-		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases], {
+		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases, stdinData ? "1" : "0"], {
 			input: script,
 			timeout: timeoutMs,
 			env: { PATH: pathEnv, LC_ALL: "C" },
@@ -1315,11 +1610,13 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, share
 		isStringArray(o.writes) &&
 		isStringArray(o.patterns) &&
 		isStringArray(o.trees) &&
+		isStringArray(o.walked) &&
+		isStringArray(o.dbs) &&
 		typeof o.whileSeen === "boolean" &&
 		isStringArray(o.imports) &&
 		isStringArray(o.closure)
 	) {
-		return { ok: true, reads: o.reads, lists: o.lists, writes: o.writes, patterns: o.patterns, trees: o.trees, whileSeen: o.whileSeen, imports: o.imports, closure: o.closure };
+		return { ok: true, reads: o.reads, lists: o.lists, writes: o.writes, patterns: o.patterns, trees: o.trees, walked: o.walked, dbs: o.dbs, whileSeen: o.whileSeen, imports: o.imports, closure: o.closure };
 	}
 	return { ok: false, problem: PYTHON_PROBLEMS.badOutput() };
 }
@@ -1376,24 +1673,31 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	const pathEnv = options.env.PATH ?? "";
 	const wanted = options.python ?? "python3";
 	if (hasCodingCookieOrBom(script)) return { ok: false, problem: PYTHON_PROBLEMS.codingCookie() };
-	const resolved = resolveInterpreter(wanted, pathEnv, runDir);
+	const session = resolve(options.sessionDir ?? options.runDir);
+	let resolved = resolveInterpreter(wanted, pathEnv, runDir);
+	// a relative PATH entry is looked up where the script runs; an entry inside the session cwd is unsafe from anywhere
+	if (session !== runDir && !("problem" in resolved)) {
+		const here = resolveInterpreter(wanted, pathEnv, session);
+		if ("problem" in here) resolved = here;
+	}
 	if ("problem" in resolved) return { ok: false, problem: resolved.problem };
 	const interpreter = resolved.path;
 	const realInterpreter = realOr(interpreter);
 	const inTree = (dir: string) => !!dir && (inside(interpreter, dir) || inside(realInterpreter, dir) || inside(realInterpreter, realOr(dir)));
 	// Plain python3 through PATH keeps its old behaviour, shims included; every other name is stricter.
 	const shim = wanted !== "python3" && [interpreter, realInterpreter].some((p) => p.split("/").includes("shims"));
-	if (inTree(runDir) || inTree(scratch) || shim || isKeeperTempPath(interpreter) || isKeeperTempPath(realInterpreter)) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
+	if (inTree(runDir) || inTree(session) || inTree(scratch) || shim || isKeeperTempPath(interpreter) || isKeeperTempPath(realInterpreter)) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
 	const timeoutMs = options.timeoutMs ?? 2000;
 	const version = interpreterVersion(interpreter, pathEnv, Math.max(timeoutMs, 2000));
 	if (typeof version !== "string") return { ok: false, problem: version.problem };
 
 	const allowWhile = options.allowWhile === true;
+	const stdinData = options.stdinData === true;
 	const sharedBases = options.shared === true ? [...new Set(["/tmp", tmpdir(), realOr("/tmp"), realOr(tmpdir())])].join("\n") : "";
-	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, sharedBases, runDir, allowWhile ? "while" : ""].join("\0");
+	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, sharedBases, runDir, allowWhile ? "while" : "", stdinData ? "stdin" : ""].join("\0");
 	let raw = cache.get(key);
 	if (!raw) {
-		raw = runAnalyzer(script, interpreter, scratch, sharedBases, runDir, pathEnv, timeoutMs, allowWhile);
+		raw = runAnalyzer(script, interpreter, scratch, sharedBases, runDir, pathEnv, timeoutMs, allowWhile, stdinData);
 		if (cache.size >= CACHE_LIMIT) cache.clear();
 		cache.set(key, raw);
 	}
@@ -1403,9 +1707,13 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	const names = new Set<string>(raw.closure);
 	const shadow = shadowProblem(runDir, names);
 	if (shadow) return { ok: false, problem: shadow };
+	// connecting to a missing database creates it. Never cached, like the shadow check.
+	const missing = raw.dbs.find((path) => !isFile(resolve(runDir, path)));
+	if (missing !== undefined) return { ok: false, problem: PYTHON_PROBLEMS.noDatabase(missing) };
 	if (raw.whileSeen) return { ok: false, problem: PYTHON_PROBLEMS.whileNeedsGrant() };
 	const effects: PythonEffects = { reads: [...raw.reads], lists: [...raw.lists], writes: [...raw.writes] };
 	if (raw.patterns.length > 0) effects.patterns = [...raw.patterns];
 	if (raw.trees.length > 0) effects.trees = [...raw.trees];
+	if (raw.walked.length > 0) effects.walked = [...raw.walked];
 	return { ok: true, effects, imports: [...raw.imports] };
 }

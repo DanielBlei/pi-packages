@@ -16,14 +16,16 @@
  * an unquoted glob expands against the cwd when `options.globs` is set.
  * A whole-unit `python3 -c '<script>'` (or `"<script>"` that bash passes on unchanged), `python3 - <<'DELIM'` or `cat <<'DELIM' | python3` (also `python`, `python3.N` and an
  * absolute path to one, with flags `-uBIEsSq`) is replaced by the
- * effect program of `analyzePythonScript` (`cat -- reads; ls -- lists; touch -- writes`).
+ * effect program of `analyzePythonScript` (`cat -- reads; ls -- lists; touch -- writes`). A `-c` script may
+ * follow a pipe, whose output it reads as data; the producer stays in the text and is judged like any command, and
+ * what the script prints may go only to `head` or `tail`.
  */
 
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { analyzePythonScript, hazardInterpreter, type PythonEffects } from "./python.ts";
 import { pythonHazards } from "./python-hazard.ts";
-import { isInsideScratch, isKeeperTempPath, isReadOnlyCommand, launchedCommand, LITERAL_PATH_CHARS, maskScratchHeredocs, MAX_COMMAND_LENGTH, nestedScripts, tokenize, unparseableReason, type Scratch } from "./utils.ts";
+import { gitRepoRootOf, isInsideScratch, isKeeperTempPath, isReadOnlyCommand, isSecretCommand, launchedCommand, LITERAL_PATH_CHARS, maskScratchHeredocs, MAX_COMMAND_LENGTH, nestedScripts, tokenize, unitsWithDirs, unparseableReason, type Scratch } from "./utils.ts";
 
 export interface ExpandOptions {
 	cwd: string;
@@ -43,8 +45,11 @@ export interface Program {
 	problem?: string;
 }
 
+/** A word of `env`'s own: a flag (with an attached value), a `-C`/`-u` value, or an assignment. No two read one word two ways. */
+const ENV_VALUE = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'=])`;
+const ENV_WORDS = String.raw`(?:\s+(?:(?:-C|--chdir|-u|--unset)\s+(?!-)${ENV_VALUE}+|-(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'])*|[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'])*))*`;
 /** Where a command word can start for the loose finder: a separator, a shell's `-c "`, or a runner before it. */
-const LOOSE_HEAD = String.raw`(?:^|[;&|(\n{]\s*|\b(?:ba|z|da)?sh\s+-[a-z]*c\s+["']|\b(?:env|rtk(?:\s+proxy)?|nice|nohup|time|exec|command|xargs|then|do|else|uv\s+run|poetry\s+run|pipenv\s+run|timeout\s+\S+)\s+|\b[A-Za-z_][A-Za-z0-9_]*=\S*\s+)\s*`;
+const LOOSE_HEAD = String.raw`(?:^|[;&|(\n{]\s*|\b(?:ba|z|da)?sh\s+-[a-z]*c\s+["']|\benv${ENV_WORDS}\s+|\b(?:rtk(?:\s+proxy)?|nice|nohup|time|exec|command|xargs|then|do|else|uv\s+run|poetry\s+run|pipenv\s+run|timeout\s+\S+)\s+|\b[A-Za-z_][A-Za-z0-9_]*=\S*\s+)\s*`;
 const LOOSE_PYTHON = String.raw`(?:[A-Za-z0-9_.~\/-]*\/)?(?:i?python[0-9.]*)`;
 const QUOTED = String.raw`(?:'([^']*)'|"((?:\\[^]|[^"\\])*)")`;
 
@@ -67,9 +72,9 @@ function looseScripts(command: string): Array<{ script: string; start: number }>
 	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}${flags}\\s+-[A-Za-z]*c\\s*${QUOTED}`, "g"))) add(m);
 	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}[^\\n|;&<]*<<<\\s*${QUOTED}`, "g"))) add(m);
 	// here the script comes first: the pipeline starts at `echo`
-	for (const m of command.matchAll(new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"))) add(m, m.index ?? 0);
+	for (const m of command.matchAll(new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*(?:env${ENV_WORDS}\\s+)?${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"))) add(m, m.index ?? 0);
 	const lines = command.split("\n");
-	const reads = new RegExp(`(?:${LOOSE_HEAD}${LOOSE_PYTHON}(?=[\\s<])[^\\n|]*<<-?|<<-?[^\\n]*\\|\\s*${LOOSE_PYTHON})`);
+	const reads = new RegExp(`(?:${LOOSE_HEAD}${LOOSE_PYTHON}(?=[\\s<])[^\\n|]*<<-?|<<-?[^\\n]*\\|\\s*(?:env${ENV_WORDS}\\s+)?${LOOSE_PYTHON})`);
 	let offset = 0;
 	for (let k = 0; k < lines.length; k++) {
 		const line = lines[k] ?? "";
@@ -91,9 +96,42 @@ function looseScripts(command: string): Array<{ script: string; start: number }>
 	return found;
 }
 
+/** A `cd`, `pushd` or `popd` where a command starts, with its options and the word it names. */
+const ANY_MOVE =
+	/(?=\\?(?:cd|pushd|popd))(?<=(?:^|[;&|(){}\n!]|\b(?:if|elif|while|until|then|do|else|builtin|command|time)\s|\s-[a-z]*c\s+["']|\beval\s+["']|\b[A-Za-z_][A-Za-z0-9_]*=[^\s;&|]*[ \t])[ \t]*)\\?(cd|pushd|popd)(?![^\s;&|)<>"'])(?:[ \t]+(?:--|-[LPe@n]+)(?![^\s;&|)]))*(?:[ \t]+((?:"(?:\\[^]|[^"\\])*"|'[^']*'|\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|\\[^]|[^\s;&|<>()"'`\\])+))?/g;
+/** A target under home: the directory walker knows where it is. */
+const HOME_TARGET = /^("?)\$(?:HOME|\{HOME\})(?:\/[A-Za-z0-9_.\/-]*)?\1$/;
+
+/** Every directory change written in `text`; one whose target can't be read is a `cd` to an unknown place. */
+function allMoves(text: string): string {
+	return [...text.matchAll(ANY_MOVE)]
+		.map(([, name = "", target]) => {
+			const known = target === undefined ? name === "cd" : HOME_TARGET.test(target) || !/[$`*?[{]/.test(target.replace(/'[^']*'/g, ""));
+			const move = !known || name === "popd" ? 'cd "$PK_UNRESOLVED"' : target === undefined ? name : `${name} ${target}`;
+			return `${move} && `;
+		})
+		.join("");
+}
+
+/** `env` with a directory of its own, which no `cd` shows. */
+const ENV_CHDIR = /\benv\b[^\n;&|]*\s(?:-[A-Za-z0-9]*C|--chdir)/;
+/** A python interpreter as a word of a command. */
+const PYTHON_WORD = /^(?:.*\/)?i?python[0-9.]*$/;
+
+/** The directories the walker finds for the python that runs `script`, or for every python when none names it. */
+function pythonDirs(units: ReadonlyArray<{ unit: string[]; dir: string | undefined }>, script: string): Array<string | undefined> {
+	const pythons = units.filter(({ unit }) => unit.some((word) => PYTHON_WORD.test(word)));
+	const naming = pythons.filter(({ unit }) => unit.some((word) => word.includes(script.trim())));
+	return [...new Set((naming.length > 0 ? naming : pythons).map(({ dir }) => dir))];
+}
+
 /**
  * What the inline python of `command` visibly does, as shell lines (python-hazard.ts), each behind the `cd`s
  * written before the script so relative paths are judged where it runs. Read by hazard checks only.
+ * Where those `cd`s do not tell the whole story (`env -C d`, `pushd d`, `cd -P d`), the lines are listed again
+ * behind each directory the walker finds for the script.
+ * In a place nobody knows (`cd "$X"`, `env -C "$X"`), every line is listed there too, so a delete asks as the
+ * shell's own would. Behind the fuller list of written moves only a line that names a secret is listed.
  */
 export function pythonHazardLines(command: string, options: Pick<ExpandOptions, "cwd" | "env">): string[] {
 	let segments: PySegment[] = [];
@@ -108,18 +146,31 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 		return moves.map((move) => `${move} && `).join("");
 	};
 	// one entry per script and directory: the two finders usually see the same invocation
-	const runs = new Map<string, { script: string; prefix: string }>();
+	const runs = new Map<string, { script: string; prefix: string; moved: string }>();
 	for (const { script, start } of [...segments, ...looseScripts(command)]) {
 		const prefix = movesBefore(start);
-		const key = `${prefix}\0${script.trim()}`;
-		if (!runs.has(key)) runs.set(key, { script, prefix });
+		const moved = allMoves(command.slice(0, start));
+		const key = `${prefix}\0${moved}\0${script.trim()}`;
+		if (!runs.has(key)) runs.set(key, { script, prefix, moved });
 	}
 	if (runs.size === 0) return [];
 	const pathEnv = options.env.PATH ?? "";
 	const interpreter = hazardInterpreter(pathEnv, options.cwd);
 	// nothing to read it with: unread code asks
 	if (interpreter === undefined) return ['rm -- "$PK_UNRESOLVED"'];
-	return [...new Set([...runs.values()].flatMap(({ script, prefix }) => pythonHazards(script, interpreter, pathEnv).map((line) => prefix + line)))];
+	const units = unitsWithDirs(command, { cwd: options.cwd });
+	// only a secret counts behind the fuller list of moves, which may name moves the script never makes
+	const secretOnly = (line: string): string[] => (isSecretCommand(line, { cwd: options.cwd }) ? [line] : []);
+	const lines = [...runs.values()].flatMap(({ script, prefix, moved }) => {
+		// when `prefix` says all that moves the script, it is enough
+		const dirs = moved === prefix && !ENV_CHDIR.test(command) ? [] : pythonDirs(units, script).filter((dir) => dir !== options.cwd);
+		return pythonHazards(script, interpreter, pathEnv).flatMap((line) => {
+			const there = moved !== prefix ? secretOnly(moved + line) : [];
+			const walked = dirs.flatMap((dir) => (dir === undefined ? [`cd "$PK_UNRESOLVED" && ${line}`] : [`cd '${dir.replace(/'/g, "'\\''")}' && ${line}`]));
+			return [prefix + line, ...there, ...walked];
+		});
+	});
+	return [...new Set(lines)];
 }
 
 /** Expanding `command` substitutes only shell variables and loops: no python script or `<` input is rewritten. */
@@ -211,6 +262,7 @@ export const PROBLEMS = {
 	pyHeredocOpen: "the python heredoc has no closing delimiter line",
 	pyPipe: "`python3` after a pipe is analyzed only as `cat <<'EOF' | python3`, any other producer feeds it input that is not in the command",
 	pyDir: (word: string) => `\`${word}\` changes the directory, so the run directory of python3 may differ`,
+	pyHidden: (word: string) => `the command word \`${word}\` is a variable and may change the directory, so the run directory of python3 may differ`,
 	pyPath: (path: string) => `the python path ${JSON.stringify(path)} cannot be written into the effect program`,
 	leftover: (name: string) => `\`$${name}\` is still used in the expanded command`,
 	tooLong: `the expanded command is longer than ${MAX_COMMAND_LENGTH} characters`,
@@ -1171,6 +1223,8 @@ interface PySegment {
 	tail: string;
 	/** The interpreter word when it is not plain `python3`. */
 	interpreter?: string;
+	/** A `-c` script after a pipe: stdin is data. */
+	piped?: boolean;
 }
 
 const PY_SEPARATORS = " \t\n;&|";
@@ -1180,13 +1234,20 @@ const PY_FLAG = /^-[uBIEsSq]+$/;
 /** Characters that could move the start of a heredoc body or bind a redirect to python. */
 const PY_TAIL_FORBIDDEN = /['"\\#$`<]/;
 const PY_REDIRECTS = ["2>&1", "2>/dev/null"];
+/** The only pipeline a piped `-c` script may print into: its effect program says nothing about what it prints. */
+const PY_PIPED_ON = /^(?:\|[ \t]*(?:head|tail)(?:[ \t]+-(?:[nc][ \t]*)?[0-9]+)?[ \t]*)*(?=$|\n|;|&&|\|\|)/;
+/** Output that would reach a command through a substitution or the end of a compound command. */
+const PY_CAPTURED = /\$\(|`|[<>]\(|\b(?:done|fi|esac)\b[^;\n]*\|/;
 
 function isInterpreterWord(word: string): boolean {
 	return PY_INTERPRETER.test(word) && !word.split("/").includes("..");
 }
 
-/** Where a `python3` (or `cat`) word at `i` stands: true when it starts a command, false when it is not ours, a Refusal when python is piped. */
-function pythonStartsUnit(text: string, i: number, head: "python" | "cat"): boolean {
+/**
+ * Where a `python3` (or `cat`) word at `i` stands: true when it starts a command, false when it is not ours, a Refusal when
+ * python is piped. `data` is for a script given by `-c`: a `|` before it only feeds it data, and gives "piped".
+ */
+function pythonStartsUnit(text: string, i: number, head: "python" | "cat", data = false): boolean | "piped" {
 	let j = i - 1;
 	while (j >= 0 && (text[j] === " " || text[j] === "\t")) j--;
 	const prev = j >= 0 ? (text[j] as string) : "";
@@ -1203,6 +1264,7 @@ function pythonStartsUnit(text: string, i: number, head: "python" | "cat"): bool
 	if (prev === "|") {
 		if (before === "|") return true;
 		if (head === "cat") return false;
+		if (data) return "piped";
 		throw new Refusal(PROBLEMS.pyPipe);
 	}
 	let s = j;
@@ -1354,10 +1416,11 @@ function closeDoubleQuoted(text: string, open: number): number {
 
 /** The segment `python3 ...` at `i` when it is one of the supported forms; null when it is some other python call. */
 function pythonSegmentAt(text: string, i: number, word: string): PySegment | null {
-	if (!pythonStartsUnit(text, i, "python")) return null;
 	const n = text.length;
 	const interpreter = word === "python3" ? {} : { interpreter: word };
 	const args = parsePyArgs(text, i + word.length);
+	const starts = pythonStartsUnit(text, i, "python", args.form === "c" && /^[ \t]+['"]/.test(text.slice(args.end)) && !text.slice(0, i).includes("<<"));
+	if (starts === false) return null;
 	if (args.form === "c") {
 		const after = text.slice(args.end);
 		const quoted = /^[ \t]+['"]/.exec(after);
@@ -1383,7 +1446,8 @@ function pythonSegmentAt(text: string, i: number, word: string): PySegment | nul
 			two === "||" ||
 			(next === "|" && text[k + 1] !== "&");
 		if (!whole) throw new Refusal(PROBLEMS.pyArgv);
-		return { start: i, end: close + 1, script: text.slice(open + 1, close), tail: "", ...interpreter };
+		if (starts === "piped" && (!PY_PIPED_ON.test(text.slice(k)) || PY_CAPTURED.test(text))) throw new Refusal(PROBLEMS.pyPipe);
+		return { start: i, end: close + 1, script: text.slice(open + 1, close), tail: "", ...interpreter, ...(starts === "piped" ? { piped: true } : {}) };
 	}
 	let p = args.end;
 	while (p < n && (text[p] === " " || text[p] === "\t")) p++;
@@ -1451,7 +1515,7 @@ const PY_PATH = /^[\x20-\x7e]+$/;
 const PY_PATTERN = /^[A-Za-z0-9_\-./*?[\]]+$/;
 const PY_GLOB = /^[A-Za-z0-9_\-./+@:*?[\]!^]+$/;
 
-/** `cat -- reads; ls -- lists; find roots; touch -- writes`, or `true` when the script has no effect. */
+/** `cat -- reads; ls -- lists; ls -- walked | xargs cat; find roots; touch -- writes`, or `true` when the script has no effect. */
 function effectProgram(effects: PythonEffects, cwd: string): string {
 	const quote = (path: string): string => {
 		if (!PY_PATH.test(path) || path.includes("'")) throw new Refusal(PROBLEMS.pyPath(path));
@@ -1485,6 +1549,8 @@ function effectProgram(effects: PythonEffects, cwd: string): string {
 	const cats = [...effects.reads.map(quote), ...(effects.patterns ?? []).flatMap(pattern)];
 	if (cats.length > 0) parts.push(`cat -- ${cats.join(" ")}`);
 	if (effects.lists.length > 0) parts.push(`ls -- ${effects.lists.map(list).join(" ")}`);
+	// names that reach a path outside a plain loop get the secret walk of a piped file list
+	for (const root of effects.walked ?? []) parts.push(`ls -- ${quote(root)} | xargs cat`);
 	// `find` takes no `--` before its roots: one that reads as an option or an expression gets `./`
 	if (effects.trees !== undefined) parts.push(`find ${effects.trees.map((root) => quote(/^[-!(),]/.test(root) ? `./${root}` : root)).join(" ")}`);
 	if (effects.writes.length > 0) parts.push(`touch -- ${effects.writes.map(quote).join(" ")}`);
@@ -1497,25 +1563,107 @@ interface PyExpansion {
 	starts: number[];
 }
 
+/** A `cd` target that means what it says: no expansion, glob, `~` or option. */
+const CD_TARGET = /^(?:[A-Za-z0-9_.\/+@:,=-]+|'[A-Za-z0-9_.\/+@:,= -]+'|"[A-Za-z0-9_.\/+@:,= -]+")$/;
+/** A directory that can be written in front of an effect path, quoted or not. */
+const PLAIN_DIR = /^[A-Za-z0-9_.\/+@:,=-]+$/;
+/** Stands where the python segment is when the walker is asked for its directory. */
+const HERE = "pk-here";
+
+/** True for `cd <literal>` or `cd -- <literal>`, with nothing but /dev/null redirects. */
+function isPlainCd(text: string, unit: Unit, env: ExpandOptions["env"]): boolean {
+	const raws = unit.words.map((w) => text.slice(w.start, w.end));
+	const [head, target = "", ...rest] = raws[1] === "--" ? [raws[0], ...raws.slice(2)] : raws;
+	const cooked = unit.words.at(-1)?.cooked ?? "";
+	if (head !== "cd" || rest.length > 0 || !CD_TARGET.test(target) || cooked.startsWith("-")) return false;
+	// CDPATH sends a bare name somewhere else
+	if (hasOwn(env, "CDPATH") && !/^(?:\/|\.\.?(?:\/|$))/.test(cooked)) return false;
+	return unit.redirs.every((r) => r.kind === "dup" || r.target?.cooked === "/dev/null");
+}
+
+/**
+ * The directory the python at the end of `prefix` runs in. With a `cd` in front it must be certain: every command
+ * before the script is joined by `&&`, each is a plain `cd` or read-only, and the directory it lands in exists
+ * inside the project or its repository. Anything less refuses.
+ */
+function pythonRunDir(prefix: string, options: ExpandOptions): string {
+	const lexed = lex(prefix, false);
+	const units = lexed?.units ?? [];
+	const mover = units.flatMap((u) => u.words).find((w) => DIR_BUILTINS.has(w.cooked))?.cooked;
+	// a command word that is a variable may be a `cd`
+	const hidden = units.map((u) => u.words.find((w) => w.cooked !== "do" && !ASSIGN_WORD.test(w.cooked))?.cooked).find((word) => word?.includes("$") === true);
+	if (lexed !== null && mover === undefined && hidden === undefined) return options.cwd;
+	const refusal = new Refusal(hidden === undefined ? PROBLEMS.pyDir(mover ?? "cd") : PROBLEMS.pyHidden(hidden));
+	if (lexed === null || hidden !== undefined) throw refusal;
+	for (const unit of units) {
+		if (unit.sepOp !== "&&") throw refusal;
+		const moves = unit.words.some((w) => DIR_BUILTINS.has(w.cooked));
+		if (moves ? !isPlainCd(prefix, unit, options.env) : !isReadOnlyCommand(prefix.slice(unit.start, unit.end), options.cwd)) throw refusal;
+	}
+	const dirs = new Set(unitsWithDirs(`${prefix}${HERE}`, { cwd: options.cwd }).filter(({ unit }) => unit[0] === HERE).map(({ dir }) => dir));
+	const [dir] = dirs;
+	if (dirs.size !== 1 || dir === undefined || !isProjectDir(dir, options.cwd)) throw refusal;
+	return dir;
+}
+
+/**
+ * True for an existing directory of the project or its repository that no link below the cwd leads to. The scratch
+ * dir is not one: it takes writes unasked, so a module could be planted there between the check and the run.
+ */
+function isProjectDir(dir: string, cwd: string): boolean {
+	if (dir === cwd) return true;
+	if (!PLAIN_DIR.test(dir)) return false;
+	try {
+		const root = realpathSync(cwd);
+		const real = realpathSync(dir);
+		if (real !== (dir.startsWith(`${cwd}/`) ? root + dir.slice(cwd.length) : dir) || !statSync(real).isDirectory()) return false;
+		return [root, gitRepoRootOf(cwd)].some((top) => top !== undefined && (real === top || real.startsWith(`${top}/`)));
+	} catch {
+		return false;
+	}
+}
+
+/** The effects of a script that runs in `dir`, as the shell in the session cwd would have to name them. */
+function effectsIn(effects: PythonEffects, dir: string): PythonEffects {
+	// `~` stays as written: the rules read it as home, the stricter reading
+	const place = (path: string): string => (path.startsWith("/") || path.startsWith("~") ? path : path === "." ? dir : `${dir}/${path.replace(/^(?:\.\/)+/, "")}`);
+	return {
+		reads: effects.reads.map(place),
+		lists: effects.lists.map(place),
+		writes: effects.writes.map(place),
+		...(effects.patterns === undefined ? {} : { patterns: effects.patterns.map(place) }),
+		...(effects.trees === undefined ? {} : { trees: effects.trees.map(place) }),
+		...(effects.walked === undefined ? {} : { walked: effects.walked.map(place) }),
+	};
+}
+
 /** Replace every python segment by its effect program; a segment that cannot be analyzed refuses the whole command. */
 function expandPython(command: string, segments: readonly PySegment[], options: ExpandOptions): PyExpansion {
 	let text = "";
 	let at = 0;
+	// what the shell runs before a script, with each earlier script as a command that does nothing
+	let before = "";
 	const starts: number[] = [];
 	for (const seg of segments) {
 		if (seg.start < at || seg.end < seg.start) throw new Refusal(PROBLEMS.pySegments);
+		before += command.slice(at, seg.start);
+		const runDir = pythonRunDir(before, options);
+		before += `true${seg.tail}`;
 		const verdict = analyzePythonScript(seg.script, {
-			runDir: options.cwd,
+			runDir,
+			sessionDir: options.cwd,
 			scratch: typeof options.scratch === "object" ? options.scratch.own : options.scratch,
 			shared: typeof options.scratch === "object",
 			env: options.env,
 			allowWhile: options.pythonWhile === true,
+			stdinData: seg.piped === true,
 			...(seg.interpreter === undefined ? {} : { python: seg.interpreter }),
 		});
 		if (!verdict.ok) throw new Refusal(verdict.problem);
 		text += command.slice(at, seg.start);
 		starts.push(text.length);
-		text += effectProgram(verdict.effects, options.cwd) + seg.tail;
+		const program = effectProgram(runDir === options.cwd ? verdict.effects : effectsIn(verdict.effects, runDir), runDir);
+		text += program + seg.tail;
 		at = seg.end;
 	}
 	return { text: text + command.slice(at), starts };
@@ -1691,13 +1839,12 @@ export function writesThroughNewLink(command: string, cwd: string, scratch: Scra
 	return walk(command, 0);
 }
 
-/** python runs in the session cwd: no `cd` before it (anywhere when a loop may run it again). */
-function checkRunDir(lexed: Lexed, starts: readonly number[]): void {
-	const loops = lexed.units.some((u) => u.words[0]?.cooked === "for");
-	const last = starts[starts.length - 1] ?? 0;
+/** A loop may run python again after a later `cd`: then no directory change is allowed anywhere. */
+function checkLoopDir(lexed: Lexed): void {
+	if (!lexed.units.some((u) => u.words[0]?.cooked === "for")) return;
 	for (const u of lexed.units) {
 		const word = u.words.find((w) => DIR_BUILTINS.has(w.cooked));
-		if (word !== undefined && (loops || u.start < last)) throw new Refusal(PROBLEMS.pyDir(word.cooked));
+		if (word !== undefined) throw new Refusal(PROBLEMS.pyDir(word.cooked));
 	}
 }
 
@@ -1709,7 +1856,7 @@ function expandStrict(source: string, segments: readonly PySegment[], options: E
 	}
 	checkText(command);
 	const lexed = lex(command, true) as Lexed;
-	if (py.starts.length > 0) checkRunDir(lexed, py.starts);
+	if (py.starts.length > 0) checkLoopDir(lexed);
 
 	// Today's tokenizer must see the same simple commands the expander sees.
 	const original = tokenize(command, options.scratch);

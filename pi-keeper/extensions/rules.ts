@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
 	expandHome,
 	commandUnits,
+	unitsWithDirs,
 	isAutoWritable,
 	resolvePath,
 	isInsideSubagentArtifactDir,
@@ -251,7 +252,7 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 	switch (matcher) {
 		// Read-only analysis is bash syntax: powershell never matches it (fail closed)
 		case "readOnlyBash":
-			return call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
+			return call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos, ctx);
 		// Not read-only and not covered by "Yes, and always allow" prefixes. Excluding
 		// remembered commands here keeps a rememberedBash allow from being
 		// outranked by this ask (strictest wins).
@@ -475,7 +476,7 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 	const seam: Seam = {
 		everywhere,
 		python() {
-			python ??= call.toolName === "bash" ? [...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }), ...scriptHazardLines(commandUnits(commandOf(call.input)))].map((command) => ({ toolName: "bash", input: { command } })) : [];
+			python ??= call.toolName === "bash" ? [...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }), ...scriptHazardLines(commandUnits(commandOf(call.input)), unitsWithDirs(commandOf(call.input), ctx), ctx.cwd)].map((command) => ({ toolName: "bash", input: { command } })) : [];
 			return python;
 		},
 		hazard() {
@@ -915,7 +916,7 @@ export function bashWhy(command: string, given: ExpandContext, covered: readonly
 
 function whyLines(command: string, ctx: ExpandContext, covered: readonly CoverSource[]): string[] {
 	const program = programOf(command, ctx);
-	const breakdown = approvalBreakdown(program.changed ? program.text : command, ctx.cwd, covered, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
+	const breakdown = approvalBreakdown(program.changed ? program.text : command, ctx.cwd, covered, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos, ctx);
 	if (program.problem === undefined) return program.changed ? formatGrouped(breakdown) : formatBreakdown(breakdown);
 	// one block: the problem first, then only the entries that say more than the problem and the generic loop/assignment blocker
 	const problem = `${program.problem}.`;
