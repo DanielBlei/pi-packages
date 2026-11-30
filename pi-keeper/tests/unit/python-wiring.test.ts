@@ -14,6 +14,9 @@ import { PROBLEMS, expandCommand } from "../../extensions/program.ts";
 import { bashWhy, evaluate, type EvalContext } from "../../extensions/rules.ts";
 import { createScratchDir } from "../../extensions/utils.ts";
 
+// an inherited CDPATH makes `cd data` unreadable; the cases that need one pass it themselves
+delete process.env.CDPATH;
+
 const hasPython = spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0;
 const skip = hasPython ? false : "python3 is not installed";
 

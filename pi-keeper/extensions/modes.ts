@@ -1140,7 +1140,9 @@ export const SAFETY_OFF_FLAGS = new Set(["--no-verify", "--insecure", "--dangero
 /** `exec … rm -r/-f` in a container or pod. */
 function execRemoves(args: string[]): boolean {
 	if (!args.includes("exec")) return false;
-	return args.some((a, k) => /(^|\/)rm$/.test(a) && args.slice(k + 1).some((b) => /^-[a-zA-Z]*[rRf]/.test(b))) || args.some((a) => /\brm\s+-[a-zA-Z]*[rRf]/.test(a));
+	if (args.some((a, k) => /(^|\/)rm$/.test(a) && args.slice(k + 1).some((b) => /^(-[a-zA-Z]*[rRf]|--(recursive|force)$)/.test(b)))) return true;
+	// inside a script string, a later flag counts up to the end of that `rm`'s own command
+	return args.some((a) => /\brm(\s+|[ \t][^;&|\n]*[ \t])(-[a-zA-Z]*[rRf]|--(recursive|force)\b)/.test(a.replace(/\\\n/g, " ")));
 }
 
 /** `push`, and what deletes images, volumes or data (`system prune`, `volume rm`, `compose down -v`). */

@@ -643,6 +643,7 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 			decided: plain.decided,
 			dialog,
 			dialogWithPrefixGrants: dialogGranted,
+			actionWithPrefixGrants: granted.decided?.action,
 			...(plain.stages === undefined ? {} : { stages: plain.stages }),
 			envFingerprint: envFingerprint(project.loaded),
 		});
@@ -680,6 +681,7 @@ interface Row {
 	decided: Stage;
 	dialog: boolean;
 	dialogWithPrefixGrants?: boolean;
+	actionWithPrefixGrants?: string;
 	envFingerprint: unknown;
 }
 
@@ -793,10 +795,11 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 				}
 			};
 			const [before, after] = [verdict(apiOld), verdict(apiNew)];
-			if (after === "allow" && before !== "allow") failures.push(`${entry.id} [${mode}]: ${before} -> allow`);
+			const loosened = (after === "allow" && before !== "allow") || (before === "deny" && after === "ask");
+			if (loosened) failures.push(`${entry.id} [${mode}]: ${before} -> ${after}`);
 		}
 	}
-	console.log(`${guards} guard check(s); ${failures.length} new allow(s)`);
+	console.log(`${guards} guard check(s); ${failures.length} loosened`);
 	for (const line of failures) console.log(`  GUARD FAIL ${line}`);
 	return failures.length > 0 ? 1 : 0;
 }

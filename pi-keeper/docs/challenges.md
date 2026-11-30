@@ -33,7 +33,7 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
   - Auto runs a script that reads a zip member by a computed name (a loop over `namelist()`) or through an alias of the archive, so a secret member is not seen there. Default and plan ask.
 - **A project answer that cannot be saved, for future review:** when a subagent picks *always … in this project* for read folders, fetch hosts or exact commands and the rules file cannot take it, the session fallback is held by the subagent only, and `/permissions` in the session does not list it.
 
-- **The current directory is followed only so far:** reads are judged from every directory a `cd` may leave the shell in, at most four. A `cd` after `&&`, followed by `;`, or one inside a loop or `if`, keeps the earlier directory possible even when it would have worked, which can add an ask (`for d in a b; do cd "$d"; ls; cd ..; done; ls`).
+- **The current directory is followed only so far:** reads are judged from every directory a `cd` may leave the shell in, at most eight; beyond that some are dropped, so a path that only matters there is not seen, and a line with hundreds of conditional `cd`s takes tens of seconds to judge (both for future review). A `cd` after `&&`, followed by `;`, or one inside a loop or `if`, keeps the earlier directory possible even when it would have worked, which can add an ask (`for d in a b; do cd "$d"; ls; cd ..; done; ls`).
 
 - **Redirects and write lines, for future review:**
   - Redirects are paired with their own command only on a line without groups, compound commands, substitutions, heredocs or an unknown directory. Elsewhere every directory of the line counts, which can add an ask.
@@ -41,7 +41,10 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
   - A writing command's own output redirect also counts as its operand, where the command runs: `env -C <dir> tee a > log` judges `log` in `<dir>` too.
   - The target of an input redirect inside a quoted nested script (`sh -c 'tee out < /etc/x'`) still counts as a write.
   - Inline code in a line with an output redirect (`node -e '…' > log`) is not read.
-  - Some writers have no protected-path check even when the path is spelled plainly, so auto runs them on `.git/` and `.pi/`: `git config -f`, `mkfifo`, `mknod`, `mktemp`, `chgrp`, `csplit -f` and an `scp` download.
+  - `git -C <dir>` moves the file of `git config -f`, not the other paths git writes: auto runs `git -C .git init x`.
+  - `GIT_CONFIG=<file> git config …` is not read as a write of `<file>`.
+
+- **Stacked `os.chdir` calls, for future review:** inline python's moves are not composed, so after `os.chdir("a"); os.chdir("b")` a name is not judged under `a/b` (a link there into a secret is not seen in auto).
 
 - **Substituted directories:** only `$(pwd)` and `$(echo <word>)` are read. After any other substitution or variable (`cd "$X"`, `cd $(cat d)`) the place is unknown: auto runs and writes there without asking (deletes, secret names and protected paths still ask), and a glob there (`cat .ne*`) is not matched against secret names under home.
 

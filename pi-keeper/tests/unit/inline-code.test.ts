@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pythonHazardLines } from "../../extensions/program.ts";
+import { scriptHazardLines } from "../../extensions/script-hazard.ts";
 import { hazardInterpreter } from "../../extensions/python.ts";
 import { test } from "node:test";
 import { engineSandbox, py } from "../mocks/engine.ts";
@@ -217,4 +218,86 @@ test("`env -C` moves inline python like it moves a shell command", () => {
 		`env -C "$X" python3 -c 'print(1)'`,
 		`python3 -c 'open("src/a.txt", "w").write("x")' && env -C build ls`,
 	]);
+});
+
+test("a one-liner only the walker reads whole is still judged by its effects", () => {
+	const out = "/srv/example/old";
+	const rm = `node -e 'const f=require("fs"); f.rmSync("${out}")'`;
+	asks([
+		`echo $(date); ${rm}`,
+		`echo \`date\`; ${rm}`,
+		`cat <<EOF\nhi\nEOF\n${rm}`,
+		`node -e 'const p=\`x\`; require("fs").rmSync("${out}")'`,
+		`echo $(date); timeout 5 ${rm}`,
+		`echo $(date); node -e 'const f=require("fs"); f.writeFileSync("${out}", "x")'`,
+		`echo $(date); perl -e 'my $x=1; unlink("${out}");'`,
+		`echo $(date); ruby -e 'x=1; File.delete("${out}")'`,
+		`echo $(date); ruby -e 'x=1; File.write("${out}", "x")'`,
+		`echo $(date); deno eval 'const x=1; Deno.removeSync("${out}")'`,
+		`echo $(date) && cd ${other} && node -e 'const f=require("fs"); f.rmSync("keep.txt")'`,
+	]);
+	runs([`echo $(date); node -e 'const f=require("fs"); f.rmSync("build")'`, `echo $(date) && cd src && node -e 'const f=require("fs"); f.writeFileSync("a", "x")'`]);
+	// the walker's directory is put in front once
+	const lines = scriptHazardLines([], [{ unit: ["node", "-e", 'require("fs").rmSync("a")'], dir: "/srv/example" }], cwd);
+	assert.deepEqual(lines, ["cd '/srv/example' && rm -r -- 'a'"]);
+});
+
+test("a bracket inside a quoted array element doesn't end the array", () => {
+	const spawn = (program: string, list: string) => `node -e 'require("child_process").spawnSync("${program}", ${list})'`;
+	asks([spawn("git", '["-C", "a[0]", "push"]'), spawn("git", '["-c", "x=]", "push"]'), spawn("git", '["-C", a[0], "push"]')]);
+	runs([spawn("git", '["-C", "a[0]", "status"]'), spawn("rm", '["-rf", "build[1]"]')]);
+	const lines = (list: string) => scriptHazardLines([["node", "-e", `spawnSync("rm", ${list})`]]);
+	assert.deepEqual(lines('["-rf", "build[1]", "/"]'), ["rm '-rf' 'build[1]' '/'"]);
+	// a shape the element pattern can't follow keeps what it read before
+	assert.deepEqual(lines('["-rf", a[b[0]], "/"]'), [`rm '-rf' ${'"$PK_UNRESOLVED"'}`]);
+});
+
+test("literal `%s` and `{}` arguments are part of the command line", () => {
+	const system = (expression: string) => py(`import os`, `os.system(${expression})`);
+	asks([
+		system(`"git {}".format("push")`),
+		system(`"git %s" % "push"`),
+		system(`"git %s" % ("push",)`),
+		system(`"{} {}".format("git", "push")`),
+		system(`"git log HEAD@{{1}}; git {}".format("push")`),
+		system(`"date +%%s; git %s" % "push"`),
+		system(`"cat {}".format(".env")`),
+	]);
+	const lines = (expression: string) => pythonHazardLines(system(expression), { cwd, env: process.env });
+	assert.deepEqual(lines(`"git {} {}".format("log", "-1")`), ["git log -1"]);
+	assert.deepEqual(lines(`"x {{}} {}".format("a")`), ["x {} a"]);
+	// named, indexed, formatted and non-literal fields stay unknown
+	for (const expression of [`"git {0}".format("push")`, `"git {x}".format(x="push")`, `"git {!r}".format("push")`, `"git {}".format(name)`, `"git {}".format(*names, "push")`, `"git %r" % "push"`, `"git %(x)s" % {"x": "push"}`, `"git %s" % name`]) {
+		assert.deepEqual(lines(expression), ['git "$PK_UNRESOLVED"'], expression);
+	}
+	// an automatic field with a spec still takes its argument
+	assert.deepEqual(lines(`"echo {:>5} {}".format("a", "b")`), ['echo "$PK_UNRESOLVED" b']);
+});
+
+test("opening an archive to write it is a write", () => {
+	const zip = (path: string, rest = ', "w"') => py(`import zipfile`, `zipfile.ZipFile("${path}"${rest})`);
+	const tar = (call: string) => py(`import tarfile`, call);
+	asks([
+		zip("/srv/example/a.zip"),
+		zip("/srv/example/a.zip", ', "x"'),
+		zip("/srv/example/a.zip", ', mode="a"'),
+		zip(".git/hooks/pre-commit"),
+		zip(".env"),
+		tar(`tarfile.open("/srv/example/a.tgz", "w:gz")`),
+		tar(`tarfile.TarFile(name="/srv/example/a.tar", mode="a")`),
+		tar(`tarfile.TarFile.open("/srv/example/a.tar", "x|bz2")`),
+	]);
+	runs([zip("out.zip"), zip("out.zip", ', "a"'), tar(`tarfile.open("out.tgz", "w:gz")`)]);
+	const lines = (script: string) => pythonHazardLines(script, { cwd, env: process.env });
+	assert.deepEqual(lines(zip("a.zip", "")), ["cat -- 'a.zip'"]);
+	assert.deepEqual(lines(zip("a.zip", ', "r"')), ["cat -- 'a.zip'"]);
+	assert.deepEqual(lines(tar(`tarfile.open("a.tgz", "r:gz")`)), []);
+	assert.deepEqual(lines(tar(`tarfile.open("a.tgz")`)), []);
+});
+
+test("a newline after `|` is the same pipeline for piped python", () => {
+	const count = `python3 -c 'import sys; print(len(sys.stdin.read()))'`;
+	for (const command of [`ls | ${count}`, `ls |\n${count}`, `ls |\n\n  ${count}`]) assert.equal(bash("default", command), "allow", command);
+	// as on one line: stdin from a terminal is not data, and piped python as a heredoc or into a shell asks
+	for (const command of [`ls # a |\n${count}`, `# don't |\n${count}`, `ls |\n${count} | sh`, `ls |\npython3 - <<'EOF'\nprint(1)\nEOF`, `ls |&\npython3 - <<'EOF'\nprint(1)\nEOF`]) assert.equal(bash("default", command), "ask", command);
 });

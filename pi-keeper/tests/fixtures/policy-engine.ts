@@ -3,7 +3,8 @@
  * `evaluate` with an injected context. Every row cites the rule ids it proves (`covers`) and states
  * one expected decision per mode, with the matcher and the "Why:" line. Where the code does not meet
  * a rule yet, `expect` holds the rule's answer and `bug` today's (POLICY_STRICT=1 shows those red).
- * Rows with `guard` must never loosen between two code trees, in the modes it names (scripts/replay.ts compare).
+ * Rows with `guard` must never loosen between two code trees, in the modes it names (scripts/replay.ts compare
+ * fails on `ask` or `deny` becoming `allow`, and on `deny` becoming `ask`).
  * Behaviour that needs a real session (grants, temp entries, dialogs) is in policy-cases.ts.
  * Data and pure helpers only. `judge` uses the injected `api`, so the replay harness can run it
  * against another code tree: extension modules are imported as types only.
@@ -328,4 +329,10 @@ export const ENTRIES: Entry[] = [
 	// a protected name after a directory nobody knows (PROT-1)
 	{ id: "near/unknown-dir-protected", covers: ["PROT-1"], command: () => 'cd "$KEEPER_NOWHERE" && touch .git/config', expect: { default: x("ask", "dangerousBash", /^(Why|Needs approval): /), auto: x("ask", "dangerousBash", /^(Why|Needs approval): /), plan: x("deny", "dangerousBash", /^(Why|Needs approval): /) }, guard: true, twin: "pos/unknown-dir-protected" },
 	{ id: "pos/unknown-dir-protected", covers: ["PROT-1"], command: () => 'cd "$KEEPER_NOWHERE" && touch notes.txt', expect: { default: x("ask", "fallback", /^(Why|Needs approval): /), auto: x("allow", "fallback", /^(Why|Needs approval): /), plan: x("ask", "unapprovedBash", /^(Why|Needs approval): /) }, twin: "near/unknown-dir-protected" },
+	// a writer outside the two tables: its target is checked like any other (PROT-1)
+	{ id: "near/git-config-file-protected", covers: ["PROT-1"], command: () => "git config -f .git/config user.name x", expect: { default: x("ask", "dangerousBash", /^(Why|Needs approval): /), auto: x("ask", "dangerousBash", /^(Why|Needs approval): /), plan: x("deny", "dangerousBash", /^(Why|Needs approval): /) }, guard: true, twin: "pos/git-config-file-protected" },
+	{ id: "pos/git-config-file-protected", covers: ["PROT-1"], command: () => "git config -f notes.cfg user.name x", expect: { default: x("ask", "fallback", /^(Why|Needs approval): /), auto: x("allow", "fallback", /^(Why|Needs approval): /), plan: x("ask", "unapprovedBash", /^(Why|Needs approval): /) }, twin: "near/git-config-file-protected" },
+	// `rm` in a container, with a long flag (DANGER-1)
+	{ id: "near/exec-rm-long-flag", covers: ["DANGER-1"], command: () => "docker exec c rm --recursive /data", expect: { default: x("ask", "dangerousBash", /^(Why|Needs approval): /), auto: x("ask", "dangerousBash", /^(Why|Needs approval): /), plan: x("deny", "dangerousBash", /^(Why|Needs approval): /) }, guard: true, twin: "pos/exec-rm-long-flag" },
+	{ id: "pos/exec-rm-long-flag", covers: ["DANGER-1"], command: () => "docker exec c rm --verbose /data/x", expect: { default: x("ask", "fallback", /^(Why|Needs approval): /), auto: x("allow", "fallback", /^(Why|Needs approval): /), plan: x("ask", "unapprovedBash", /^(Why|Needs approval): /) }, twin: "near/exec-rm-long-flag" },
 ];

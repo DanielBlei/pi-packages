@@ -22,7 +22,8 @@
 - A path is judged where it lands (`cd`, `pushd`, `-C`). A remembered or
   project command rule never covers a command run in an unknown or outside
   directory. An approval of the whole command text is not a command
-  rule: it covers that exact line.
+  rule: it covers that exact line. Exceptions: the scratch dir, and git rules in
+  a repository granted with *git in `<repo>/`*.
 - A read at a location that cannot be known runs as a read-only command. A
   secret file name still asks.
 

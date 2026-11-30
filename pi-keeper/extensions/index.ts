@@ -1316,13 +1316,15 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		keep();
 	}
 
-	/** The tool and command or file of a `secretCallKey`, for /permissions. */
-	function secretCallLabel(key: string): string {
+	/** A `secretCallKey` for /permissions: the tool and command or file, and the mode and directory that tell two apart. */
+	function secretCallLabel(key: string): { what: string; where: string } {
 		try {
-			const [, tool, ...what] = JSON.parse(key) as string[];
-			return `${tool} ${what.at(-1) ?? ""}`;
+			const [fallback, tool, ...what] = JSON.parse(key) as string[];
+			const mode = Object.entries(MODES).find(([, m]) => m.permissions.fallback === fallback)?.[0];
+			const dir = what.length > 1 ? `, in ${what[0]}` : "";
+			return { what: `${tool} ${what.at(-1) ?? ""}`, where: ` (${mode ?? fallback} mode${dir})` };
 		} catch {
-			return key;
+			return { what: key, where: "" };
 		}
 	}
 
@@ -2465,6 +2467,18 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		syncGrants();
 	}
 
+	// a call that was blocked or aborted never ran and gets no tool_result: drop what it was going to create,
+	// unless another call still waiting names it too. After a tool_result there is nothing left to do here.
+	pi.on("tool_execution_end", (event) => {
+		const names = creating.get(event.toolCallId);
+		if (names === undefined) return;
+		creating.delete(event.toolCallId);
+		const waiting = new Set([...creating.values()].flat());
+		// a bare name is unsettled; one bound to a file by an earlier call stays
+		for (const name of names) if (!waiting.has(name) && grants.tempEntries.includes(name)) grants.settleTempEntry(name, undefined);
+		syncGrants();
+	});
+
 	// once it has run: bind each entry to the file it made, so a later file of the same name is not the session's
 	pi.on("tool_result", (event) => {
 		const names = creating.get(event.toolCallId);
@@ -2915,7 +2929,20 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	/** One line per rule and flag, with what removing it does. */
 	interface PermissionEntry {
 		label: string;
+		/** The confirmation's title when `label` is cut short. */
+		detail?: string;
 		remove: () => void;
+	}
+
+	/** The select hands back only the picked text, so entries that read the same are numbered. */
+	function distinctLabels(labels: readonly string[]): string[] {
+		const taken = new Set<string>();
+		return labels.map((label) => {
+			let distinct = label;
+			for (let n = 2; taken.has(distinct); n++) distinct = `${label} #${n}`;
+			taken.add(distinct);
+			return distinct;
+		});
 	}
 
 	function permissionEntries(ctx: ExtensionContext): PermissionEntry[] {
@@ -2931,6 +2958,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		for (const key of [...grants.verbatim]) {
 			entries.push({
 				label: `[session] exact command: ${sanitizeForTerminal(key.length > 100 ? `${key.slice(0, 100)}\u2026` : key)}`,
+				...(key.length > 100 ? { detail: `[session] exact command: ${key}` } : {}),
 				remove: () => grants.removeVerbatim(key),
 			});
 		}
@@ -2974,8 +3002,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			});
 		}
 		for (const key of [...grants.secretCalls]) {
+			const { what, where } = secretCallLabel(key);
+			const shown = sanitizeForTerminal(what);
 			entries.push({
-				label: `[session] secret allowed for: ${sanitizeForTerminal(secretCallLabel(key)).slice(0, 120)}`,
+				label: `[session] secret allowed for: ${shown.length > 120 ? `${shown.slice(0, 120)}\u2026` : shown}${sanitizeForTerminal(where)}`,
+				...(shown.length > 120 ? { detail: `[session] secret allowed for: ${what}${where}` } : {}),
 				remove: () => {
 					grants.removeSecretCall(key);
 					syncGrants();
@@ -3157,11 +3188,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 					ctx.ui.notify(sanitizeForTerminal(entries.map((e) => e.label).join("\n")), "info");
 					return;
 				}
-				const labels = entries.map((e) => sanitizeForTerminal(e.label));
+				const labels = distinctLabels(entries.map((e) => sanitizeForTerminal(e.label)));
 				const picked = await userDialog(ctx, () => ctx.ui.select("Permission rules (select one to remove it, Esc to close)", labels, ctx.signal === undefined ? undefined : { signal: ctx.signal }));
 				const entry = picked === undefined ? undefined : entries[labels.indexOf(picked)];
 				if (entry === undefined) return;
-				const action = await userDialog(ctx, () => ctx.ui.select(sanitizeForTerminal(entry.label), [REMOVE, CANCEL], ctx.signal === undefined ? undefined : { signal: ctx.signal }));
+				const action = await userDialog(ctx, () => ctx.ui.select(sanitizeForTerminal(entry.detail ?? entry.label), [REMOVE, CANCEL], ctx.signal === undefined ? undefined : { signal: ctx.signal }));
 				if (action !== REMOVE) continue;
 				try {
 					entry.remove();

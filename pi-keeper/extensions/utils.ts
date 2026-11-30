@@ -2314,6 +2314,103 @@ function outputOptionTargets(args: string[], globs: boolean[], short: string, lo
 	return targets;
 }
 
+/** The words that are neither options nor an option's value; `short` and `longs` list the options that take one. */
+function positionals(args: string[], globs: boolean[], short: string, longs: readonly string[]): Target[] {
+	const words: Target[] = [];
+	let end = false;
+	for (let k = 0; k < args.length; k++) {
+		const a = args[k] ?? "";
+		if (end || a === "-" || !a.startsWith("-")) words.push({ word: a, glob: globs[k] === true });
+		else if (a === "--") end = true;
+		else if (a.startsWith("--")) {
+			if (a.length > 2 && longs.some((long) => long.startsWith(a))) k++;
+		} else {
+			const at = [...a].findIndex((ch, c) => c > 0 && short.includes(ch));
+			if (at !== -1 && at === a.length - 1) k++;
+		}
+	}
+	return words;
+}
+
+/**
+ * What `mktemp` creates when the line names the place: `-p DIR` / `--tmpdir=DIR` joined with the template, else a
+ * template relative to where it runs. Without either, or directly in the temp dir, it only adds a fresh temp entry
+ * like a bare `mktemp`; `-u` creates nothing.
+ */
+function mktempTargets(args: string[], globs: boolean[]): Target[] | undefined {
+	const templates: Target[] = [];
+	let dir: Target | undefined;
+	let inTemp = false;
+	for (let k = 0; k < args.length; k++) {
+		const a = args[k] ?? "";
+		const place = (word: string): void => {
+			if (word === "") inTemp = true;
+			else dir = { word, glob: globs[k] === true };
+		};
+		if (a.startsWith("--") && a !== "--") {
+			const eq = a.indexOf("=");
+			const name = eq === -1 ? a : a.slice(0, eq);
+			if ("--tmpdir".startsWith(name)) place(eq === -1 ? "" : a.slice(eq + 1));
+			else if (name.length > 3 && "--dry-run".startsWith(name)) return undefined;
+			else if ("--suffix".startsWith(name) && eq === -1) k++;
+		} else if (a.length > 1 && a.startsWith("-") && a !== "--") {
+			for (let c = 1; c < a.length; c++) {
+				if (a[c] === "u") return undefined;
+				if (a[c] === "t") inTemp = true;
+				if (a[c] === "p") {
+					place(a.slice(c + 1) || (args[++k] ?? ""));
+					break;
+				}
+			}
+		} else if (a !== "--") templates.push({ word: a, glob: globs[k] === true });
+	}
+	const template = templates[0];
+	if (dir === undefined && (inTemp || template === undefined)) return undefined;
+	const name = template?.word ?? "tmp.XXXXXXXXXX";
+	const made = dir === undefined || name.startsWith("/") ? name : `${dir.word.replace(/\/+$/, "")}/${name}`;
+	const parent = made.slice(0, made.lastIndexOf("/")).replace(/\/+$/, "");
+	if (["/tmp", tmpdir(), "$TMPDIR", "${TMPDIR}"].includes(parent)) return undefined;
+	return [{ word: made, glob: dir?.glob === true || template?.glob === true }];
+}
+
+/** `git config` flags whose next word is a value; `-f`/`--file` name the file instead. */
+const GIT_CONFIG_VALUE_FLAGS = new Set(["-t", "--type", "--blob", "--default", "--comment", "--value", "--url"]);
+const GIT_CONFIG_WRITE_FLAGS = ["--add", "--replace-all", "--unset", "--unset-all", "--remove-section", "--rename-section", "--edit"];
+
+/**
+ * The files a writing `git config -f FILE` changes (the words after `config`). It writes with a write flag or
+ * subcommand, or with a key and a value; `--get…`, `--list` and a lone key only read.
+ */
+function gitConfigTargets(args: string[], globs: boolean[]): Target[] | undefined {
+	const files: Target[] = [];
+	let writes = false;
+	let reads = false;
+	let words = 0;
+	for (let k = 0; k < args.length; k++) {
+		const a = args[k] ?? "";
+		const file = /^(?:--fil(?:e)?(?:=(.*))?|-[elz]*f(.*))$/s.exec(a);
+		if (file !== null) {
+			const attached = file[1] ?? (file[2] || undefined);
+			if (/^-[elz]*e/.test(a)) writes = true;
+			if (/^-[elz]*l/.test(a)) reads = true;
+			const word = attached ?? args[++k];
+			if (word !== undefined) files.push({ word, glob: globs[k] === true });
+		} else if (a.startsWith("--") && a.length > 2) {
+			const name = a.split("=")[0] ?? a;
+			if (name.length > 3 && GIT_CONFIG_WRITE_FLAGS.some((flag) => flag.startsWith(name))) writes = true;
+			else if (/^--(get|li)/.test(name)) reads = true;
+			else if (GIT_CONFIG_VALUE_FLAGS.has(a)) k++;
+		} else if (/^-[elz]+$/.test(a)) {
+			writes ||= a.includes("e");
+			reads ||= a.includes("l");
+		} else if (GIT_CONFIG_VALUE_FLAGS.has(a)) k++;
+		else if (words === 0 && (a === "get" || a === "list")) return undefined;
+		else if (words === 0 && /^(set|unset|edit|remove-section|rename-section)$/.test(a)) writes = true;
+		else words++;
+	}
+	return files.length > 0 && (writes || (!reads && words > 1)) ? files : undefined;
+}
+
 /**
  * The paths written by commands that are in neither writer table: `shuf -o`,
  * `perl -i`, `gzip`, `git init`, `find -fprint` and the like. undefined when
@@ -2353,8 +2450,24 @@ function namedWriteTargets(name: string, args: string[], globs: boolean[]): Targ
 		case "sponge":
 			return some(operands);
 		case "split":
-		case "csplit":
 			return operands.length > 1 ? operands.slice(-1) : undefined;
+		case "csplit":
+			// the files are `<prefix>NN`
+			return some([...outputOptionTargets(args, globs, "f", "--prefix", 3, "bn"), ...(operands.length > 1 ? operands.slice(-1) : [])]);
+		case "mkfifo":
+			return some(positionals(args, globs, "m", ["--mode"]));
+		case "mknod":
+			return some(positionals(args, globs, "m", ["--mode"]).slice(0, 1));
+		case "chgrp":
+			return some(positionals(args, globs, "", ["--reference", "--from"]).slice(has(/^--ref/) ? 0 : 1));
+		case "mktemp":
+			return mktempTargets(args, globs);
+		case "scp": {
+			// a download or a local copy writes the last operand
+			const paths = positionals(args, globs, "cDFiJloPSX", []);
+			const to = paths.length > 1 ? paths[paths.length - 1] : undefined;
+			return to === undefined || isRemoteSpec(to.word) ? undefined : [to];
+		}
 		case "xxd": {
 			// everything after the infile: an unquoted `$flags` in front would shift the outfile along
 			const given = xxdOperands(args, globs).operands;
@@ -2392,12 +2505,16 @@ function namedWriteTargets(name: string, args: string[], globs: boolean[]): Targ
 			let i = 0;
 			while (i < args.length && (args[i] ?? "").startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i] ?? "") ? 2 : 1;
 			const sub = args[i];
+			// `git -C d config -f x` writes `d/x`; a `-C` nobody can read leaves the name as typed
+			const moved = args.slice(0, i).reduce((at, a, k) => (args[k - 1] !== "-C" ? at : /^[/~]/.test(a) || at === "" ? a : `${at}/${a}`), "");
+			const inMoved = (t: Target): Target => (moved === "" || /^[/~]/.test(t.word) || /[$`*?[{]/.test(moved) ? t : { ...t, word: `${moved}/${t.word}` });
 			const words: Target[] = [];
 			for (let k = i + 1; k < args.length; k++) {
 				const arg = args[k] ?? "";
-				if (GIT_VALUE_FLAGS[sub ?? ""]?.has(arg)) k++;
+				if (Object.hasOwn(GIT_VALUE_FLAGS, sub ?? "") && GIT_VALUE_FLAGS[sub ?? ""]?.has(arg)) k++;
 				else if (!arg.startsWith("-")) words.push(at(k));
 			}
+			if (sub === "config") return gitConfigTargets(args.slice(i + 1), globs.slice(i + 1))?.map(inMoved);
 			if (sub === "init") return words.length > 0 ? words.slice(-1) : undefined;
 			if (sub === "clone") return words.length > 1 ? words.slice(-1) : undefined;
 			if (sub === "worktree" && args[i + 1] === "add") return words.slice(1, 2);
@@ -3351,7 +3468,7 @@ function changedDir(root: string, args: string[], cwd: Dir): Dir {
 }
 
 /** How many directories a command may be in after `cd`s that can fail. */
-const MAX_POSSIBLE_DIRS = 4;
+const MAX_POSSIBLE_DIRS = 8;
 
 /**
  * The directories later commands may run in after `cd`/`pushd`/`popd`. A target
@@ -4816,7 +4933,9 @@ export function newTempEntries(command: string | undefined, path: string | undef
 	const targets: string[] = [];
 	if (command !== undefined) {
 		bashWriteTargets(command, strict, "outside", targets);
-		// redirect targets: relative ones are read from the one directory the command's units run in
+		// redirect targets: each from the directories it opens in
+		for (const { target, dirs: opened } of redirectPlaces(command, ctx.cwd) ?? []) for (const dir of opened) targets.push(resolvePath(target, dir ?? ctx.cwd));
+		// where that can't be told, a relative one is read from the one directory the command's units run in
 		const dirs = [...new Set(unitsWithDirs(command, ctx).map((unit) => unit.dir))];
 		const from = dirs.length === 1 ? dirs[0] : undefined;
 		for (const word of redirectTargets(command, strict, "outside")) {

@@ -21,6 +21,7 @@ interface Row {
 	decided: { action: string; rule: string; why?: string };
 	dialog: boolean;
 	dialogWithPrefixGrants: boolean;
+	actionWithPrefixGrants: string;
 	envFingerprint: { node: string; projectRules: boolean };
 }
 
@@ -100,7 +101,10 @@ describe("replay", () => {
 			assert.equal(run.status, 0, run.stderr);
 			const byId = new Map(readRun(out).rows.map((row) => [row.key.split("#")[1], row]));
 			const verdicts = (id: string) => [byId.get(id)?.dialog, byId.get(id)?.dialogWithPrefixGrants];
-			test.covered.forEach((command, i) => assert.deepEqual(verdicts(`c${i + 1}`), [true, false], `${test.name}: ${command}`));
+			test.covered.forEach((command, i) => {
+				assert.deepEqual(verdicts(`c${i + 1}`), [true, false], `${test.name}: ${command}`);
+				assert.equal(byId.get(`c${i + 1}`)?.actionWithPrefixGrants, "allow", `${test.name}: ${command}`);
+			});
 			test.still.forEach((command, i) => assert.deepEqual(verdicts(`s${i + 1}`), [true, true], `${test.name}: ${command}`));
 		}
 	});
@@ -148,7 +152,7 @@ describe("replay", () => {
 		assert.match(result.stdout, /recomputed old dialogs \(self-check against recorded\): 4/);
 		assert.match(result.stdout, /disagreements: 0/);
 		assert.match(result.stdout, /# NEW-ALLOW\n\(none\)/);
-		assert.match(result.stdout, /0 new allow\(s\)/);
+		assert.match(result.stdout, /guard check\(s\); 0 loosened/);
 	});
 
 	it("compare lists new allows and exits 1 when a guard entry becomes allow", () => {
@@ -174,11 +178,39 @@ export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].per
 		};
 		const guarded = fixture("guarded", [["default"], ["auto"]]);
 		assert.equal(guarded.status, 1, guarded.stdout + guarded.stderr);
-		assert.match(guarded.stdout, /2 guard check\(s\); 1 new allow\(s\)/);
+		assert.match(guarded.stdout, /2 guard check\(s\); 1 loosened/);
 		assert.match(guarded.stdout, /GUARD FAIL mode\/default \[default\]: ask -> allow/);
 		const unguarded = fixture("unguarded", [["auto"]]);
 		assert.equal(unguarded.status, 0, unguarded.stdout + unguarded.stderr);
-		assert.match(unguarded.stdout, /1 guard check\(s\); 0 new allow\(s\)/);
+		assert.match(unguarded.stdout, /1 guard check\(s\); 0 loosened/);
+		// one entry, two guarded modes: only the second loosens
+		const second = fixture("second", [["auto", "default"]]);
+		assert.equal(second.status, 1, second.stdout + second.stderr);
+		assert.match(second.stdout, /2 guard check\(s\); 1 loosened/);
+		assert.match(second.stdout, /GUARD FAIL mode\/auto-default \[default\]: ask -> allow/);
+		assert.doesNotMatch(second.stdout, /GUARD FAIL .* \[auto\]/);
+	});
+
+	it("a guard entry that goes from deny to ask fails; from ask to deny it passes", () => {
+		const asking = join(work, "asking");
+		mkdirSync(join(asking, "extensions"), { recursive: true });
+		for (const name of ["rules", "modes", "utils", "project-rules", "telemetry"]) {
+			const real = pathToFileURL(join(PACKAGE, "extensions", `${name}.ts`)).href;
+			const extra = name === "rules" ? `export const evaluate = () => ({ action: "ask" as const });\n` : "";
+			writeFileSync(join(asking, "extensions", `${name}.ts`), `export * from ${JSON.stringify(real)};\n${extra}`);
+		}
+		const path = join(work, "denied.mjs");
+		writeFileSync(path, `export const ENTRIES = [{ id: "deny/sudo", guard: ["default"], command: () => "sudo ls" }];
+export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].permissions, api.GLOBAL_RULES, { toolName: "bash", input: { command: entry.command(env) } }, { cwd: env.cwd, remembered: [] });
+`);
+		const compare = (codeOld: string, codeNew: string) => replay(["compare", oldOut, oldOut, "--fixture", path, "--code-old", codeOld, "--code-new", codeNew]);
+		const loosened = compare(PACKAGE, asking);
+		assert.equal(loosened.status, 1, loosened.stdout + loosened.stderr);
+		assert.match(loosened.stdout, /1 guard check\(s\); 1 loosened/);
+		assert.match(loosened.stdout, /GUARD FAIL deny\/sudo \[default\]: deny -> ask/);
+		const tightened = compare(asking, PACKAGE);
+		assert.equal(tightened.status, 0, tightened.stdout + tightened.stderr);
+		assert.match(tightened.stdout, /1 guard check\(s\); 0 loosened/);
 	});
 
 	it("warns when the env fingerprints differ", () => {

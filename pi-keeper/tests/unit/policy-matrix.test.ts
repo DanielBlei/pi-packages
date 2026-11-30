@@ -192,6 +192,15 @@ const ROWS: Row[] = [
 	{ covers: "PROT-1", command: `cd "$X"; sh -c 'touch .git/config'`, want: PROTECTED },
 	{ covers: "PROT-1", command: 'env -C "$X" touch .pi/settings.json', want: PROTECTED },
 	{ covers: "WRITE-1", command: 'cd "$X" && touch notes.txt', want: OTHER },
+	// writers outside the two tables are judged by the path they write
+	...["git config -f .git/config user.name x", "git config --file=.git/config user.name x", "git config -f .git/config --unset user.name", "git config set --file .pi/settings.local.json a.b c", "git config -lf .git/config -e", "git config -f .git/config --type bool core.bare false", "mkfifo .git/hooks/pre-commit", "mkfifo -m 600 .pi/p", "mknod .git/p p", "mktemp .git/hooks/XXXXXX", "mktemp -p .pi", "mktemp --tmpdir=.git/hooks", "mktemp -dp .git pk.XXXX", "chgrp staff .git/config", "chgrp -R staff .pi", "chgrp --reference=README.md .git/config", "csplit -f .git/hooks/x README.md 2", "csplit -kf.git/x README.md 2", "scp host.example:x .git/hooks/pre-commit", "scp -P 22 host.example:x .pi/settings.local.json", "git -C .git config -f config a.b c"].map((command) => ({ covers: "PROT-1", command, want: PROTECTED })),
+	// their reads, temp targets and mode values stay as they were
+	...["git config -f .git/config --get user.name", "git config -f .git/config --list", "git config --file=.git/config --get-regexp user", "git config -f .git/config -l", "git config get -f .git/config user.name"].map((command) => ({ covers: "RUN-1", command, want: RUN })),
+	...["git config -f .git/config user.name", "git config -f README.md --type bool a.b", "git config user.name x", "mktemp", "mktemp -d", "mktemp -d -p {tmp}", "mktemp -p {tmp} pk.XXXX", "mktemp --tmpdir={tmp}", "mktemp {tmp}/pk.XXXXXX", "mktemp -t pk.XXXX", "mktemp -u -p .git", "git -C pkg config -f ../notes.cfg a.b c", "mkfifo {tmp}/pk-fifo", "mkfifo -m 600 pk-fifo", "chgrp staff README.md", "scp host.example:x .", "scp README.md host.example:x"].map((command) => ({ covers: "RUN-2", command, want: OTHER })),
+	// a git subcommand named like a property of every object
+	...["git constructor x", "git toString x", "git __proto__ x", "git valueOf x", "git hasOwnProperty x"].map((command) => ({ covers: "UI-3", command, want: OTHER })),
+	// `rm` in a container: a flag of another command is not its flag
+	...["docker exec c rm /data/my-file", "docker exec c sh -c 'rm x && ls -r'", "docker exec c sh -c 'rm x; cp -r a b'", "docker exec c sh -c 'rm x\ngrep -r y z'", "kubectl exec p -- rm --verbose /data/x"].map((command) => ({ covers: "DANGER-1", command, want: OTHER })),
 ];
 
 function judge(row: Row, grant: Grant): string {
@@ -250,7 +259,7 @@ const HOLD: Array<{ covers: string; command: string; least: string; grant?: Gran
 	{ covers: "OUT-1", command: "eval 'cd {tmp}/..'; y=`cp a b`", least: ASK },
 	{ covers: "RUN-3", command: 'cd /etc && make -C "$X"', least: ASK },
 	{ covers: "OUT-1", command: "eval 'cd {data}'; y=`echo x > f`", least: "ask ask ask", grant: "allReads" },
-	{ covers: "ADR-0004", command: "false && cd sub; cp a ../../x", least: "ask allow ask", fromPkg: true, grant: "remembered" },
+	{ covers: "ADR-0004", command: "false && cd sub; cp a ../../x", least: ASK, fromPkg: true, grant: "remembered" },
 	// a `cd` that is not a plain unconditional one adds a directory and replaces none
 	...["true || cd sub && cp a ../../x", "true | cd sub && mv a ../../x", "[ -d dist ] || cd sub && cp -r out ../../dist", "! cd sub && cp a ../../x", "env cd sub && cp a ../../x", "{ cd sub; } | true; cp a ../../x"].map((command) => ({ covers: "OUT-1", command, least: ASK, fromPkg: true as const })),
 	{ covers: "SEC-1", command: "cd ~; true || cd {tmp} && cat .netrc", least: ASK, grant: "allReads" },
@@ -269,7 +278,10 @@ const HOLD: Array<{ covers: string; command: string; least: string; grant?: Gran
 	// a `cd` out of the project stays asking when the line is more than reads in a known, readable place
 	...["cd {tmp} && git status", "cd {tmp} && make", "cd {tmp} && yarn list", "cd {tmp} && cat x && make", "cd {tmp}; cat x", "false || cd {tmp} && cat x", "echo a | cd {tmp} && cat x", "cd {tmp}/nope && cat x", "command cd {tmp} && cat x", "pushd {tmp} && cat x", "cd {tmp} && ls | xargs cat"].map((command) => ({ covers: "RUN-3", command, least: "ask allow ask" })),
 	// stdin text that names files, or reaches something other than a data reader
-	...["xargs cat <<'EOF'\n~/.netrc\nEOF", "cat <<'EOF' | xargs cat\nREADME.md\nEOF", "wc --files0-from=- <<< 'README.md'", "sort --files0-from=/dev/stdin <<< 'README.md'", "grep -f - README.md <<< 'x'", "grep --file=- README.md <<< 'x'", "tee out <<< 'x'", "sh <<'EOF'\nmake\nEOF", "cat <<'EOF' | sh\nmake\nEOF", "cat <<EOF\n$(make)\nEOF", "cat <<EOF\n`make`\nEOF", "cat <<< $(make)", "cat <<'EOF' > out\nx\nEOF", "cat <<'EOF'\nx\nEOF\nmake", "echo \"<<'cat'\" <<< a\ncat ~/.netrc\ncat", "cat <<'EOF'\nx\nEOF\ncat ~/.netrc", "cat <<'EOF'\nx\nEOF\ncat /etc/hostname", "cat <<-EOF\nx\nEOF"].map((command) => ({ covers: "RUN-1", command, least: "ask allow ask" })),
+	...["xargs cat <<'EOF'\n~/.netrc\nEOF", "cat <<'EOF' | xargs cat\nREADME.md\nEOF", "wc --files0-from=- <<< 'README.md'", "sort --files0-from=/dev/stdin <<< 'README.md'", "grep -f - README.md <<< 'x'", "grep --file=- README.md <<< 'x'", "tee out <<< 'x'", "sh <<'EOF'\nmake\nEOF", "cat <<'EOF' | sh\nmake\nEOF", "cat <<EOF\n$(make)\nEOF", "cat <<EOF\n`make`\nEOF", "cat <<< $(make)", "cat <<'EOF' > out\nx\nEOF", "cat <<'EOF'\nx\nEOF\nmake", "echo \"<<'cat'\" <<< a\ncat ~/.netrc\ncat", "cat <<-EOF\nx\nEOF"].map((command) => ({ covers: "RUN-1", command, least: "ask allow ask" })),
+	// a read on the line after a heredoc is judged as a read
+	{ covers: "SEC-1", command: "cat <<'EOF'\nx\nEOF\ncat ~/.netrc", least: ASK },
+	{ covers: "READ-2", command: "cat <<'EOF'\nx\nEOF\ncat /etc/hostname", least: ASK },
 	// xxd with an output, and words that may become one
 	...["xxd -r dump.hex", "xxd README.md out.hex", "xxd *.md", "ls | xargs xxd", 'xxd "$X" "$Y"'].map((command) => ({ covers: "OUT-1", command, least: "ask allow ask" })),
 	// a `..` that lands on an ordinary file is judged as before
@@ -277,6 +289,11 @@ const HOLD: Array<{ covers: string; command: string; least: string; grant?: Gran
 	// a makefile elsewhere is not covered by a remembered `make`
 	{ covers: "ADR-0004", command: "make -f /etc/Makefile", least: "ask allow ask", grant: "remembered" },
 	{ covers: "ADR-0004", command: "make --file=/etc/Makefile", least: "ask allow ask", grant: "remembered" },
+	// writers outside the two tables, outside the project
+	...["git config -f /etc/x a.b c", "git config --file ../../x a.b c", "mkfifo /etc/p", "mknod /etc/p p", "mktemp /etc/XXXXXX", "mktemp -p /etc", "mktemp --tmpdir=/etc pk.XXXX", "chgrp staff /etc/hosts", "csplit -f /etc/x README.md 2", "scp host.example:x /etc/x"].map((command) => ({ covers: "OUT-1", command, least: ASK })),
+	{ covers: "OUT-1 PROT-1", command: "scp host.example:x ~/.bashrc", least: ASK },
+	// long and later `rm` flags in a container or pod
+	...["docker exec c rm --recursive /data", "docker exec c rm --recursive --force /data", "kubectl exec p -- rm --force /data/x", "oc exec p -- rm -v --recursive /data", "docker exec c bash -c 'rm -v -r /data'", "docker exec c sh -c 'rm --recursive /data'", "kubectl exec p -- sh -c 'rm -v --force /data/x'", "docker exec c sh -c 'rm -v \\\n -r /data'"].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
 ];
 const SEVERITY: Record<string, number> = { allow: 0, ask: 1, deny: 2 };
 
