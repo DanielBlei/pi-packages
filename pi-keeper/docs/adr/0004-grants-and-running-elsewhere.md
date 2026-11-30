@@ -15,7 +15,8 @@
 - A path is judged where it lands (`cd`, `pushd`, `-C`). A remembered or
   project command rule never covers a command run in an unknown or outside
   directory. An approval of the whole command text is not a command
-  rule: it covers that exact line.
+  rule: it covers that exact line. Exceptions: the scratch dir, and git rules in
+  a repository granted with *git in `<repo>/`*.
 - **Remembered commands.** A stored prefix names a command, not a flag set.
   Prefix matching on flags is unsound (`tsc --noEmit *` would cover
   `--outDir x`), so only the exact choice names flags. Interpreters, runners and

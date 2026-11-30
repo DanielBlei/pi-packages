@@ -228,17 +228,34 @@ class Scan:
                 else:
                     out += self.pieces(at, seen)
             return out
-        template, mark = None, None
+        template, mark, bare, given = None, None, None, []
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
-            template, mark = node.left, r"%(?:\([^)]*\))?[#0 +-]*[\d.*]*[sdrifxa]"
+            template, mark, bare = node.left, r"(%%|%(?:\([^)]*\))?[#0 +-]*[\d.*]*[a-zA-Z])", "%s"
+            given = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
-            template, mark = node.func.value, r"\{[^{}]*\}"
+            template, mark, bare = node.func.value, r"(\{\{|\}\}|\{[^{}]*\})", "{}"
+            given = node.args
         text = None if template is None else self.literal(template)
         if text is None:
             return [None]
-        out = []
+        # past a *starred argument the positions are unknown
+        given = given[:next((k for k, a in enumerate(given) if isinstance(a, ast.Starred)), len(given))]
+        out, taken = [], 0
         for k, chunk in enumerate(re.split(mark, text)):
-            out += [None, chunk] if k else [chunk]
+            if k % 2 == 0:
+                out.append(chunk)
+            elif chunk in ("%%", "{{", "}}"):
+                out.append(chunk[0])
+            else:
+                value = None
+                if "*" in chunk or "%(" in chunk:
+                    given = []
+                # only a bare field is its argument as written; named and indexed ones take no position
+                elif bare == "%s" or re.match(r"\{[!:}]", chunk):
+                    if chunk == bare and taken < len(given):
+                        value = self.literal(given[taken])
+                    taken += 1
+                out.append(value)
         return out
 
     # the pieces as one shell line; None when the program itself is unknown, which names no danger
@@ -307,8 +324,17 @@ class Scan:
                 self.read(first)
         elif name == "zipfile.ZipFile":
             mode = self.arg(node, 1, "mode")
-            if mode is None or self.literal(mode) == "r":
+            text = "r" if mode is None else self.literal(mode)
+            if text == "r":
                 self.read(self.arg(node, 0, "file"))
+            elif text in ("w", "x", "a"):
+                self.write(self.arg(node, 0, "file"))
+        elif name in ("tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open"):
+            # "w:gz", "x|bz2", "a:": the first letter says whether the archive is written
+            mode = self.arg(node, 1, "mode")
+            text = None if mode is None else self.literal(mode)
+            if text and text[0] in "wxa":
+                self.write(self.arg(node, 0, "name"))
         elif name == "sqlite3.connect":
             database = None if first is None else self.literal(first)
             if database is not None:

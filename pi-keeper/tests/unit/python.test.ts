@@ -768,8 +768,6 @@ test("sys.stdin is data only when the caller says stdin is data", { skip }, () =
 	refuse(src("import sys", "print(1, file=sys.stdin)"), PYTHON_PROBLEMS.writeHandle("print file="), stdin);
 });
 
-const hasYaml = spawnSync("python3", ["-c", "import yaml"], { stdio: "ignore" }).status === 0;
-
 test("yaml: safe forms only, modelled without importing it", { skip }, () => {
 	pass(src("import yaml", 'print(yaml.safe_load(open("data/c.yaml")))', "print(yaml.safe_dump({'a': 1}, sort_keys=False))"));
 	pass(src("import yaml", "try:", '    print(list(yaml.safe_load_all("a: 1")))', "except yaml.YAMLError as e:", "    print(e)"));

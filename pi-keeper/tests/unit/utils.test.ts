@@ -28,6 +28,7 @@ import {
 	isPrivilegedCommand,
 	isProtectedPath,
 	isReadOnlyCommand,
+	newTempEntries,
 	isRememberablePrefix,
 	isRememberableExact,
 	commandUnits,
@@ -2862,7 +2863,7 @@ test("bash writes: the target of an input redirect is not a write", () => {
 	const writes = (command: string) => outsideCwdBashWrites(command, CTX);
 	for (const command of ["tee out < /etc/hostname", "tee out </etc/hostname", "tee out 0< /etc/hostname", 'tee out < "/etc/hostname"', "tee out < /etc/hostname | cat", "echo $(tee out < /etc/hostname)"]) {
 		assert.deepEqual(writes(command), [], command);
-		assert.ok(outsideCwdReadPaths(command, CTX).includes("/etc/hostname") || command.includes("$("), command);
+		assert.ok(outsideCwdReadPaths(command, CTX).includes("/etc/hostname"), command);
 	}
 	// read-write, quoted, here-string and real operands still count
 	for (const command of ["tee out <> /etc/hostname", "tee '<' /etc/hostname", "tee \\< /etc/hostname", "tee /etc/hostname < out", "tee < out /etc/hostname", "cat <<< x | tee /etc/hostname", "# don't\ntee '<' /etc/hostname", "tee out < in /etc/hostname"]) {
@@ -2874,4 +2875,45 @@ test("outsideCwdReadPaths: after a `cd` that may not run, every directory the sh
 	for (const command of ["cd /etc; false && cd /home/user/project; cat hostname", "cd /etc || cd /home/user/project; cat hostname", "cd /etc; cd /home/user/missing; cat hostname"]) {
 		assert.ok(outsideCwdReadPaths(command, CTX).includes("/etc"), command);
 	}
+});
+
+test("a git subcommand named like a property of every object is judged, not a crash", () => {
+	for (const sub of ["constructor", "toString", "valueOf", "__proto__", "hasOwnProperty"]) {
+		for (const command of [`git ${sub} x`, `git ${sub} -b x`, `echo a && git ${sub} x > o`]) {
+			assert.doesNotThrow(() => outsideCwdBashWrites(command, CTX), command);
+			assert.equal(isReadOnlyCommand(command, CWD), false, command);
+		}
+	}
+});
+
+test("a directory reached by a conditional `cd` stays possible after more of them", () => {
+	const later = ["a", "b", "c", "d", "e", "f"].map((name) => `[ -e ${name} ] && cd /home/user/project/${name}; `);
+	for (const count of [3, 6]) {
+		const head = `[ -e m ] && cd /etc; ${later.slice(0, count).join("")}`;
+		assert.ok(outsideCwdReadPaths(`${head}cat hostname`, CTX).includes("/etc"), `read, ${count}`);
+		assert.ok(outsideCwdBashWrites(`${head}echo x > o`, CTX).includes("o"), `redirect, ${count}`);
+	}
+});
+
+test("newTempEntries: a relative redirect is recorded where it opens, after a `cd`", () => {
+	const name = `pk-case-redirect-${process.pid}`;
+	const ctx: PathContext = { cwd: CWD, tempEntries: [] };
+	for (const command of [`ls && cd ${tmpdir()} && echo a > ${name}`, `echo a; cd ${tmpdir()}; echo b > ${name}`, `ls > o && cd ${tmpdir()} && echo a >> ${name} 2>&1`]) {
+		assert.deepEqual(newTempEntries(command, undefined, ctx), [name], command);
+	}
+	// opened in the project, before the `cd`
+	assert.deepEqual(newTempEntries(`echo a > ${name} && cd ${tmpdir()}`, undefined, ctx), []);
+});
+
+test("newTempEntries: a `mktemp` template names no entry", () => {
+	const ctx: PathContext = { cwd: CWD, tempEntries: [] };
+	for (const command of [`mktemp ${tmpdir()}/pk-case.XXXXXX`, `mktemp -d -p ${tmpdir()}`, `mktemp -p ${tmpdir()} pk-case.XXXX`]) {
+		assert.deepEqual(newTempEntries(command, undefined, ctx), [], command);
+	}
+});
+
+test("a remembered `mktemp` still covers a fresh entry directly in temp", () => {
+	const judged = (command: string) => evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, { cwd: CWD, agentDir: AGENT_DIR, remembered: [["mktemp"]] }).action;
+	for (const command of ["mktemp -d -p /tmp", "mktemp -p /tmp pk.XXXX", "mktemp --tmpdir=/tmp", `mktemp -p ${tmpdir()}`, "mktemp /tmp/pk.XXXXXX", 'mktemp -p "$TMPDIR"']) assert.equal(judged(command), "allow", command);
+	for (const command of ["mktemp -p /etc", "mktemp -p /tmp ../etc/x.XXXX", "mktemp /etc/XXXXXX"]) assert.equal(judged(command), "ask", command);
 });

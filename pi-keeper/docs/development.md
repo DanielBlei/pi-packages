@@ -30,6 +30,8 @@ npm run rulebook-check   # does each installed rule fire where it should, and st
 npm run rulebook-fires   # how often each rule would have fired over past sessions (--evidence: was it backed?)
 ```
 
+The test suite needs `python3` on `PATH`.
+
 `rulebook-check` reads your installed rulebook (`~/.pi/agent/pi-keeper/rules`, or `--dir`),
 runs every rule through the same matcher pi uses, and compares the result with a sample table in
 `scripts/rulebook-check.ts`: sentences the rule must fire on, and legitimate ones it must leave
@@ -98,8 +100,10 @@ npm run replay -- compare /tmp/old.jsonl /tmp/new.jsonl [--fixture tests/fixture
 `compare` prints each row (`key | origin | old -> new | old reason`), the totals (recorded
 dialogs, old dialogs recomputed with each disagreement listed, new dialogs), the flips grouped
 by old reason, the rows that became allow, and then runs the `guard` fixture entries on
-both trees, in each mode an entry guards. It exits 1 on any new allow. It warns when the two runs have
-different environment fingerprints (node, platform, tmpdir, env names, project rules).
+both trees, in each mode an entry guards. It exits 1 when a guard entry loosens (`ask` or `deny`
+becomes `allow`, or `deny` becomes `ask`); flips of the session's own rows are listed only. It warns
+when the two runs have different environment fingerprints (node, platform, tmpdir, env names, project
+rules).
 
 What the replay cannot know: the first count decides every row with no session grants (the
 self-check shows where that differs from what happened). A second, labelled count applies the

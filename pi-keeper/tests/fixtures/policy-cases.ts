@@ -187,6 +187,7 @@ export const CASES: Case[] = [
 	{ id: "temp-1/delete-own-dir", covers: ["TEMP-1"], steps: [bash("mkdir {tmp}/build"), { create: "{tmp}/build/" }, bash("rm -rf {tmp}/build")], expect: dap("ask", "run", "no-run") },
 	{ id: "temp-1/overwrite-own-file", covers: ["TEMP-1"], steps: [write("{tmp}/own.txt"), { create: "{tmp}/own.txt" }, write("{tmp}/own.txt")], expect: dap("ask", "run", "no-run") },
 	{ id: "temp-1/write-into-own-dir", covers: ["TEMP-1"], steps: [bash("mkdir {tmp}/work"), { create: "{tmp}/work/" }, bash("echo x > {tmp}/work/a.txt")], expect: dap("ask", "run", "no-run") },
+	{ id: "temp-1/delete-own-redirect-after-cd", covers: ["TEMP-1"], steps: [bash("ls && cd {tmp} && echo x > made.txt"), { create: "{tmp}/made.txt" }, bash("rm {tmp}/made.txt")], expect: dap("ask", "run", "no-run") },
 
 	// TEMP-2: what was already in temp, code caches, anything through a link
 	{ id: "temp-2/write-tool-existing", covers: ["TEMP-2"], files: { "{tmp}/old.txt": "x\n" }, steps: [write("{tmp}/old.txt")], expect: dap("ask", "ask", "no-run") },
@@ -672,4 +673,10 @@ export const CASES: Case[] = [
 	{ id: "run-1/certain-cd-subfolder", covers: ["RUN-1"], files: { "{project}/src/a.txt": "x\n" }, steps: [bash("cd src && cat a.txt")], expect: all("run") },
 	{ id: "prot-1/unknown-dir-touch", covers: ["PROT-1"], files: { "{project}/.git/hooks/": "" }, steps: [bash('cd "$KEEPER_NOWHERE" && touch .git/hooks/pre-commit')], expect: dap("ask", "ask", "deny") },
 	{ id: "write-1/unknown-dir-touch-ordinary", covers: ["WRITE-1"], steps: [bash('cd "$KEEPER_NOWHERE" && touch notes.txt')], expect: dap("ask", "run", "no-run") },
+	// a one-liner the loose split cuts is still judged; so are literal format arguments, brackets in arrays and archive writes
+	{ id: "code-1/inline-remove-after-substitution", covers: ["CODE-1"], steps: [bash(`echo $(date); node -e 'const f=require("fs"); f.rmSync("/srv/example/old")'`)], expect: dap("ask", "ask", "deny") },
+	{ id: "code-1/python-format-literal-push", covers: ["CODE-1"], steps: [bash(`python3 -c 'import os; os.system("git {}".format("push"))'`)], expect: dap("ask", "ask", "deny") },
+	{ id: "code-1/inline-array-bracket-push", covers: ["CODE-1"], steps: [bash(`node -e 'require("child_process").spawnSync("git", ["-C", "a[0]", "push"])'`)], expect: dap("ask", "ask", "deny") },
+	{ id: "code-1/zip-write-outside", covers: ["CODE-1", "OUT-1"], steps: [bash(`python3 -c 'import zipfile; zipfile.ZipFile("/srv/example/a.zip", "w")'`)], expect: all("ask") },
+	{ id: "run-1/pipe-newline-python", covers: ["RUN-1"], files: { "{project}/a.txt": "x\n" }, steps: [bash("cat a.txt |\npython3 -c 'import sys; print(len(sys.stdin.read()))'")], expect: all("run") },
 ];

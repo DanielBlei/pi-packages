@@ -400,6 +400,10 @@ How rules match:
   `iconv -o`/`--output`: they are judged like `cp` to that path. Without an
   output file, `xxd` (not `-r`) is read-only, like `od`; an unquoted glob or
   `$VAR`, or arguments from `xargs`, could name one, so those ask.
+  The same check covers the file of a writing `git config -f`, `mkfifo`,
+  `mknod`, `chgrp`, the `csplit -f` prefix, an `scp` download and where
+  `mktemp` is told to create (a fresh entry directly in temp is like a bare
+  `mktemp`).
   After a directory nobody knows (`cd "$X"`, `cd -`, `popd`), a write to a
   relative protected path is judged like the plain spelling.
   The target of an input redirect (`tee out < file`) is a read, not a write.

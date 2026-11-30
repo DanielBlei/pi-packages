@@ -49,6 +49,13 @@
 
 ### Security
 
+- Inline `node`, `perl`, `ruby` and `deno` effects are seen after `$(…)`, a backtick or a heredoc, and with a `]`
+  inside an array element; literal `.format()` and `%` arguments of `os.system` are filled in; opening a zip or
+  tar archive to write counts as a write.
+- `git config -f`, `mkfifo`, `mknod`, `mktemp`, `chgrp`, `csplit -f` and an `scp` download are judged for
+  outside and protected targets, and `rm --recursive` inside `docker`/`kubectl exec` asks like `rm -rf`.
+- A blocked or aborted call no longer leaves a temp name counted as the session's own, and identical entries in
+  `/permissions` are removed one at a time.
 - A delete or move in inline python after a `cd` that cannot be followed (`cd "$X"`, `env -C "$X"`) now asks
   in auto, as the shell command does.
 - Inline `node`, `perl` and `ruby` effects are judged in the directory of `env -C`.

@@ -1244,12 +1244,25 @@ function isInterpreterWord(word: string): boolean {
 }
 
 /**
+ * Bash goes on with a pipeline on the line after `|` or `|&`: where that operator ends when the newline at `at`
+ * follows one, else `at`. A line that looks like a comment (an unquoted `#` starting a word) is not one.
+ */
+function pipeAbove(text: string, at: number): number {
+	let k = at;
+	while (k >= 0 && " \t\n".includes(text[k] as string)) k--;
+	if (text[k] !== "|" && !(text[k] === "&" && text[k - 1] === "|")) return at;
+	const line = text.slice(text.lastIndexOf("\n", k) + 1, k).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "q");
+	return /(^|[\s;&|()])#/.test(line) ? at : k;
+}
+
+/**
  * Where a `python3` (or `cat`) word at `i` stands: true when it starts a command, false when it is not ours, a Refusal when
  * python is piped. `data` is for a script given by `-c`: a `|` before it only feeds it data, and gives "piped".
  */
 function pythonStartsUnit(text: string, i: number, head: "python" | "cat", data = false): boolean | "piped" {
 	let j = i - 1;
 	while (j >= 0 && (text[j] === " " || text[j] === "\t")) j--;
+	if (head === "python" && text[j] === "\n") j = pipeAbove(text, j);
 	const prev = j >= 0 ? (text[j] as string) : "";
 	const before = j >= 1 ? (text[j - 1] as string) : "";
 	if (prev === "" || prev === "\n") return true;

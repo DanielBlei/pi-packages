@@ -94,12 +94,16 @@ function argumentWord(quote: string, body: string): string {
 	return quote !== "'" && /\$\{?[A-Za-z_]|#\{/.test(body) ? UNKNOWN : word(unescaped(body));
 }
 
+/** An array argument: quoted elements and one level of `a[0]` are taken whole. */
+const ARRAY = /^\s*,\s*\[((?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|\[[^[\]]*\]|[^\]["'`])*)\]/;
+
 /**
  * The arguments after a program: an array, or further arguments. One that isn't a literal is unknown; a bare name
  * counts only when the program takes its arguments that way (`system("rm", f)`, not `exec("ls -l", options)`).
  */
 function argumentsAfter(rest: string, bare: boolean): string[] {
-	const array = /^\s*,\s*\[([^\]]*)\]/.exec(rest);
+	// a `]` inside a quoted element doesn't close the array; a shape ARRAY can't follow ends at the first `]`
+	const array = ARRAY.exec(rest) ?? /^\s*,\s*\[([^\]]*)\]/.exec(rest);
 	if (array !== null) {
 		return [...(array[1] ?? "").matchAll(new RegExp(String.raw`${COMMAND}|[^\s,][^,]*`, "g"))].map((a) => (a[1] === undefined ? UNKNOWN : argumentWord(a[1], a[2] ?? "")));
 	}
@@ -192,6 +196,13 @@ export function scriptHazardLines(units: ReadonlyArray<readonly string[]>, place
 		if ((unit[0] === "cd" || unit[0] === "pushd") && unit[1] !== undefined) moves += `cd ${word(unit[1])} && `;
 		const found = unitEffects(unit);
 		const places = new Set([moves, ...(walked.get(JSON.stringify(unit)) ?? everywhere)]);
+		for (const move of places) lines.push(...found.map((line) => move + line));
+	}
+	// a one-liner only the walker reads whole (the loose split cuts a script at `(` and `;`): only where it puts it
+	const split = new Set(units.map((unit) => JSON.stringify(unit)));
+	for (const [key, places] of walked) {
+		if (split.has(key)) continue;
+		const found = unitEffects(JSON.parse(key) as string[]);
 		for (const move of places) lines.push(...found.map((line) => move + line));
 	}
 	return [...new Set(lines)];
