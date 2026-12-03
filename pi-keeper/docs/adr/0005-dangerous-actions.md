@@ -18,7 +18,7 @@
 - **Plain network requests run in auto.** pi-keeper does not inspect what is
   sent; only a secret upload asks (SEC-1).
 
-The command catalogue is `DANGEROUS_COMMANDS` in `extensions/modes.ts`.
+The command catalogue is `DANGEROUS_COMMANDS` in `extensions/modes/dangerous.ts`.
 
 ## Alternatives
 

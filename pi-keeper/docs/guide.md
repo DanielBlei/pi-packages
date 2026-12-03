@@ -921,7 +921,7 @@ it reads the file when the task matches). Two consequences worth knowing:
   the files beside it is not an outside-cwd read, in every mode: the model was
   told to read exactly those files. Secrets inside a skill directory still ask,
   and so does every other path outside the working directory. The directories
-  come from the prompt itself (`skillDirsFromPrompt`, `extensions/utils.ts`), not
+  come from the prompt itself (`skillDirsFromPrompt`, `extensions/bash/outside-reads.ts`), not
   from a hardcoded list.
 - **A missing skill only warns.** pi-subagents reports an unresolved skill in
 the run's result instead of failing the child.

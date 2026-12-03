@@ -24,6 +24,7 @@ npm test                 # every suite under tests/
 npm run test:unit        # tests/unit: command analysis, per-mode rules, project rules, dialogs, plan approval, read and fetch grants
 npm run test:integration # tests/integration: user flows against a mock pi (no pi process)
 npm run typecheck        # needs the pi peer packages: from the repo root, make install, then make check
+npm run lint             # Biome lint (npm run format writes the format)
 npm run bench            # cost of a load, one tool call and one idle mailbox poll (docs/architecture.md, "Cost and performance")
 npm run prompt-weight    # tokens this package injects per mode, and the rulebook warning (caps in tests/unit/prompt-weight.test.ts)
 npm run rulebook-check   # does each installed rule fire where it should, and stay quiet where it must
