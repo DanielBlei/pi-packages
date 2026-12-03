@@ -1,12 +1,8 @@
 /** Read-only commands, their write flags and their subcommands. */
 
-// ---------------------------------------------------------------------------
-// Command analysis lists (used by utils.ts)
-// ---------------------------------------------------------------------------
-
 /**
  * Bash commands considered read-only in default and plan modes. Roots with
- * subcommand or flag restrictions are validated further in utils.ts.
+ * subcommand or flag restrictions are validated further in bash/.
  */
 export const READ_ONLY_BASH_COMMANDS: string[] = [
 	// `crontab -l` only (see segmentBlocker)
@@ -21,7 +17,7 @@ export const READ_ONLY_BASH_COMMANDS: string[] = [
 	"diff",
 	"cmp",
 	"nl",
-	// Dumps (`xxd` with an outfile or `-r` is judged in utils.ts)
+	// Dumps (`xxd` with an outfile or `-r` is judged in bash/)
 	"od",
 	"xxd",
 	// Checksums (print digests; `-c`/`--check` reads file names from a file, see WRITE_FLAGS)
@@ -41,7 +37,7 @@ export const READ_ONLY_BASH_COMMANDS: string[] = [
 	"tr",
 	"column",
 	"jq",
-	"sed", // only with a script the analyzer in utils.ts (sedBlocker) fully understands
+	"sed", // only with a script the analyzer in bash/git-and-flags.ts (sedBlocker) fully understands
 	// Search
 	"find",
 	"fd",
@@ -65,7 +61,7 @@ export const READ_ONLY_BASH_COMMANDS: string[] = [
 	"npm",
 	"pnpm",
 	"yarn",
-	// Subcommand-checked service CLIs (query subcommands only; see utils.ts)
+	// Subcommand-checked service CLIs (query subcommands only; see bash/tool-blockers.ts)
 	"gh",
 	"kubectl",
 	"oc",
@@ -112,7 +108,7 @@ export const READ_ONLY_GIT_SUBCOMMANDS: string[] = [
 	"name-rev",
 ];
 
-// Also read-only with arg checks in utils.ts: branch (list forms), tag
+// Also read-only with arg checks in bash/: branch (list forms), tag
 // (list forms), remote (-v/show/get-url), stash list/show, reflog [show],
 // worktree list, config --get/--list.
 

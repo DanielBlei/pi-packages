@@ -97,7 +97,6 @@ export interface UiRelay {
 	select(request: UiRelaySelectRequest): Promise<string | undefined>;
 	/** Show a text input. Undefined on Esc or abort. */
 	input(request: UiRelayInputRequest): Promise<string | undefined>;
-	/** Show a notification in the parent's UI. */
 	notify(message: string, type?: "info" | "warning" | "error"): void;
 	/** The parent's session rules, read live. */
 	sessionRules(): UiRelaySessionRules;

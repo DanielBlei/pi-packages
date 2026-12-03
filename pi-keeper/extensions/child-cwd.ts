@@ -5,7 +5,7 @@
  * real run). A child therefore checks its cwd against its parent's project
  * (shared through the UI relay or the background grant snapshot) and refuses
  * a root no session should have. A child whose cwd fails is locked down
- * (index.ts): every call is denied except contact_supervisor and its report.
+ * (keeper/judge.ts): every call is denied except contact_supervisor and its report.
  *
  * Accepted:
  * - inside the parent's cwd, or inside the parent's project root (the nearest

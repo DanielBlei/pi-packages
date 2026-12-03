@@ -28,10 +28,6 @@ import {
 import { isDangerousUnit } from "./places.ts";
 import { gitInOtherRepoAfterCd } from "./read-access.ts";
 
-// ---------------------------------------------------------------------------
-// Remembered command prefixes ("Yes, and always allow <command>")
-// ---------------------------------------------------------------------------
-
 /**
  * Prefixes to remember for "Yes, and always allow" — one per simple command that
  * is not already read-only (`rtk grep x && npm test` → [["npm","test"]]).

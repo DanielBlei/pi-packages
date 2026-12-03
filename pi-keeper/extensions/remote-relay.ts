@@ -68,7 +68,6 @@ export interface AskParentOptions {
 }
 
 // control characters, line/paragraph separators, zero-width and bidi marks (the mailbox schema's set)
-// eslint-disable-next-line no-control-regex
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 const MAX_LABEL = 80;
 

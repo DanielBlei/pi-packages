@@ -216,10 +216,6 @@ function renderLoop(
 	return { text: copies.join("; ") + group + closing, next: doneIdx + 1 };
 }
 
-// ---------------------------------------------------------------------------
-// Glob loops
-// ---------------------------------------------------------------------------
-
 /** An unquoted `*`, `?` or `[` in a loop word. */
 function isGlobWord(c: { text: string }, w: Word): boolean {
 	return w.pieces.some((p) => p.ctx === "plain" && /[*?[]/.test(c.text.slice(p.start, p.end)));

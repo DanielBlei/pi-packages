@@ -2,7 +2,7 @@
  * The session grants: what the user approved with "Yes, and don't ask again
  * … this session" (command prefixes, exact commands, whole commands, reads
  * outside the working directory, read dirs, fetch hosts). Process memory
- * only; persistent per-project rules live in project-rules.ts, and the
+ * only; persistent per-project rules live in project-rules/, and the
  * on-disk snapshot a background child reads is session-grants.ts.
  *
  * One store per extension instance. A subagent child does not see its

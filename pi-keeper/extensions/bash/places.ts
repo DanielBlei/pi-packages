@@ -71,10 +71,6 @@ export function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | 
 	return false;
 }
 
-// ---------------------------------------------------------------------------
-// Places auto writes without asking
-// ---------------------------------------------------------------------------
-
 /**
  * Temp entries that are never "new": caches of code that gets loaded again (pi compiles its extensions into
  * `jiti`, so a write there can change pi-keeper itself) and other sessions' working dirs.
@@ -169,10 +165,6 @@ export function autoWritableWord(word: string, ctx: PathContext, dir: string | n
 	if (ctx.tempEntries === undefined || dir === null || /[$`*?[{]/.test(word)) return false;
 	return isAutoWritable(resolvePath(word, dir ?? ctx.cwd), ctx);
 }
-
-// ---------------------------------------------------------------------------
-// Commands run in another directory (auto mode asks)
-// ---------------------------------------------------------------------------
 
 /** True when `path` is in the project (the cwd, or the git repository it is in), the scratch dir, the OS temp dir or a directory granted for running. */
 function isRunnableDir(path: string, ctx: PathContext): boolean {
@@ -282,10 +274,6 @@ export function inRunDir(word: string, ctx: PathContext, dir: string | null | un
 	const real = realpathLoose(resolvePath(word, dir ?? ctx.cwd));
 	return dirs.some((granted) => (orSelf || real !== granted) && isInside(real, granted));
 }
-
-// ---------------------------------------------------------------------------
-// Destructive commands aimed outside the project (auto mode asks)
-// ---------------------------------------------------------------------------
 
 /** Commands that delete what their operands name. */
 export const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred", "rimraf", "del", "del-cli"]);

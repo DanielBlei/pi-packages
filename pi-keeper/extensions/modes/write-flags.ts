@@ -79,14 +79,14 @@ export const GLOB_SENSITIVE_COMMANDS = new Set([
 /**
  * Commands that only write files named by their operands. Not read-only;
  * a remembered rule covers one only when every target passes the project
- * check (utils.ts `targetProblem`). Flags are listed so a value
+ * check (bash/segment.ts `targetProblem`). Flags are listed so a value
  * (`install -m 644`, `truncate -s 0`) is never mistaken for a target: an
  * unlisted flag makes the targets unknown (not covered). `dir` = `-t` /
  * `--target-directory` names a destination directory. Every operand counts
  * as a target, sources of cp/mv/ln/install included (reading an outside or
  * secret file into the project should ask, and mv removes its sources).
  * Removals (rm, rmdir, unlink, shred) are NEVER_REMEMBER, not here.
- * The extractor is `fileWriterTargets` in utils.ts (it reads this table).
+ * The extractor is `fileWriterTargets` in bash/option-targets.ts (it reads this table).
  */
 export interface WriterSpec {
 	/** Short flags without a value. */
@@ -185,7 +185,7 @@ export const FILE_WRITERS: Record<string, WriterSpec> = {
  * when every target stays in the project, and auto asks for a literal target
  * outside it. A flag that isn't listed (it might take a value, or write
  * somewhere) makes the targets unknown. The extractor is `outputWriterTargets`
- * in utils.ts; the per-command meaning of the flags is documented there.
+ * in bash/; the per-command meaning of the flags is documented there.
  * Tables are deliberately small: the common flags of each tool, no more.
  */
 export interface OptionSpec {

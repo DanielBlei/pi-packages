@@ -27,10 +27,6 @@ export interface Segment {
 	globs: boolean[];
 }
 
-// ---------------------------------------------------------------------------
-// Canonical form (rtk) and commit-message heredocs
-// ---------------------------------------------------------------------------
-
 /**
  * The real command behind an rtk invocation: `rtk git add` → `git add`,
  * `rtk -vv proxy git push` → `git push`. Only strips `rtk` for 1:1 proxies
@@ -111,10 +107,6 @@ export function realpathLoose(path: string): string {
 		return parent === path ? path : join(realpathLoose(parent), basename(path));
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Paths
-// ---------------------------------------------------------------------------
 
 /**
  * Expands a leading `~`, `$HOME` or `${HOME}` (each followed by `/` or the end)

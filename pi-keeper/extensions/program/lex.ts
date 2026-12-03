@@ -3,10 +3,6 @@
 import { escapedInDouble } from "../bash/tokenizer.ts";
 import { PROBLEMS, Refusal } from "./limits.ts";
 
-// ---------------------------------------------------------------------------
-// Lexer
-// ---------------------------------------------------------------------------
-
 type QuoteContext = "plain" | "double" | "single";
 
 interface Piece {

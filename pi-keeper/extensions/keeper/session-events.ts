@@ -230,8 +230,6 @@ export function registerSessionEvents({
 			// unreadable template or skill: no grants
 		}
 	}
-
-	// The grants last for one run
 	pi.on("agent_end", async (_event, ctx) => {
 		runState.commandGrant = undefined;
 		// the run is over: background approvals that waited for it may open now

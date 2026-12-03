@@ -25,10 +25,6 @@ import { DIR_CHANGERS, redirectPlaces, unitsWithDirs, walkUnits, type Dir } from
 import { targetProblem } from "./segment.ts";
 import { autoWritableWord, inRunDir } from "./places.ts";
 
-// ---------------------------------------------------------------------------
-// Searches that reach secret files
-// ---------------------------------------------------------------------------
-
 /**
  * How deep and how wide a recursive search is scanned for secret files; hitting
  * either asks. Generous enough for a real project tree (a benchmark suite with

@@ -23,7 +23,6 @@ export function ghBlocker(args: string[]): Blocker | undefined {
 	if (group === undefined || sub === undefined || !READ_ONLY_GH_GROUPS.includes(group) || !READ_ONLY_GH_SUBCOMMANDS.includes(sub)) {
 		return plain(`\`${label}\` isn't a read-only gh command`);
 	}
-	// --web opens a browser
 	if (args.slice(2).some((a) => a === "--web" || (/^-[A-Za-z]*w/.test(a) && !a.startsWith("--"))))
 		return execBlock(`\`${label} --web\` opens a browser`);
 	return undefined;

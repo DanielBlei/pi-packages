@@ -16,7 +16,7 @@ import { SEVERITY, type Action, type Decision, type EvalContext, type Matcher, t
 import { commandOf, pathOf, readSpelling, type ToolCall } from "./calls.ts";
 import { body } from "./body.ts";
 
-/** How a matcher reads the expanded program `P` (see program.ts and the plan's D2). */
+/** How a matcher reads the expanded program `P` (see program/ and the plan's D2). */
 export type MatcherKind =
 	/** Grants an allow: holds on the call as given or on `P`. */
 	| "allow"

@@ -8,10 +8,6 @@ import type { PathContext } from "./scan.ts";
 import { endsLikeHomeSecret, unitsWithDirs } from "./walk.ts";
 import { scanSearch, secretFilesUnder } from "./search.ts";
 
-// ---------------------------------------------------------------------------
-// Uploads of secret files
-// ---------------------------------------------------------------------------
-
 /** Files a curl command line sends: `-d @f`, `--data-binary @f`, `--data-urlencode name@f`, `-F name=@f` / `name=<f`, `-T f`. */
 function curlUploadFiles(args: readonly string[]): string[] {
 	const files: string[] = [];

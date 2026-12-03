@@ -19,7 +19,7 @@ export interface ModeDefinition {
 	description: string;
 	/** The mode's own text, the first part of its mode message (prompts/<file>). */
 	prompt: string;
-	/** Permission rules (see rules.ts for semantics). */
+	/** Permission rules (see rules/types.ts for semantics). */
 	permissions: ModeRules;
 }
 

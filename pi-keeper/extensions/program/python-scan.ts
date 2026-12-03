@@ -12,10 +12,6 @@ export function isPlainShell(command: string): boolean {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Static python
-// ---------------------------------------------------------------------------
-
 export interface PySegment {
 	/** The head word (`python3`, an interpreter path or `cat`) of the unit. */
 	start: number;

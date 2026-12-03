@@ -73,10 +73,6 @@ export function loadProjectRules(cwd: string, agentDir: string): LoadedRules {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Writing
-// ---------------------------------------------------------------------------
-
 export interface SaveResult {
 	file: string;
 	/** Rule entries newly added (empty when all were already there). */
@@ -165,8 +161,6 @@ export function saveRules(cwd: string, agentDir: string, list: RuleList, entries
 	}
 	return { file, added, trusted: wasTrusted };
 }
-
-/** Add allow rules for prefixes (see saveRules). */
 export function saveAllowRules(cwd: string, agentDir: string, prefixes: readonly (readonly string[])[], approvedHash?: string): SaveResult {
 	return saveRules(cwd, agentDir, "allow", prefixes.map(ruleFor), approvedHash);
 }

@@ -153,7 +153,7 @@ export function createSubjects({
 			remembered: shared === undefined ? grantState.grants.prefixes : [...grantState.grants.prefixes, ...shared.prefixes],
 			rememberedExact: shared === undefined ? grantState.grants.exact : [...grantState.grants.exact, ...shared.exact],
 			// an exact-command grant and a workflow command's grants are the parent user's own: a child never sees them;
-			// the project's trusted BashExact entries apply everywhere (strictest wins in rules.ts)
+			// the project's trusted BashExact entries apply everywhere (strictest wins in rules/evaluate.ts)
 			rememberedVerbatim: [...(remote ? [] : grantState.grants.verbatim), ...(project.allow.verbatim ?? [])],
 			readOnlyTools: settingsState.config.readOnlyTools,
 			tempEntries: [...grantState.grants.tempEntries, ...(shared?.tempEntries ?? [])],

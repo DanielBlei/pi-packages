@@ -4,10 +4,6 @@ import { LITERAL_PATH_CHARS, hasSubstitution } from "../bash/tokenizer.ts";
 import { PROBLEMS, Refusal, type ExpandOptions } from "./limits.ts";
 import { sitesIn, type Redirect, type Site, type Unit, type Word } from "./lex.ts";
 
-// ---------------------------------------------------------------------------
-// Rules
-// ---------------------------------------------------------------------------
-
 const VALUE_CLASS = LITERAL_PATH_CHARS.replace(",=", "");
 
 // a quoted value may hold brackets: it is substituted as is, so an unquoted use of it still refuses

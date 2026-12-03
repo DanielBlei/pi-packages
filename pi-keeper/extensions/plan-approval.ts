@@ -62,8 +62,6 @@ export function asPlanDetails(details: unknown): PlanDetails | undefined {
 const HEADER_FEEDBACK_LIMIT = 200;
 /** Widest the plan text gets, in columns, however wide the terminal is. */
 const MAX_PLAN_WIDTH = 100;
-
-/** The row header text for a plan snapshot. */
 export function planHeaderText(details: PlanDetails): string {
 	const edited = details.edited ? " · edited" : "";
 	switch (details.outcome) {
