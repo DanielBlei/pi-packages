@@ -165,10 +165,12 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 	const seam: Seam = {
 		everywhere,
 		python() {
+			// only read when the scan is first needed
+			const hazardText = python === undefined ? seam.hazard()?.call : undefined;
 			python ??=
 				call.toolName === "bash"
 					? [
-							...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }),
+							...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }, hazardText && commandOf(hazardText.input)),
 							...scriptHazardLines(commandUnits(commandOf(call.input)), unitsWithDirs(commandOf(call.input), ctx), ctx.cwd),
 						].map((command) => ({ toolName: "bash", input: { command } }))
 					: [];

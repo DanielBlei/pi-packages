@@ -327,6 +327,7 @@ export default function keeperExtension(
 		callsState,
 		selfSubject: (...args) => selfSubject(...args),
 		pathContext: (...args) => pathContext(...args),
+		evalContext: (...args) => evalContext(...args),
 		syncProject: (...args) => syncProject(...args),
 		sharedRules: (...args) => sharedRules(...args),
 		syncGrants: (...args) => syncGrants(...args),

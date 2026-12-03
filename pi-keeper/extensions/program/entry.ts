@@ -29,23 +29,27 @@ import { checkExpanded, renderSeq, splitDo } from "./glob-loops.ts";
 import { scanPython, type PySegment } from "./python-scan.ts";
 import { isConstruct, isFileRun, placePython, withPlaces } from "./python-place.ts";
 
-/** A loop may run python again after a later `cd`: then no directory change is allowed anywhere. */
-function checkLoopDir(lexed: Lexed): void {
-	if (!lexed.units.some((u) => u.words[0]?.cooked === "for")) return;
-	for (const u of lexed.units) {
-		const word = u.words.find((w) => DIR_BUILTINS.has(w.cooked));
-		if (word !== undefined) throw new Refusal(PROBLEMS.pyDir(word.cooked));
-	}
+/** A loop may run python again after a later `cd`: then no directory change is allowed anywhere. The problem, if there is one. */
+function loopDirProblem(lexed: Lexed): string | undefined {
+	if (!lexed.units.some((u) => u.words[0]?.cooked === "for")) return undefined;
+	const word = lexed.units.flatMap((u) => u.words).find((w) => DIR_BUILTINS.has(w.cooked));
+	return word === undefined ? undefined : PROBLEMS.pyDir(word.cooked);
 }
 
-function expandStrict(source: string, segments: readonly PySegment[], options: ExpandOptions, modules: Set<string>): string {
+function expandStrict(
+	source: string,
+	segments: readonly PySegment[],
+	options: ExpandOptions,
+	modules: Set<string>,
+): { text: string; problem?: string } {
 	const command = withPlaces(source, segments);
 	for (const key of ["IFS", "BASH_ENV", "ENV"]) {
 		if (hasOwn(options.env, key)) throw new Refusal(PROBLEMS.envVar(key));
 	}
 	checkText(command);
 	const lexed = lex(command, true) as Lexed;
-	if (segments.length > 0 || lexed.units.some((u) => isFileRun(command, u))) checkLoopDir(lexed);
+	const moves = segments.length > 0 || lexed.units.some((u) => isFileRun(command, u)) ? loopDirProblem(lexed) : undefined;
+	if (moves !== undefined && segments.length > 0) throw new Refusal(moves);
 
 	// Today's tokenizer must see the same simple commands the expander sees.
 	const original = tokenize(command, options.scratch);
@@ -71,9 +75,14 @@ function expandStrict(source: string, segments: readonly PySegment[], options: E
 	}
 
 	const body = renderSeq(c, 0, units.length, new Map(), { body: false, noCd: false }, "", undefined, false);
-	const expanded = placePython(body + lexed.trailing, segments, options, modules);
-	checkExpanded(c, expanded, options.scratch);
-	return expanded;
+	const placed = placePython(body + lexed.trailing, segments, options, modules, moves);
+	try {
+		checkExpanded(c, placed.text, options.scratch);
+	} catch (error) {
+		// the script that could not be read is what the user is told about
+		throw error instanceof Refusal && placed.problem !== undefined ? new Refusal(placed.problem) : error;
+	}
+	return placed;
 }
 
 /**
@@ -94,8 +103,13 @@ export function expandCommand(command: string, options: ExpandOptions): Program 
 	if (!hasConstruct) return { text: command, changed: false };
 	try {
 		const modules = new Set<string>();
-		const text = expandStrict(command, segments, options, modules);
-		return { text, changed: text !== command, ...(modules.size > 0 ? { modules: [...modules] } : {}) };
+		const { text, problem } = expandStrict(command, segments, options, modules);
+		return {
+			text,
+			changed: text !== command,
+			...(problem === undefined ? {} : { problem }),
+			...(modules.size > 0 ? { modules: [...modules] } : {}),
+		};
 	} catch (error) {
 		const problem = error instanceof Refusal ? error.message : PROBLEMS.internal;
 		return { text: command, changed: false, problem };

@@ -115,5 +115,31 @@ describe("a script that may change under the check is not run unasked", { skip }
 			await h.tool("bash", { command: run }, { id: "r" });
 			await blocked(h, "bash", { command: `touch ${scratch}/json.py` });
 		});
+		it(`${mode}: a write judged while a script that a session grant allows runs`, async () => {
+			for (const input of ["json.py", "while.py"]) {
+				const { h, scratch } = await setup();
+				writeFileSync(join(scratch, "while.py"), "import json\nn = 3\nwhile n:\n    n -= 1\nprint(n)\n");
+				const run = `cd ${scratch} && python3 while.py`;
+				h.answer(/Permission required/, /allow python `while` loops this session/);
+				assert.equal((await h.tool("bash", { command: run }, { id: "first" })).blocked, false);
+				await h.toolResult("first");
+				const asked = h.dialogs.length;
+				assert.equal((await h.tool("bash", { command: run }, { id: "r" })).blocked, false);
+				assert.equal(h.dialogs.length, asked, "the grant covers it");
+				await blocked(h, "write", { path: join(scratch, input), content: "x" });
+			}
+		});
+		it(`${mode}: a read-only script that a session grant allows does not hold up another one`, async () => {
+			const { h, scratch } = await setup();
+			writeFileSync(join(scratch, "while.py"), "n = 3\nwhile n:\n    n -= 1\nprint(n)\n");
+			const loop = `python3 ${scratch}/while.py`;
+			h.answer(/Permission required/, /allow python `while` loops this session/);
+			await h.tool("bash", { command: loop }, { id: "first" });
+			await h.toolResult("first");
+			await h.tool("bash", { command: loop }, { id: "r" });
+			const asked = h.dialogs.length;
+			assert.equal((await h.tool("bash", { command: `python3 ${scratch}/count.py 5` }, { id: "s" })).blocked, false);
+			assert.equal(h.dialogs.length, asked);
+		});
 	}
 });

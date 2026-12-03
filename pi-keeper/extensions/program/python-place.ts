@@ -4,7 +4,7 @@ import { accessSync, constants, lstatSync, readFileSync, readdirSync, realpathSy
 import { basename, dirname, resolve } from "node:path";
 import { PYTHON_PROBLEMS, analyzePythonScript, hazardInterpreter, type PythonEffects } from "../python.ts";
 import { pythonHazards } from "../python-hazard.ts";
-import { gitRepoRootOf, isKeeperTempPath, isSharedScratchPath } from "../bash/paths.ts";
+import { gitRepoRootOf, isKeeperTempPath, isSharedScratchPath, realpathLoose } from "../bash/paths.ts";
 import { isInTempDir, unitsWithDirs } from "../bash/walk.ts";
 import { isReadOnlyCommand } from "../bash/verdict.ts";
 import { isSecretCommand } from "../bash/secrets.ts";
@@ -13,7 +13,6 @@ import { lex, type Lexed, type Unit, type Word } from "./lex.ts";
 import { ENV_CHDIR, PYTHON_WORD, allMoves, looseScripts, pythonDirs } from "./loose.ts";
 import { ASSIGN_WORD, DIR_BUILTINS, hasOwn, rawOf } from "./render.ts";
 import {
-	FILE_RUN,
 	MAX_SCRIPT_BYTES,
 	PLACE_RUN,
 	PLACE_WRITE,
@@ -28,11 +27,12 @@ import {
  * What the inline python of `command` visibly does, as shell lines (python-hazard.ts), each behind the `cd`s
  * written before the script so relative paths are judged where it runs. Read by hazard checks only.
  * Where those `cd`s do not tell the whole story (`env -C d`, `pushd d`, `cd -P d`), the lines are listed again
- * behind each directory the walker finds for the script.
+ * behind each directory the walker finds for the script. Script files are looked for in `expanded` too, where a
+ * variable or a loop names them.
  * In a place nobody knows (`cd "$X"`, `env -C "$X"`), every line is listed there too, so a delete asks as the
  * shell's own would. Behind the fuller list of written moves only a line that names a secret is listed.
  */
-export function pythonHazardLines(command: string, options: Pick<ExpandOptions, "cwd" | "env">): string[] {
+export function pythonHazardLines(command: string, options: Pick<ExpandOptions, "cwd" | "env">, expanded?: string): string[] {
 	let segments: PySegment[] = [];
 	try {
 		segments = scanPython(command);
@@ -52,7 +52,7 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 		const key = `${prefix}\0${moved}\0${script.trim()}`;
 		if (!runs.has(key)) runs.set(key, { script, prefix, moved });
 	}
-	const files = scriptFiles(command, options.cwd, segments);
+	const files = [command, ...(expanded === undefined ? [] : [expanded])].flatMap((text) => scriptFiles(text, options.cwd, segments));
 	if (runs.size === 0 && files.length === 0) return [];
 	const pathEnv = options.env.PATH ?? "";
 	const interpreter = hazardInterpreter(pathEnv, options.cwd);
@@ -82,16 +82,20 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 	return [...new Set(lines)];
 }
 
+/** Commands that take `python3 x.py` as words, and run nothing. */
+const PRINTS_WORDS = new Set(["echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "ls", "which", "type", "man"]);
+
 /** The python script files `command` runs, with the directories they run in. One that can't be read is left out (UNKNOWN-2). */
 function scriptFiles(command: string, cwd: string, segments: readonly PySegment[]): Array<{ script: string; dir: string; own: boolean }> {
-	if (!FILE_RUN.test(command)) return [];
+	if (!/python/.test(command)) return [];
 	const found: Array<{ script: string; dir: string; own: boolean }> = [];
 	for (const { unit, dir = cwd } of unitsWithDirs(command, { cwd })) {
-		const at = unit.findIndex((word) => PYTHON_WORD.test(word));
+		const at = PRINTS_WORDS.has(basename(unit[0] ?? "")) ? -1 : unit.findIndex((word) => PYTHON_WORD.test(word));
 		if (at < 0) continue;
 		let k = at + 1;
-		while (/^-(?:[XW]$|[A-Za-z]*$)/.test(unit[k] ?? "") && !/^-[A-Za-z]*[cm]$/.test(unit[k] ?? ""))
-			k += /^-[XW]$/.test(unit[k] ?? "") ? 2 : 1;
+		while (/^-(?:[XW].*|[A-Za-z]+|-[a-z].*)$/.test(unit[k] ?? "") && !/^-[A-Za-z]*[cm]$/.test(unit[k] ?? ""))
+			k += /^-[A-Za-z]*[XW]$|^--check-hash-based-pycs$/.test(unit[k] ?? "") ? 2 : 1;
+		if (unit[k] === "--") k++;
 		const name = unit[k];
 		if (name === undefined || name.startsWith("-")) continue;
 		const file = resolve(dir, name);
@@ -175,12 +179,6 @@ function effectProgram(effects: PythonEffects, cwd: string): string {
 		parts.push(`find ${effects.trees.map((root) => quote(/^[-!(),]/.test(root) ? `./${root}` : root)).join(" ")}`);
 	if (effects.writes.length > 0) parts.push(`touch -- ${effects.writes.map(quote).join(" ")}`);
 	return parts.length === 0 ? "true" : parts.join("; ");
-}
-
-interface PyExpansion {
-	text: string;
-	/** Where each effect program starts in `text`. */
-	starts: number[];
 }
 
 /** A `cd` target that means what it says: no expansion, glob, `~` or option. */
@@ -374,20 +372,79 @@ function writtenScript(text: string, u: Unit, dir: string): string {
 	return resolve(dir, path);
 }
 
+/** Options by which a command reads file names from its input. */
+const NAMES_FROM_INPUT = /^--?files0?(?:-f|=|$)|^--files?-from|^--stdin|^--batch|^--pathspec-from-file/;
+
+/** True for a command that reads files named on its input, which python computed and nobody has judged. */
+function readsNames(u: Unit): boolean {
+	const words = u.words.map((w) => w.cooked);
+	if (words.some((word) => ["xargs", "parallel"].includes(basename(word)) || NAMES_FROM_INPUT.test(word))) return true;
+	return words.some((word) => basename(word) === "file") && words.some((word) => /^-[A-Za-z]*f/.test(word));
+}
+
 /**
- * Replace every python run in the expanded `text` (a placeholder, or a script file) by its effect program. One that
- * cannot be analyzed refuses the whole command.
+ * True when a command that runs after unit `k` is only reached once `k` has run: nothing in front of `k` can skip it,
+ * or all that follows up to `to` is joined to it by `&&`.
  */
-export function placePython(text: string, segments: readonly PySegment[], options: ExpandOptions, modules: Set<string>): string {
+function surelyRuns(units: readonly Unit[], k: number, to: number): boolean {
+	const ends = (u: Unit | undefined): boolean => u === undefined || u.sepOp === ";" || u.sepOp === "\n";
+	const last = (units[k] as Unit).sepOp;
+	if (last !== "&&" && !ends(units[k])) return false;
+	let start = k;
+	while (start > 0 && !ends(units[start - 1])) start--;
+	// a `cd` in front is one `pythonRunDir` has found to succeed
+	if (units.slice(start, k).every((u) => u.sepOp === "&&" && u.words[0]?.cooked === "cd")) return true;
+	return units.slice(start, to).every((u) => u.sepOp === "&&");
+}
+
+/** True when a redirect onto `path` replaces what is there, so an older file is never what runs. */
+function surelyWritten(path: string): boolean {
+	let st;
+	try {
+		st = statSync(path);
+	} catch {
+		// not there: without the write there is nothing to run
+		return true;
+	}
+	try {
+		accessSync(path, constants.W_OK);
+		return st.isFile();
+	} catch {
+		return false;
+	}
+}
+
+/** What the runs of a command have done so far, for the next one to be judged on. */
+interface Placed {
+	/** Scripts the command writes, by path, and the unit that does. */
+	created: Map<string, { script: string; unit: number }>;
+	loose: number;
+	wrote: boolean;
+	/** Why the first script file that was left as typed could not be read. */
+	problem?: string;
+}
+
+/**
+ * Replace every python run in the expanded `text` (a placeholder, or a script file) by its effect program. Inline python
+ * that cannot be analyzed refuses the whole command. A script file that cannot stays as typed, and counts as one that may
+ * write anything: the rules then read it, and the rest of the line, as they read any command.
+ */
+export function placePython(
+	text: string,
+	segments: readonly PySegment[],
+	options: ExpandOptions,
+	modules: Set<string>,
+	moves: string | undefined,
+): { text: string; problem?: string } {
 	const { units } = lex(text, true) as Lexed;
-	const rawOfWord = (w: Word | undefined): string => (w === undefined ? "" : text.slice(w.start, w.end));
 	const segmentOf = (u: Unit, place: string): PySegment | undefined => {
-		const raw = rawOfWord(u.words[0]);
+		const word = u.words[0];
+		const raw = word === undefined ? "" : text.slice(word.start, word.end);
 		return raw.startsWith(place) ? segments[Number(raw.slice(place.length))] : undefined;
 	};
 	const runs = units.map((u) => segmentOf(u, PLACE_RUN) !== undefined || fileRunAt(text, u.words) !== undefined);
 	const writes = units.map((u) => segmentOf(u, PLACE_WRITE) !== undefined);
-	if (!runs.includes(true) && !writes.includes(true)) return text;
+	if (!runs.includes(true) && !writes.includes(true)) return { text };
 	/** Some other command of the line may put a file where python looks for modules. */
 	const othersWrite =
 		units.some(
@@ -397,9 +454,7 @@ export function placePython(text: string, segments: readonly PySegment[], option
 				!DIR_BUILTINS.has(u.words[0]?.cooked ?? "") &&
 				!isReadOnlyCommand(text.slice(u.start, u.end), options.cwd),
 		) || units.some((u) => u.sepOp === "&");
-	const created = new Map<string, string>();
-	let loose = 0;
-	let wrote = false;
+	const placed: Placed = { created: new Map(), loose: 0, wrote: false };
 	let out = "";
 	let at = 0;
 	// what the shell runs before a script, with each earlier script as a command that does nothing
@@ -409,79 +464,118 @@ export function placePython(text: string, segments: readonly PySegment[], option
 		before += text.slice(at, u.start);
 		out += text.slice(at, u.start);
 		at = u.end;
-		const dir = pythonRunDir(before, options);
 		if (writes[k]) {
+			const dir = pythonRunDir(before, options);
 			const target = writtenScript(text, u, dir);
-			created.set(target, (segmentOf(u, PLACE_WRITE) as PySegment).script);
 			if (!PY_PATH.test(target) || target.includes("'")) throw new Refusal(PROBLEMS.pyPath(target));
+			placed.created.set(target, { script: (segmentOf(u, PLACE_WRITE) as PySegment).script, unit: k });
 			out += `true > '${target}'`;
 			before += "true";
 			continue;
 		}
 		const segment = segmentOf(u, PLACE_RUN);
-		const fileAt = segment === undefined ? (fileRunAt(text, u.words) as number) : 0;
-		const argv = u.words.slice(segment === undefined ? fileAt : 1).map((w) => literalWord(text, w));
-		if (argv.some((word) => word === undefined)) throw new Refusal(PROBLEMS.pyArgv);
-		if (u.redirs.some((r) => r.kind === "in" || (r.kind === "out" && r.target?.cooked !== "/dev/null"))) throw new Refusal(PROBLEMS.pyArgv);
-		if (u.sepOp === "&") throw new Refusal(PROBLEMS.pyBackground);
-		// what the script prints would name files nobody has judged
-		for (let j = k; units[j]?.sepOp === "|"; j++)
-			if (units[j + 1]?.words.some((w) => basename(w.cooked) === "xargs")) throw new Refusal(PROBLEMS.pyXargs);
-		const fed = k > 0 && (units[k - 1] as Unit).sepOp === "|";
-		if (fed && segment !== undefined && segment.piped !== true) throw new Refusal(PROBLEMS.pyPipe);
-		if (fed && segment === undefined && !PY_PIPED_ON.test(text.slice(u.end))) throw new Refusal(PROBLEMS.pyPipe);
-		const name = segment === undefined ? (argv[0] as string) : "";
-		const file = resolve(dir, name);
-		const fromFile = <T>(read: () => T): T => {
-			try {
-				return read();
-			} catch (error) {
-				throw error instanceof Refusal ? new Refusal(PROBLEMS.pyFile(name, error.message)) : error;
-			}
+		const judge = (): string => {
+			if (moves !== undefined) throw new Refusal(moves);
+			return judgeRun(text, units, k, segment, pythonRunDir(before, options), othersWrite, placed, options, modules);
 		};
-		const made = segment === undefined ? created.get(file) : undefined;
-		// another spelling of a file this line writes would read what is on disk now
-		if (segment === undefined && made === undefined && created.size > 0) throw new Refusal(PROBLEMS.pyOther);
-		const script = segment?.script ?? made ?? fromFile(() => readScript(file));
-		const moduleDir = segment !== undefined ? dir : made !== undefined ? dirname(file) : realpathSync(dirname(file));
-		// the project's own inline runs keep their rule: nothing is written there unasked but by calls that asked
-		const strict = segment === undefined || isKeeperTempPath(moduleDir) || !isProjectDir(moduleDir, options.cwd);
-		if (strict && (othersWrite || wrote)) throw new Refusal(PROBLEMS.pyOther);
-		if (strict && isBusy(moduleDir, options.busyDirs)) throw new Refusal(PROBLEMS.pyBusy);
-		const interpreter = segment === undefined ? (u.words[0] as Word).cooked : segment.interpreter;
-		const verdict = analyzePythonScript(script, {
-			runDir: dir,
-			sessionDir: options.cwd,
-			moduleDir,
-			// every part of every path: a link may lead it into the module directory
-			created: [...created.keys()].flatMap((path) => path.split("/")).filter((part) => part !== ""),
-			argv: segment === undefined ? (argv as string[]) : ["-c", ...(argv as string[])],
-			scratch: typeof options.scratch === "object" ? options.scratch.own : options.scratch,
-			shared: typeof options.scratch === "object",
-			env: options.env,
-			allowWhile: options.pythonWhile === true,
-			stdinData: fed,
-			...(interpreter === undefined || interpreter === "python3" ? {} : { python: interpreter }),
-		});
-		if (!verdict.ok)
-			throw new Refusal(
-				segment === undefined && verdict.problem !== PYTHON_PROBLEMS.whileNeedsGrant()
-					? PROBLEMS.pyFile(name, verdict.problem)
-					: verdict.problem,
-			);
-		if (strict) {
-			loose++;
-			modules.add(moduleDir);
+		if (segment !== undefined) {
+			out += judge();
+			before += "true";
+			continue;
 		}
-		wrote ||= verdict.effects.writes.length > 0;
-		// the script file is read too, so a secret or an outside one is judged
-		const effects =
-			segment === undefined && made === undefined ? { ...verdict.effects, reads: [name, ...verdict.effects.reads] } : verdict.effects;
-		const redirects = u.redirs.map((r) => ` ${text.slice(r.start, r.end)}`).join("");
-		out += effectProgram(dir === options.cwd ? effects : effectsIn(effects, dir), dir) + redirects;
-		before += "true";
+		try {
+			out += judge();
+			before += "true";
+		} catch (error) {
+			if (!(error instanceof Refusal)) throw error;
+			placed.problem ??= error.message;
+			placed.wrote = true;
+			out += text.slice(u.start, u.end);
+			before += text.slice(u.start, u.end);
+		}
 	}
 	// a later python that writes may still run beside an earlier one in a pipe
-	if (wrote && loose > 0 && runs.filter(Boolean).length > 1) throw new Refusal(PROBLEMS.pyOther);
-	return out + text.slice(at);
+	if (placed.wrote && placed.loose > 0 && runs.filter(Boolean).length > 1) throw new Refusal(PROBLEMS.pyOther);
+	return { text: out + text.slice(at), ...(placed.problem === undefined ? {} : { problem: placed.problem }) };
+}
+
+/** The effect program of the python run `units[k]`, or a Refusal. */
+function judgeRun(
+	text: string,
+	units: readonly Unit[],
+	k: number,
+	segment: PySegment | undefined,
+	dir: string,
+	othersWrite: boolean,
+	placed: Placed,
+	options: ExpandOptions,
+	modules: Set<string>,
+): string {
+	const u = units[k] as Unit;
+	const fileAt = segment === undefined ? (fileRunAt(text, u.words) as number) : 0;
+	const argv = u.words.slice(segment === undefined ? fileAt : 1).map((w) => literalWord(text, w));
+	if (argv.some((word) => word === undefined)) throw new Refusal(PROBLEMS.pyArgv);
+	if (u.redirs.some((r) => r.kind === "in" || (r.kind === "out" && r.target?.cooked !== "/dev/null"))) throw new Refusal(PROBLEMS.pyArgv);
+	if (u.sepOp === "&") throw new Refusal(PROBLEMS.pyBackground);
+	// what the script prints would name files nobody has judged
+	for (let j = k; units[j]?.sepOp === "|"; j++)
+		if (units[j + 1] !== undefined && readsNames(units[j + 1] as Unit)) throw new Refusal(PROBLEMS.pyXargs);
+	const fed = k > 0 && (units[k - 1] as Unit).sepOp === "|";
+	if (fed && segment !== undefined && segment.piped !== true) throw new Refusal(PROBLEMS.pyPipe);
+	if (fed && segment === undefined && !PY_PIPED_ON.test(text.slice(u.end))) throw new Refusal(PROBLEMS.pyPipe);
+	const name = segment === undefined ? (argv[0] as string) : "";
+	const file = resolve(dir, name);
+	const fromFile = <T>(read: () => T): T => {
+		try {
+			return read();
+		} catch (error) {
+			throw error instanceof Refusal ? new Refusal(PROBLEMS.pyFile(name, error.message)) : error;
+		}
+	};
+	const written = segment === undefined ? placed.created.get(file) : undefined;
+	// another spelling of a file this line writes would read what is on disk now
+	if (segment === undefined && written === undefined && placed.created.size > 0) throw new Refusal(PROBLEMS.pyOther);
+	// a write that may not happen leaves the file that is on disk
+	if (written !== undefined && !(surelyRuns(units, written.unit, k) && surelyWritten(file))) throw new Refusal(PROBLEMS.pyOther);
+	const made = written?.script;
+	const script = segment?.script ?? made ?? fromFile(() => readScript(file));
+	const moduleDir = segment !== undefined ? dir : made !== undefined ? dirname(file) : realpathSync(dirname(file));
+	// parallel writes are recorded by their real path
+	const realDir = realpathLoose(moduleDir);
+	// the project's own inline runs keep their rule: nothing is written there unasked but by calls that asked
+	const strict = segment === undefined || isKeeperTempPath(moduleDir) || !isProjectDir(moduleDir, options.cwd);
+	if (strict && (othersWrite || placed.wrote)) throw new Refusal(PROBLEMS.pyOther);
+	if (strict && isBusy(realDir, options.busyDirs)) throw new Refusal(PROBLEMS.pyBusy);
+	const interpreter = segment === undefined ? (u.words[0] as Word).cooked : segment.interpreter;
+	const verdict = analyzePythonScript(script, {
+		runDir: dir,
+		sessionDir: options.cwd,
+		moduleDir,
+		// every part of every path: a link may lead it into the module directory
+		created: [...placed.created.keys()].flatMap((path) => path.split("/")).filter((part) => part !== ""),
+		argv: segment === undefined ? (argv as string[]) : [segment.argv0, ...(argv as string[])],
+		scratch: typeof options.scratch === "object" ? options.scratch.own : options.scratch,
+		shared: typeof options.scratch === "object",
+		env: options.env,
+		allowWhile: options.pythonWhile === true,
+		stdinData: fed,
+		...(interpreter === undefined || interpreter === "python3" ? {} : { python: interpreter }),
+	});
+	if (!verdict.ok)
+		throw new Refusal(
+			segment === undefined && verdict.problem !== PYTHON_PROBLEMS.whileNeedsGrant()
+				? PROBLEMS.pyFile(name, verdict.problem)
+				: verdict.problem,
+		);
+	const redirects = u.redirs.map((r) => ` ${text.slice(r.start, r.end)}`).join("");
+	// the script file is read too, so a secret or an outside one is judged
+	const effects =
+		segment === undefined && made === undefined ? { ...verdict.effects, reads: [name, ...verdict.effects.reads] } : verdict.effects;
+	const program = effectProgram(dir === options.cwd ? effects : effectsIn(effects, dir), dir) + redirects;
+	if (strict) {
+		placed.loose++;
+		modules.add(realDir);
+	}
+	placed.wrote ||= verdict.effects.writes.length > 0;
+	return program;
 }
