@@ -4,12 +4,32 @@ import { lstatSync } from "node:fs";
 import { SHELLS } from "../modes/command-names.ts";
 import { isInsideScratch, type Scratch, type Segment } from "./paths.ts";
 
+/** Commands that run nothing of the text they are given. */
+const TEXT_ONLY = /^(?:rtk[ \t]+)?(?:echo|printf|e?grep|fgrep|cat|head|tail|wc|ls|cut|tr)(?=[ \t]|$)/;
+
 /**
- * True when the text holds a `$(` or backtick that is not escaped. A quoted one counts too: `sh -c`, `eval` and the
- * like run it, and bash joins a continued line first (`$\⏎(`). After an odd number of backslashes it is text, whatever the quotes around it.
+ * True when every command of `text` only prints or searches, so an escaped `$(` in an argument stays text. Anything
+ * else may hand it to a shell (`npm exec -c`, `trap`, `git -c alias.x=!…`). Read loosely: a shape it does not know is not one.
+ */
+function textOnly(text: string): boolean {
+	// `${x@P}`, `${!x}` and `printf -v` evaluate what a variable holds
+	if (text.includes("${") || /\bprintf\b[^\n]*\s-v/.test(text)) return false;
+	const bare = text.replace(/'[^']*'|"(?:[^"\\]|\\[^])*"/g, "q");
+	if (/[(){}<#\\'"`]/.test(bare.replace(/\\[^]/g, "q"))) return false;
+	return bare
+		.split(/[;&|\n]+/)
+		.map((unit) => unit.trim())
+		.every((unit) => unit === "" || TEXT_ONLY.test(unit) || /^[A-Za-z_][A-Za-z0-9_]*=[^\s]*$/.test(unit));
+}
+
+/**
+ * True when the text holds a `$(` or backtick that something may run. A quoted one counts: `sh -c`, `eval` and the
+ * like run it, and bash joins a continued line first (`$\⏎(`). After an odd number of backslashes bash passes it on as
+ * text, so it counts unless every command of the line is one that runs no text.
  */
 export function hasSubstitution(text: string): boolean {
-	return [...text.matchAll(/(\\*)(?:\$(?:\\\n)*\(|`)/g)].some((m) => (m[1] as string).length % 2 === 0);
+	const found = [...text.matchAll(/(\\*)(?:\$(?:\\\n)*\(|`)/g)].map((m) => (m[1] as string).length % 2 === 0);
+	return found.includes(true) || (found.length > 0 && !textOnly(text));
 }
 
 /** Inside double quotes a backslash escapes only these; before anything else bash keeps it. */

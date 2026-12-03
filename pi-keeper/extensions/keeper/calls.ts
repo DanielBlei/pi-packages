@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { programOf } from "../rules/evaluate.ts";
 import { coveringPatterns, patternString } from "../rules/why.ts";
 import { type ToolCall, verbatimKey, commandOf, pathOf } from "../rules/calls.ts";
-import type { Decision } from "../rules/types.ts";
+import type { Decision, EvalContext } from "../rules/types.ts";
 import { scratchOf, realpathLoose } from "../bash/paths.ts";
 import { type CoverSource, isReadOnlyCommand } from "../bash/verdict.ts";
 import type { PathContext } from "../bash/scan.ts";
@@ -23,6 +23,7 @@ export interface CallsDeps {
 	callsState: CallsState;
 	selfSubject: (ctx: ExtensionContext) => AskSubject;
 	pathContext: (ctx: ExtensionContext, subject?: AskSubject, project?: ProjectPermissions) => PathContext;
+	evalContext: (ctx: ExtensionContext, subject?: AskSubject) => EvalContext;
 	syncProject: (ctx: { cwd: string }) => ProjectState;
 	sharedRules: () => SessionGitRules | undefined;
 	syncGrants: () => void;
@@ -35,6 +36,7 @@ export function createCalls({
 	callsState,
 	selfSubject,
 	pathContext,
+	evalContext,
 	syncProject,
 	sharedRules,
 	syncGrants,
@@ -114,7 +116,8 @@ export function createCalls({
 		if (call.toolName === "write" || call.toolName === "edit")
 			return { writes: [realpathLoose(resolve(ctx.cwd, pathOf(call.input)))], modules: [] };
 		if (call.toolName !== "bash") return { writes: [], modules: [] };
-		const program = programOf(commandOf(call.input), pathContext(ctx));
+		// the grants the call was judged under: without them its script would not be read
+		const program = programOf(commandOf(call.input), evalContext(ctx));
 		// without the scratch allowance: a write there counts
 		return { writes: isReadOnlyCommand(program.text, ctx.cwd) ? [] : [undefined], modules: program.modules ?? [] };
 	}

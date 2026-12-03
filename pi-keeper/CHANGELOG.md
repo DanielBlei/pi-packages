@@ -14,7 +14,8 @@
   `cd <readable dir> && ls; cat x` (a `;` or newline after the `cd`).
 - `python3.12 *` and other versioned interpreters could be remembered as a command; they no longer can.
 - A `$(` split by a continued line (`"$\⏎(cmd)"`) was read as text and could run unasked.
-- `python3 … | xargs cmd` ran unasked although the script names what `cmd` reads.
+- `python3 … | xargs cmd` ran unasked although the script names what `cmd` reads; so did `sort`, `wc`, `du` and
+  `find` with `--files0-from`, and `git cat-file --batch`.
 
 ### Changed
 

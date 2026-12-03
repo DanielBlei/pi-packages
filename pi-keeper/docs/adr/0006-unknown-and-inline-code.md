@@ -19,12 +19,19 @@
   isolated interpreter from outside the project.
 - **Escapes are read as bash reads them.** In double quotes a backslash escapes
   only `$`, a backtick, `"`, `\` and a newline; an escaped `$` or backtick is
-  text. A `$(` in single quotes still asks: `sh -c` and `eval` run that text.
+  text, but a command may run that text (`npm exec -c`, `trap`, `git -c alias.x=!…`).
+  So it is read as a substitution unless every command of the line only prints or
+  searches (`echo`, `grep`, `cat` and the like). A `$(` in single quotes still asks.
 - **Python script files are read** as inline code. Allowed only for a regular file
   of yours, not a link, of bounded size and plain UTF-8, with literal arguments,
   and no module in its directory that would shadow one it loads. A file written
-  earlier in the same command by a quoted heredoc is judged by that text; any other
+  earlier in the same command by a quoted heredoc is judged by that text, if that
+  write surely happens (nothing can skip it, and the file can be written); any other
   earlier write means it is not read. python2 is not analyzed.
+- **A script that cannot be read hides nothing.** It stays in the expanded command as
+  typed, so command rules and hazard checks still read the rest of the line.
+- **Names that python prints** are computed, so a pipe into a command that reads file
+  names from its input (`xargs`, `sort --files0-from`, `git cat-file --batch`) asks.
 - **Check and run.** Calls of one session that run in parallel are checked before
   any runs, so a scan is refused while another call may be writing in the script's
   directory, and such a write asks while a scanned run is going. Limit: another

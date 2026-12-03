@@ -24,6 +24,8 @@ export interface PySegment {
 	interpreter?: string;
 	/** A `-c` script after a pipe: stdin is data. */
 	piped?: boolean;
+	/** `sys.argv[0]` as python sets it: `-c`, `-`, or empty for a script on stdin without `-`. */
+	argv0: string;
 	/** `cat > file <<'D'`: `script` is what it writes, and `tail` (with the redirect) stays in the text. */
 	writes?: true;
 }
@@ -181,6 +183,8 @@ function findHeredocBody(text: string, eol: number, delim: string): { script: st
 interface PyArgs {
 	/** `c` for `-c`, else the script comes from stdin. */
 	form: "c" | "stdin";
+	/** A `-` names stdin: it is then `sys.argv[0]`. */
+	dash: boolean;
 	/** After the flags (and `-`, or `-c`), where the heredoc operator, the script quote or the tail may start. */
 	end: number;
 }
@@ -193,9 +197,9 @@ function parsePyArgs(text: string, k: number): PyArgs {
 			k = w.end;
 			continue;
 		}
-		if (w.word === "-c") return { form: "c", end: w.end };
-		if (w.word === "-") return { form: "stdin", end: w.end };
-		return { form: "stdin", end: k };
+		if (w.word === "-c") return { form: "c", dash: false, end: w.end };
+		if (w.word === "-") return { form: "stdin", dash: true, end: w.end };
+		return { form: "stdin", dash: false, end: k };
 	}
 }
 
@@ -228,7 +232,14 @@ function catSegmentAt(text: string, i: number): PySegment | null {
 		throw error;
 	}
 	const body = findHeredocBody(text, eol, op.delim);
-	return { start: i, end: body.end, script: body.script, tail, ...(w.word === "python3" ? {} : { interpreter: w.word }) };
+	return {
+		start: i,
+		end: body.end,
+		script: body.script,
+		tail,
+		argv0: args.dash ? "-" : "",
+		...(w.word === "python3" ? {} : { interpreter: w.word }),
+	};
 }
 
 /**
@@ -291,6 +302,7 @@ function pythonSegmentAt(text: string, i: number, word: string): PySegment | nul
 			end: close + 1,
 			script: text.slice(open + 1, close),
 			tail: "",
+			argv0: "-c",
 			...interpreter,
 			...(starts === "piped" ? { piped: true } : {}),
 		};
@@ -303,7 +315,7 @@ function pythonSegmentAt(text: string, i: number, word: string): PySegment | nul
 	const tail = text.slice(op.end, nl < 0 ? n : nl);
 	checkPyTail(tail);
 	const body = findHeredocBody(text, nl, op.delim);
-	return { start: i, end: body.end, script: body.script, tail, ...interpreter };
+	return { start: i, end: body.end, script: body.script, tail, argv0: args.dash ? "-" : "", ...interpreter };
 }
 
 /** `cat > file <<'D'` or `cat <<'D' > file` at `i`; null for anything else. */
@@ -330,7 +342,7 @@ function writeSegmentAt(text: string, i: number): PySegment | null {
 	// the rest of the line runs after the write: nothing, or a list operator and plain words
 	if (!/^[ \t]*(?:(?:&&|;)[^'"\\#$\`<|]*)?$/.test(rest)) return null;
 	const body = findHeredocBody(text, eol, op.delim);
-	return { start: i, end: body.end, script: body.script, tail: ` ${redirect}${rest}`, writes: true };
+	return { start: i, end: body.end, script: body.script, tail: ` ${redirect}${rest}`, argv0: "", writes: true };
 }
 
 /** The supported python segments of `text`, found with a quote-aware scan. Anything the scan misses stays in the text and meets the other checks. */
