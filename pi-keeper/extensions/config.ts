@@ -205,6 +205,42 @@ export const UNLISTABLE_TOOLS: ReadonlySet<string> = new Set([
 /** Tool names are plain identifiers (letters, digits, `_`, `-`, `.`, `:`). */
 const TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/;
 
+function parseToolNames(listed: unknown, warnings: string[]): Set<string> {
+	if (listed !== undefined && !Array.isArray(listed)) warnings.push("readOnlyTools must be a list of tool names; using the defaults");
+	const names = new Set<string>();
+	if (!Array.isArray(listed)) return names;
+	for (const entry of listed) {
+		if (typeof entry === "string" && UNLISTABLE_TOOLS.has(entry))
+			warnings.push(`readOnlyTools: ignored "${entry}" (it can run or change things, so it can't be listed)`);
+		else if (typeof entry === "string" && TOOL_NAME.test(entry)) names.add(entry);
+		else warnings.push(`readOnlyTools: ignored ${JSON.stringify(entry)} (not a plain tool name)`);
+	}
+	return names;
+}
+
+function parseFlashSecs(rawFlash: unknown, warnings: string[]): number {
+	let modeFlashSecs = DEFAULT_MODE_FLASH_SECS;
+	if (typeof rawFlash === "number" && Number.isFinite(rawFlash)) {
+		modeFlashSecs = rawFlash === 0 ? 0 : Math.min(MAX_MODE_FLASH_SECS, Math.max(MIN_MODE_FLASH_SECS, rawFlash));
+		if (modeFlashSecs !== rawFlash)
+			warnings.push(`modeFlashSecs must be 0 (off) or between ${MIN_MODE_FLASH_SECS} and ${MAX_MODE_FLASH_SECS}; using ${modeFlashSecs}`);
+	} else if (rawFlash !== undefined) warnings.push(`modeFlashSecs must be a number of seconds; using ${DEFAULT_MODE_FLASH_SECS}`);
+	return modeFlashSecs;
+}
+
+function parseAskTimeout(rawTimeout: unknown, warnings: string[]): number {
+	let backgroundAskTimeoutMs = DEFAULT_BACKGROUND_ASK_TIMEOUT_MS;
+	if (typeof rawTimeout === "number" && Number.isFinite(rawTimeout)) {
+		backgroundAskTimeoutMs = Math.min(MAX_BACKGROUND_ASK_TIMEOUT_MS, Math.max(MIN_BACKGROUND_ASK_TIMEOUT_MS, Math.round(rawTimeout)));
+		if (backgroundAskTimeoutMs !== rawTimeout)
+			warnings.push(
+				`backgroundAskTimeoutMs must be between ${MIN_BACKGROUND_ASK_TIMEOUT_MS} and ${MAX_BACKGROUND_ASK_TIMEOUT_MS}; using ${backgroundAskTimeoutMs}`,
+			);
+	} else if (rawTimeout !== undefined)
+		warnings.push(`backgroundAskTimeoutMs must be a number of milliseconds; using ${DEFAULT_BACKGROUND_ASK_TIMEOUT_MS}`);
+	return backgroundAskTimeoutMs;
+}
+
 /** Parse the file's text; defaults plus a warning on anything unusable. */
 export function parseConfig(text: string): KeeperConfig {
 	const warnings: string[] = [];
@@ -218,16 +254,7 @@ export function parseConfig(text: string): KeeperConfig {
 		return fallback(["does not hold a JSON object; using the defaults"]);
 	}
 	const listed = (value as { readOnlyTools?: unknown }).readOnlyTools;
-	if (listed !== undefined && !Array.isArray(listed)) warnings.push("readOnlyTools must be a list of tool names; using the defaults");
-	const names = new Set<string>();
-	if (Array.isArray(listed)) {
-		for (const entry of listed) {
-			if (typeof entry === "string" && UNLISTABLE_TOOLS.has(entry))
-				warnings.push(`readOnlyTools: ignored "${entry}" (it can run or change things, so it can't be listed)`);
-			else if (typeof entry === "string" && TOOL_NAME.test(entry)) names.add(entry);
-			else warnings.push(`readOnlyTools: ignored ${JSON.stringify(entry)} (not a plain tool name)`);
-		}
-	}
+	const names = parseToolNames(listed, warnings);
 	let subagentsFollowAuto = true;
 	const rawAuto = (value as { subagentsFollowAuto?: unknown }).subagentsFollowAuto;
 	if (typeof rawAuto === "boolean") subagentsFollowAuto = rawAuto;
@@ -263,13 +290,7 @@ export function parseConfig(text: string): KeeperConfig {
 	if (rawInstructions === "prompt") modeInstructions = "prompt";
 	else if (rawInstructions !== undefined && rawInstructions !== "message")
 		warnings.push('modeInstructions must be "message" or "prompt"; using "message"');
-	let modeFlashSecs = DEFAULT_MODE_FLASH_SECS;
-	const rawFlash = (value as { modeFlashSecs?: unknown }).modeFlashSecs;
-	if (typeof rawFlash === "number" && Number.isFinite(rawFlash)) {
-		modeFlashSecs = rawFlash === 0 ? 0 : Math.min(MAX_MODE_FLASH_SECS, Math.max(MIN_MODE_FLASH_SECS, rawFlash));
-		if (modeFlashSecs !== rawFlash)
-			warnings.push(`modeFlashSecs must be 0 (off) or between ${MIN_MODE_FLASH_SECS} and ${MAX_MODE_FLASH_SECS}; using ${modeFlashSecs}`);
-	} else if (rawFlash !== undefined) warnings.push(`modeFlashSecs must be a number of seconds; using ${DEFAULT_MODE_FLASH_SECS}`);
+	const modeFlashSecs = parseFlashSecs((value as { modeFlashSecs?: unknown }).modeFlashSecs, warnings);
 	let backgroundAskPopup: BackgroundAskPopup = "always";
 	const rawPopup = (value as { backgroundAskPopup?: unknown }).backgroundAskPopup;
 	if (typeof rawPopup === "string" && POPUP_MODES.includes(rawPopup)) backgroundAskPopup = rawPopup as BackgroundAskPopup;
@@ -285,16 +306,7 @@ export function parseConfig(text: string): KeeperConfig {
 		commandColors = rawPreviewColor as PreviewTextColor;
 	else if (rawPreviewColor !== undefined)
 		warnings.push(`commandColors must be "dim", "muted", "text", "builtin-syntax" or "shell-highlight"; using the default`);
-	let backgroundAskTimeoutMs = DEFAULT_BACKGROUND_ASK_TIMEOUT_MS;
-	const rawTimeout = (value as { backgroundAskTimeoutMs?: unknown }).backgroundAskTimeoutMs;
-	if (typeof rawTimeout === "number" && Number.isFinite(rawTimeout)) {
-		backgroundAskTimeoutMs = Math.min(MAX_BACKGROUND_ASK_TIMEOUT_MS, Math.max(MIN_BACKGROUND_ASK_TIMEOUT_MS, Math.round(rawTimeout)));
-		if (backgroundAskTimeoutMs !== rawTimeout)
-			warnings.push(
-				`backgroundAskTimeoutMs must be between ${MIN_BACKGROUND_ASK_TIMEOUT_MS} and ${MAX_BACKGROUND_ASK_TIMEOUT_MS}; using ${backgroundAskTimeoutMs}`,
-			);
-	} else if (rawTimeout !== undefined)
-		warnings.push(`backgroundAskTimeoutMs must be a number of milliseconds; using ${DEFAULT_BACKGROUND_ASK_TIMEOUT_MS}`);
+	const backgroundAskTimeoutMs = parseAskTimeout((value as { backgroundAskTimeoutMs?: unknown }).backgroundAskTimeoutMs, warnings);
 	// readOnlyTools absent or unusable: the defaults; a valid list (empty included) replaces them
 	return {
 		readOnlyTools: Array.isArray(listed) ? names : new Set(DEFAULT_READ_ONLY_TOOLS),

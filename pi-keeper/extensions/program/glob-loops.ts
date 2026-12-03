@@ -94,6 +94,41 @@ export function renderSeq(
 	return out;
 }
 
+/** A word of a loop's list: its value, or a glob to expand. */
+type LoopItem = { value: string } | { pattern: string };
+
+/** The index of the `done` that closes a loop whose body starts at `from`, or -1. */
+function matchingDone(c: Cx, from: number, to: number): number {
+	let depth = 1;
+	for (let j = from; j < to; j++) {
+		const kind = firstKind(c, c.units[j] as Unit);
+		if (kind === "for") depth++;
+		else if (kind === "done" && --depth === 0) return j;
+	}
+	return -1;
+}
+
+/** The values of a loop list that holds a glob. */
+function globValues(c: Cx, items: readonly LoopItem[], name: string, k: number, doneIdx: number, nested: boolean): string[] {
+	const spaceOk = usesAreDoubleQuoted(c, name, k + 2, doneIdx);
+	const values: string[] = [];
+	let checked = false;
+	for (const item of items) {
+		if ("value" in item) {
+			values.push(item.value);
+			continue;
+		}
+		checkGlobPattern(item.pattern);
+		if (!checked) {
+			checkGlobContext(c, k, doneIdx, nested);
+			checked = true;
+		}
+		values.push(...expandGlobWord(c, item.pattern, spaceOk));
+	}
+	if (values.length > MAX_GLOB_WORDS) throw new Refusal(PROBLEMS.globMany(values.length));
+	return values;
+}
+
 function renderLoop(
 	c: Cx,
 	k: number,
@@ -127,7 +162,7 @@ function renderLoop(
 	if (hasGlob && c.opts.globs !== true) throw new Refusal(PROBLEMS.globNeedsGrant);
 	if (!hasGlob && wordList.length > MAX_LOOP_WORDS) throw new Refusal(PROBLEMS.loopMany(wordList.length));
 	// a glob word stays as its pattern until the loop's extent is known
-	const items = wordList.map((w): { value: string } | { pattern: string } => {
+	const items = wordList.map((w): LoopItem => {
 		if (isGlobWord(c, w)) return { pattern: renderWord(c, w, bindings) };
 		const value = literalOf(renderWord(c, w, bindings));
 		if (value === null) throw new Refusal(PROBLEMS.loopWord);
@@ -138,16 +173,7 @@ function renderLoop(
 	if (marker === undefined || marker.doMarker !== true) throw new Refusal(PROBLEMS.loopSyntax);
 	if (marker.doBody !== true && marker.sepOp !== "\n") throw new Refusal(PROBLEMS.loopSyntax);
 
-	let doneIdx = -1;
-	let depth = 1;
-	for (let j = k + 2; j < to; j++) {
-		const kind = firstKind(c, units[j] as Unit);
-		if (kind === "for") depth++;
-		else if (kind === "done" && --depth === 0) {
-			doneIdx = j;
-			break;
-		}
-	}
+	const doneIdx = matchingDone(c, k + 2, to);
 	if (doneIdx < 0 || doneIdx === k + 2) throw new Refusal(PROBLEMS.loopSyntax);
 	const lastBody = units[doneIdx - 1] as Unit;
 	if (lastBody.sepOp !== ";" && lastBody.sepOp !== "\n") throw new Refusal(PROBLEMS.loopSyntax);
@@ -175,27 +201,7 @@ function renderLoop(
 		throw new Refusal(PROBLEMS.loopAfter(d.sepOp));
 	}
 
-	let values: string[];
-	if (hasGlob) {
-		const spaceOk = usesAreDoubleQuoted(c, name, k + 2, doneIdx);
-		values = [];
-		let checked = false;
-		for (const item of items) {
-			if ("value" in item) {
-				values.push(item.value);
-				continue;
-			}
-			checkGlobPattern(item.pattern);
-			if (!checked) {
-				checkGlobContext(c, k, doneIdx, mode.body);
-				checked = true;
-			}
-			values.push(...expandGlobWord(c, item.pattern, spaceOk));
-		}
-		if (values.length > MAX_GLOB_WORDS) throw new Refusal(PROBLEMS.globMany(values.length));
-	} else {
-		values = items.map((item) => (item as { value: string }).value);
-	}
+	const values = hasGlob ? globValues(c, items, name, k, doneIdx, mode.body) : items.map((item) => (item as { value: string }).value);
 
 	const bodyMode: Mode = { body: true, noCd: mode.noCd || piped };
 	const copies: string[] = [];

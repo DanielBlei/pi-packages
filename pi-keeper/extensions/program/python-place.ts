@@ -359,6 +359,21 @@ function isBusy(dir: string, busy: readonly (string | undefined)[] | undefined):
 	return busy?.some((path) => path === undefined || path === dir || path.startsWith(`${dir}/`)) ?? false;
 }
 
+/** The file a `cat > file` heredoc writes, resolved in `dir`. */
+function writtenScript(text: string, u: Unit, dir: string): string {
+	const redir = u.redirs[0];
+	const path = redir?.target === undefined ? undefined : literalWord(text, redir.target);
+	if (
+		u.words.length !== 1 ||
+		u.redirs.length !== 1 ||
+		path === undefined ||
+		redir?.kind !== "out" ||
+		!/^>[^>&|]/.test(text.slice(redir.start))
+	)
+		throw new Refusal(PROBLEMS.pyHeredoc);
+	return resolve(dir, path);
+}
+
 /**
  * Replace every python run in the expanded `text` (a placeholder, or a script file) by its effect program. One that
  * cannot be analyzed refuses the whole command.
@@ -396,18 +411,8 @@ export function placePython(text: string, segments: readonly PySegment[], option
 		at = u.end;
 		const dir = pythonRunDir(before, options);
 		if (writes[k]) {
-			const redir = u.redirs[0];
-			const path = redir?.target === undefined ? undefined : literalWord(text, redir.target);
-			if (
-				u.words.length !== 1 ||
-				u.redirs.length !== 1 ||
-				path === undefined ||
-				redir?.kind !== "out" ||
-				!/^>[^>&|]/.test(text.slice(redir.start))
-			)
-				throw new Refusal(PROBLEMS.pyHeredoc);
-			created.set(resolve(dir, path), (segmentOf(u, PLACE_WRITE) as PySegment).script);
-			const target = resolve(dir, path);
+			const target = writtenScript(text, u, dir);
+			created.set(target, (segmentOf(u, PLACE_WRITE) as PySegment).script);
 			if (!PY_PATH.test(target) || target.includes("'")) throw new Refusal(PROBLEMS.pyPath(target));
 			out += `true > '${target}'`;
 			before += "true";
