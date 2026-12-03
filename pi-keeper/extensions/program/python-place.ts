@@ -1,5 +1,3 @@
-/** Places analyzed python: where it runs and what it touches. */
-
 import { accessSync, constants, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { PYTHON_PROBLEMS, analyzePythonScript, hazardInterpreter, type PythonEffects } from "../python.ts";

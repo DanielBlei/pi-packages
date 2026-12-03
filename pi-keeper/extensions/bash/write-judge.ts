@@ -1,5 +1,3 @@
-/** Where a command writes. */
-
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { SHELLS } from "../modes/command-names.ts";

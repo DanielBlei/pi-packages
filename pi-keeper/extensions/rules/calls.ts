@@ -1,5 +1,3 @@
-/** The command, path and spelling of a tool call. */
-
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";

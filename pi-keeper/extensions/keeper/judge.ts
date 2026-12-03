@@ -1,5 +1,3 @@
-/** Judges a tool call. */
-
 import type { ToolCallEvent, ExtensionContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CHILD_PROTOCOL_TOOLS } from "../modes/tool-names.ts";
 import { LOCKABLE_TOOLS, lockApprovedInput } from "../rules/evaluate.ts";
@@ -48,6 +46,7 @@ export function createJudge({
 	rejectionReason,
 	ask,
 }: JudgeDeps) {
+	/** Decide; for an ask, wait for the dialog queue, decide again, ask, then rewrite (rtk) and lock the approved input. */
 	const judgeToolCall = async (event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallBlock | undefined> => {
 		const call: ToolCall = { toolName: event.toolName, input: event.input };
 		const decideAt = performance.now();
@@ -122,11 +121,8 @@ export function createJudge({
 				return true;
 			};
 			const verdict = await ask(call, current, ctx, event.toolCallId, undefined, recheck);
-			// What the user approved is what runs: later tool_call handlers
-			// (other extensions) can't change it any more. rtk is a trusted
-			// optimizer (rtk ls is within approving ls), so this package
-			// itself applies its rewrite before locking — no other extension
-			// gets that allowance, and the lock stays absolute afterwards.
+			// What the user approved is what runs: the input is locked against later tool_call handlers. The only change
+			// allowed is this package's own rtk rewrite, applied before the lock (ADR 0007).
 			if (verdict === undefined && call.toolName === "bash") noteCall(event.toolCallId, "approved");
 			if (verdict === undefined && LOCKABLE_TOOLS.has(call.toolName)) {
 				// Description of what the user approved (captured before the

@@ -1,5 +1,3 @@
-/** Searches that reach secret files. */
-
 import { spawnSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -220,9 +218,7 @@ export interface SearchHit {
 	why: "secret" | "unchecked" | "limit";
 }
 
-/**
- * How many "tracked by git" answers are cached (the check is one git process per file).
- */
+/** How many "tracked by git" answers are cached (the check is one git process per file). */
 const TRACKED_CACHE_LIMIT = 200;
 
 /** A cached answer is trusted for this long: a file untracked later (git rm --cached) is checked again. */
@@ -271,11 +267,9 @@ function uncommittedSecrets(secrets: readonly string[], readable: boolean): stri
 }
 
 /**
- * Secret files under `root` (see isSecretFile), a bounded walk: at most
- * SEARCH_SCAN_DEPTH levels and SEARCH_SCAN_ENTRIES entries, skipping `.git`,
- * `node_modules` and the dependency/vendor directories in SEARCH_SKIP_DIRS,
- * and symlinks. `limit` is set when a bound was hit: the tree can't be ruled
- * out.
+ * Secret files under `root` (see isSecretFile), a bounded walk that stops once it has a few. A search skips
+ * SEARCH_SKIP_DIRS and symlinks; an `upload` skips neither, since `scp -r` sends both. `limit` is set when a bound
+ * was hit (or an upload's directory can't be listed): the tree can't be ruled out.
  */
 export function secretFilesUnder(root: string, ctx: PathContext, scan: SearchScan, upload = false): { secrets: string[]; limit: boolean } {
 	const walked = new Set<string>();

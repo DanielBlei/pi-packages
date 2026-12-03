@@ -1,5 +1,3 @@
-/** The units a command runs, and privilege checks on them. */
-
 import { basename } from "node:path";
 import { COMMAND_RUNNERS, PRIVILEGE_COMMANDS, RTK_RUNNERS, RUNNER_VALUE_OPTIONS, SHELLS } from "../modes/command-names.ts";
 import { MAX_COMMAND_LENGTH, isRemoval } from "./paths.ts";
@@ -244,8 +242,9 @@ export interface PathContext {
 	/** The session plan file; exempt from protected/outside-cwd checks. */
 	planFile?: string;
 	/**
-	 * Set in auto only: top-level names under the OS temp dir this session created. Presence turns on the places auto
-	 * writes without asking (new temp entries, the plan file and subagent reports from bash).
+	 * Set in auto only: temp entries this session created, as `name` or `name\0identity` (tempIdentity); an entry of
+	 * the other temp dir is named by its full path. Presence turns on the places auto writes without asking (new temp
+	 * entries, the plan file and subagent reports from bash).
 	 */
 	tempEntries?: readonly string[];
 	/** Calls whose secret ask was answered for the session (read by `evaluate`). */

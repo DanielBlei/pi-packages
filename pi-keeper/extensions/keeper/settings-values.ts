@@ -7,7 +7,7 @@ import { formatDuration } from "../config.ts";
 
 export const LISTS: readonly RuleList[] = ["allow", "ask", "deny"];
 
-/** One line per rule and flag, with what removing it does. */
+/** One line of /permissions: a rule or flag, and what removing it does. */
 export interface PermissionEntry {
 	label: string;
 	/** The confirmation's title when `label` is cut short. */
@@ -26,20 +26,12 @@ export function distinctLabels(labels: readonly string[]): string[] {
 	});
 }
 
-/**
- * A setting `/keeper` manages: one entry per setting, so more can
- * be added by extending the table below. Values persist in
- * `<agent dir>/pi-keeper.json`. `kind` says how it is set: a
- * toggle (`on|off`), one of fixed choices, or a duration.
- */
+/** A setting `/keeper` manages (the table is flowSettings in flow-settings.ts); values persist in `<agent dir>/pi-keeper.json`. */
 export type FlowSetting = {
-	/** Argument name: `/keeper <key> <value>`. */
 	readonly key: string;
-	/** The panel's left column: what the setting is, without its value. */
 	name(): string;
 	/** Selector line and headless listing, with the current value. */
 	label(): string;
-	/** What the setting does; shown in the selector and the headless listing. */
 	readonly summary: string;
 } & (
 	| {
@@ -80,9 +72,10 @@ export function settingUsage(setting: FlowSetting): string {
 		: `<${settingValues(setting).join("|")}>`;
 }
 
-/** The mode flash's panel choices, and the one nearest to a value that was hand-edited into the file. */
+/** The mode flash's panel choices. */
 export const MODE_FLASH_CHOICES = ["off", "1s", "2s", "3s", "5s"] as const;
 
+/** The choice nearest to a value that was hand-edited into the file. */
 export function modeFlashChoice(secs: number): string {
 	if (secs <= 0) return "off";
 	return MODE_FLASH_CHOICES.slice(1).reduce((best, choice) =>
@@ -128,7 +121,6 @@ export function flowSections(): { id: string; label: string; groups: { label: st
 	];
 }
 
-/** The value a setting shows: on/off, the choice, or the duration. */
 export function flowSettingText(setting: FlowSetting): string {
 	if (setting.kind === "toggle") return setting.value() ? "on" : "off";
 	if (setting.kind === "duration") return formatDuration(setting.value());

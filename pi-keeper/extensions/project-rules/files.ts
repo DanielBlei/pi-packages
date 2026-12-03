@@ -1,5 +1,3 @@
-/** Where the files of a project are, and writing them safely. */
-
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";

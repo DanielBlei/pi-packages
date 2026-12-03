@@ -1,5 +1,3 @@
-/** Checks and renders units with the values of their variables. */
-
 import { LITERAL_PATH_CHARS, hasSubstitution } from "../bash/tokenizer.ts";
 import { PROBLEMS, Refusal, type ExpandOptions } from "./limits.ts";
 import { sitesIn, type Redirect, type Site, type Unit, type Word } from "./lex.ts";
@@ -11,6 +9,7 @@ const LITERAL_VALUE = new RegExp(`^(?:([${VALUE_CLASS}]+)|'([${VALUE_CLASS}(){}]
 
 const NAME_FORM = /^[a-z_][a-z0-9_]*$/;
 
+/** Lowercase names with a meaning of their own: zsh ties `path`, `cdpath`, … to the uppercase variables, and tools read the `*_proxy` ones. */
 const DENIED_NAMES = new Set([
 	"path",
 	"cdpath",
@@ -32,7 +31,7 @@ export const ASSIGN_NEXT_OPS = new Set([";", "&&", "\n", ""]);
 
 export const LOOP_NEXT_OPS = new Set([";", "&&", "||", "\n", ""]);
 
-/** D3 roots, plus the builtins that run another builtin or leave the shell. */
+/** Builtins an expanded command may not start with: they set variables, run other code or another builtin, or act on the shell itself. */
 export const ROOT_BUILTINS = new Set([
 	"read",
 	"export",
@@ -99,6 +98,7 @@ export function checkText(text: string): void {
 	if (/(?:^|[^A-Za-z0-9_])ifs\+?=/i.test(text)) throw new Refusal(PROBLEMS.ifs);
 }
 
+/** One expansion. `bound`: every name the text assigns or loops over; `everBound`: those rendered so far (a second assignment is refused); `bodies`: loop bodies emitted. */
 export interface Cx {
 	text: string;
 	opts: ExpandOptions;

@@ -87,11 +87,11 @@ export interface DialogOptionsInput {
 	toolName: string;
 	/** `decision.rule?.match`: undefined = the mode's fallback decided. */
 	ruleMatch: string | undefined;
-	/** A pattern ladder exists for "Allow a different command pattern…". */
+	/** "Yes, and don't ask again for <commands> this session" label; undefined when no prefix can be remembered. */
 	sessionLabel?: string;
 	/** "Yes, and always allow <commands> in this project…" label. */
 	projectLabel?: string;
-	/** Offer REMEMBER_EXACT: the command needs approval, no prefix can cover it, and this is the user's own default-mode session. */
+	/** Offer REMEMBER_EXACT: default mode, the command needs approval and no prefix can cover it. */
 	exactCommand?: boolean;
 	/** Offer PROJECT_EXACT after REMEMBER_EXACT: the `project-exact-commands` setting is on and the exact rule is representable. */
 	projectExactCommands?: boolean;
@@ -116,7 +116,8 @@ export interface DialogOptionsInput {
 	/** `projectToolGrantLabel(...)`; undefined unless project approvals are on as well. */
 	projectToolGrantLabel?: string;
 	/** The ask comes from a subagent child: no switching to auto mode (children can't switch). */
-	child?: boolean /** Offer REJECT_WITH_FEEDBACK (default true). False when the answer cannot carry text back, as for a background child. */;
+	child?: boolean;
+	/** Offer REJECT_WITH_FEEDBACK (default true). False when the answer cannot carry text back, as for a background child. */
 	feedback?: boolean;
 	/** Word the edits grant as covering the parent and its subagents (a background child's ask is answered in the parent). */
 	sharedEdits?: boolean;
@@ -145,7 +146,7 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.exactCommand === true && input.mode === "default" && input.sessionLabel === undefined)
 		primary.push(input.child === true ? REMEMBER_EXACT_SHARED : REMEMBER_EXACT);
 	if (input.projectExactCommands === true && input.mode === "default" && input.sessionLabel === undefined) primary.push(PROJECT_EXACT);
-	// an outside read: this directory in the project, then for the session, then every directory (UI-1)
+	// an outside read: this directory in the project, then for the session, then every directory (ADR 0001, UI-1)
 	if (input.projectReadGrantLabel !== undefined) primary.push(input.projectReadGrantLabel);
 	if (input.readGrantLabel !== undefined) primary.push(input.readGrantLabel);
 	if (input.fetchGrantLabel !== undefined) primary.push(input.fetchGrantLabel);

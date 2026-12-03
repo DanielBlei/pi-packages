@@ -35,7 +35,6 @@ export function createDenials({ pi, childMode, relaySeams, modeState, asksState,
 		if (decision.rule?.match === "bridgeInactive") {
 			return `pi-keeper couldn't attach to subagent children; refusing to launch unchecked subagents (pi-subagents' required-extension registry is unavailable, or already taken for this session). "${description}" was blocked. Do the work yourself, or tell the user.`;
 		}
-		// a workflow child whose own commands or output write the mode would not allow: say which
 		if (decision.rule?.match === "launchNested") {
 			const what = decision.detail === undefined ? "part of the child's own work" : `(${decision.detail})`;
 			// a shell command is denied for being dangerous; a write, because only the plan file may change

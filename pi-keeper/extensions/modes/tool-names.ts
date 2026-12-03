@@ -1,5 +1,3 @@
-/** Names of the tools the modes know. */
-
 /** Tool name in a rule that matches every tool (only with a matcher that narrows it). */
 export const ANY_TOOL = "*";
 

@@ -1,5 +1,3 @@
-/** Why a command asks. */
-
 import { scratchOf, type Scratch } from "../bash/paths.ts";
 import { isCoveredByPrefixes } from "../bash/prefix-grants.ts";
 import { approvalBreakdown, formatBreakdown, isReadOnlyCommand, type ApprovalBreakdown, type CoverSource } from "../bash/verdict.ts";

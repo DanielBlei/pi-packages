@@ -12,10 +12,8 @@
  *   - `timeoutMs` passes: deny `timeout`;
  *   - the child's abort signal fires: cancelled.
  * The reply is read first on every poll, so an answer that raced with the
- * parent's exit still counts. The request, reply and cancel files are removed
- * in `finally`. For a timeout, an abort or a gone parent the cancel note is filed after that
- * cleanup (the parent only needs it to close the dialog of a call nobody waits
- * for any more; with no request left, the parent's sweep removes it).
+ * parent's exit still counts. Files are removed in `finally`; for a timeout, abort or gone parent the cancel note is
+ * filed after that, so a live parent closes the dialog (its sweep removes the note).
  *
  * Free of pi imports so it is testable with fake timers (like ask-mailbox.ts).
  */
@@ -41,8 +39,7 @@ import { PARENT_SESSION_ENV, readParentGrants, readParentPid } from "./session-g
 /** Poll interval for the parent's reply. */
 export const REPLY_POLL_MS = 250;
 
-/** Why an ask was denied: what the parent said, or what the child saw. */
-/** "request-size": the request is too big for the parent to read, so it is denied at once. */
+/** Why an ask was denied: what the parent said, or what the child saw ("request-size": too big for the parent to read). */
 export type RelayReason = ReplyReason | "parent-gone" | "error" | "request-size";
 
 export interface RelayResult {

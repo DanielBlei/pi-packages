@@ -6,7 +6,7 @@
  * Nothing a permission decision needs reads these numbers. The counters are
  * process-global on purpose: the work being counted happens several modules
  * deep (a poll tick reaches ask-mailbox.ts and secure-file.ts, a decision
- * reaches project-rules.ts through index.ts), and threading a counter through
+ * reaches project-rules/ through keeper/project-review.ts), and threading a counter through
  * every signature would change the code under measurement.
  *
  * Free of pi types so it is testable (like config.ts).

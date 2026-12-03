@@ -1,5 +1,3 @@
-/** Events of the session and its runs. */
-
 import {
 	type ExtensionContext,
 	parseFrontmatter,
@@ -117,14 +115,9 @@ export function registerSessionEvents({
 	restoreState,
 	offerCcExtensionsFix,
 }: SessionEventsDeps) {
-	// The system prompt gets one thing from us and it never changes: the mode-independent
-	// contract (prompts/contract.md). pi renders its prompt from named sections and appends a
-	// delta when a section differs, so a varying section would still be a prefix change — and
-	// a prefix change flushes the prompt cache and, behind some gateways, fails every
-	// later request of a session with signed thinking (docs/adr/0008). Everything that
-	// varies travels as a hidden message instead: the mode text (applyMode steers it
-	// mid-run), the user's rules, the plan file, the lane hint.
-	// pi fires this once per submitted prompt, not per turn and not after a compaction.
+	// The system prompt gets only the constant contract: pi sends a delta when a section differs, and a changed prefix
+	// flushes the prompt cache and can fail later requests with signed thinking (docs/adr/0008). Everything that varies
+	// travels as a hidden message. pi fires this once per submitted prompt, not per turn and not after a compaction.
 	pi.on("before_agent_start", async (event, ctx) => {
 		// The rules file may have changed (the model can edit it): review again
 		await reviewProject(ctx);
@@ -165,8 +158,6 @@ export function registerSessionEvents({
 				.join("\n\n");
 			return;
 		}
-		// The one constant thing we add to pi's prompt: the mode-independent contract. Everything
-		// that varies — the mode text, the plan file, the user's rules — is a message below.
 		event.systemPromptOptions.sections.pi_keeper = contractSection();
 		const delivery = currentDelivery(ctx);
 		return delivery === undefined ? undefined : { message: delivery };
@@ -243,16 +234,9 @@ export function registerSessionEvents({
 		settingsState.hintsCache = new Map();
 	});
 
-	// The rulebook (rulebook.ts). `turn_end` is the one hook that carries the model's
-	// finished answer for a turn and lets us append entries atomically: the hidden
-	// correction and the fired record land together, in order, and the model's next
-	// request sees the correction. Nothing is interrupted — the turn is already done,
-	// no tool call is touched — which is the warn-only promise.
-	//
-	// It terminates: the fired set only grows and a rule fires once per session, so
-	// each rule can ask for at most one continuation. The continuation is also
-	// skipped when the turn had tool results (the run goes on anyway, and the draft is
-	// already in the next request) and past RULES_PER_RUN_CAP fires in one run.
+	// `turn_end` carries the finished answer and lets us append the hidden correction and the fired record atomically;
+	// nothing is interrupted (warn only). It terminates: a rule fires once per session, so it asks for at most one
+	// continuation, and none when the turn had tool results (the run goes on anyway) or past RULES_PER_RUN_CAP.
 	pi.on("turn_end", async (event, ctx) => {
 		if (childMode !== undefined || event.outcome !== "completed") return;
 		const text = assistantText(event.message);
@@ -307,20 +291,18 @@ export function registerSessionEvents({
 		projectRulesState.warnedKey = undefined;
 		if (childMode === undefined) {
 			ensureUserRuleDir(getAgentDir()); // an updated install gets the rules folder and the example too
-			// session grants end with the session. The guard is defensive: a child's grants come
-			// from the parent through the relay, and a child holds none of its own to clear
+			// session grants end with the session; a child holds none of its own
 			grantState.grants.reset();
 		}
 		settingsState.hintsCache = new Map();
 		callsState.callNotes.clear();
-		scratchState.dir = undefined; // ...and with a fresh scratch dir (the old one is left on disk)
+		scratchState.dir = undefined; // a new session gets a fresh scratch dir (the old one is left on disk)
 		settingsState.config = loadConfig(getAgentDir());
 		setPreviewTextColor(settingsState.config.commandColors);
 		if (ctx.hasUI && settingsState.config.warnings.length > 0)
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ${CONFIG_FILE}:\n${settingsState.config.warnings.join("\n")}`), "warning");
 		// scheduled, not awaited: session_start returns first, and the dialog opens once startup has settled
 		if (childMode === undefined && ctx.hasUI) setTimeout(() => void offerCcExtensionsFix(ctx).catch(() => undefined), 0);
-		// once per session, not per event: what a later comparison needs and what never changes mid-session
 		logSession(pi, { model: ctx.model === undefined ? null : `${ctx.model.provider}/${ctx.model.id}`, promptVersion: PROMPT_VERSION });
 		restoreState(ctx);
 		syncRelay(ctx);

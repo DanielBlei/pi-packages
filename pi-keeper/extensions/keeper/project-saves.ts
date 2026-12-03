@@ -38,13 +38,7 @@ export function createProjectSaves({
 	rememberVerbatim,
 	rememberForSession,
 }: ProjectSavesDeps) {
-	/**
-	 * The tokens of a project exact rule for `command`, when one is
-	 * representable: single segment needing approval, and a rule body the
-	 * project file accepts (parseRule re-checks the same conditions saveRules
-	 * will). Undefined otherwise — the dialog then offers the session option
-	 * only.
-	 */
+	/** The tokens of a project exact rule for `command`; undefined when the project file could not hold one. */
 	function projectExactCommandsTokensOf(command: string, ctx: ExtensionContext, subject: AskSubject): string[] | undefined {
 		const tokens = exactRuleTokens(command, pathContext(ctx, subject));
 		if (tokens === undefined || tokens.length === 0) return undefined;
@@ -65,11 +59,7 @@ export function createProjectSaves({
 		return effects?.includes("write") === true && deriveCommandPrefixes(command, pc) === undefined;
 	}
 
-	/**
-	 * Write `BashExact(<command text>)` to the project file and tell the user.
-	 * Like saveToProject: if the file holds unreviewed rules, or the write
-	 * fails, the command applies for the session instead.
-	 */
+	/** Save `BashExact(<command text>)`, with saveToProject's session fallback. */
 	function saveVerbatimToProject(where: { cwd: string }, ui: AskUI, command: string): void {
 		const { loaded } = syncProject(where);
 		try {
@@ -93,11 +83,7 @@ export function createProjectSaves({
 		}
 	}
 
-	/**
-	 * Write allow rules to the project file and tell the user. If the file
-	 * holds unreviewed rules, or the write fails, the rules apply for the
-	 * session instead.
-	 */
+	/** Save allow rules; when the file holds unreviewed rules or the write fails, they apply for the session instead. */
 	function saveToProject(where: { cwd: string }, ui: AskUI, patterns: readonly Pattern[]): void {
 		const { loaded } = syncProject(where);
 		const names = patterns.map((p) => p.tokens.join(" ") + (p.exact ? " (exact)" : "")).join(", ");

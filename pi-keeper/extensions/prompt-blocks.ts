@@ -1,5 +1,5 @@
 /**
- * The two channels of model-facing text, composed here so index.ts stays wiring
+ * The two channels of model-facing text, composed here so the callers stay wiring
  * and so the strings can be unit-tested without pi (like rules-line.ts).
  *
  * Why two channels (docs/adr/0008-frozen-prompt-prefix.md, "Why the prefix is frozen"): the prompt must be
@@ -19,7 +19,7 @@
  *
  * Both are also re-sent when a compaction swallowed them: a custom message can be
  * summarized away, the system message cannot (pi snapshots it into the compaction
- * entry). index.ts compares against the branch to decide; nothing is persisted.
+ * entry). keeper/mode-view.ts compares against the branch to decide; nothing is persisted.
  */
 
 import { CONTRACT } from "./modes/prompts.ts";
@@ -104,7 +104,6 @@ export interface ModeBlockInput {
 	readonly tail: string;
 }
 
-/** The mode message: everything that changes when the mode changes. */
 export function modeBlock({ modeText, mode, planFile, laneHint, scratch, notes, tail }: ModeBlockInput): string {
 	return [
 		modeText === "" ? fallbackModeText(mode) : modeText,

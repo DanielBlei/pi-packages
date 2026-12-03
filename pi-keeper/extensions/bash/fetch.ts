@@ -1,5 +1,3 @@
-/** Fetches and commands that write their output. */
-
 import { OUTPUT_WRITERS } from "../modes/write-flags.ts";
 import type { Target } from "./git-and-flags.ts";
 import { expandOldTar, isRemoteSpec, scanOptions, writeOutTargets } from "./option-targets.ts";

@@ -1,5 +1,3 @@
-/** The calls a subagent launch or a schedule makes. */
-
 import { isAbsolute, join } from "node:path";
 import { isOutsideCwd } from "../bash/paths.ts";
 import type { PathContext } from "../bash/scan.ts";
@@ -133,9 +131,8 @@ const SCHEDULE_ACTION = "schedule.create";
 
 /**
  * A `schedule.create` call: its gate, acceptance and output fields are judged as a
- * single launch. The workflow it stores runs later with no tool call behind it
- * (approveWorkflowChildLaunch returns without judging), and its children launch
- * from the script, which this check cannot read: so the creation itself asks.
+ * single launch. The workflow it stores runs later with no tool call behind it, and its
+ * children launch from the script, which this check cannot read: so the creation itself asks.
  */
 function scheduleLaunch(call: ToolCall): SingleLaunch | undefined {
 	if (call.toolName !== "subagent") return undefined;
@@ -155,7 +152,6 @@ function scheduleLaunch(call: ToolCall): SingleLaunch | undefined {
 	return launch;
 }
 
-/** The launch a `subagent` call makes after its child stops, or a schedule it stores. */
 function launchOf(call: ToolCall): SingleLaunch | undefined {
 	return singleLaunch(call) ?? scheduleLaunch(call);
 }

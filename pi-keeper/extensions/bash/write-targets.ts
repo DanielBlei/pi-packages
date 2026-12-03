@@ -1,5 +1,3 @@
-/** Writes in the scratch dir, copies and links. */
-
 import { opendirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -66,16 +64,11 @@ const CLONE_FLAGS = new Set([
 const CLONE_VALUE_FLAGS = new Set(["--depth", "-b", "--branch", "-j", "--jobs", "--filter"]);
 
 /**
- * Writes that count as read-only for permission purposes because every
- * target is a literal path inside the scratch dir (the common need in plan
- * mode): `mkdir [-p]`, `touch`, `tee`, `cp` (the sources may be anywhere;
- * outside and secret ones still ask on their own), `mv` (sources too, since
- * it removes them: scratch to scratch only), `rm`/`rmdir` (strictly inside:
- * never the scratch dir itself) and `git clone <url> <path>` with options
- * that can't run a program. A target is absolute, or relative once an
- * earlier `cd` put the command inside the scratch dir (`dir`, the directory
- * the segment runs in). A secret file
- * name there still asks. Nothing else about these commands is relaxed.
+ * Writes that count as read-only because every target is a literal path inside the scratch dir (the common need in
+ * plan mode). `cp` sources may be anywhere (outside and secret ones still ask on their own); `mv` removes its
+ * sources and may replace a file, so both ends must be in the session's own dir; `rm`/`rmdir` never take the scratch
+ * dir itself; `git clone` only with options that can't run a program. A target is absolute, or relative once an
+ * earlier `cd` put the command (`dir`) inside the scratch dir. A secret file name there still asks.
  */
 export function scratchWriteOk(root: string, args: string[], globs: boolean[], scratch: Scratch | undefined, dir?: string): boolean {
 	if (scratch === undefined) return false;

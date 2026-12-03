@@ -31,8 +31,8 @@ export const RULE_MESSAGE = "pi-keeper-rule";
 
 /**
  * `customType` of a fired rule: one `custom` entry per rule per session. It is
- * the session record (read back from the branch) and the card (index.ts
- * registers an entry renderer for it). Custom entries never reach the model.
+ * the session record (read back from the branch) and the card (keeper/renderers.ts
+ * renders it). Custom entries never reach the model.
  */
 export const RULE_FIRED_ENTRY = "pi-keeper-rule-fired";
 
@@ -66,7 +66,6 @@ export const RULE_TEXT_CAP = 4_000;
 /** How many fires in one run may ask for a continuation (see keeper/session-events.ts turn_end). */
 export const RULES_PER_RUN_CAP = 2;
 
-/** One parsed rule. */
 export interface RulebookRule {
 	/** The file name without `.md`; the identity for once-per-session and for `/rules`. */
 	readonly name: string;
@@ -158,7 +157,7 @@ const NEUTRAL_TEXTS = ["", " ", "qqq vvv."];
 
 /**
  * One rule file to a rule, or the reason it cannot be one. Pure: the caller
- * decides what to do with `{ problem }` (index.ts reports it once and skips).
+ * decides what to do with `{ problem }` (keeper/rulebook-review.ts reports it once and skips).
  */
 export function parseRuleFile(file: string, kind: "user" | "project", text: string): RulebookRule | RulebookProblem {
 	const name = basename(file).replace(RULE_FILE, "");
@@ -203,7 +202,7 @@ export interface LoadRulebookInput {
 	/**
 	 * The content hash last reviewed for a project file, if any. A project rule
 	 * file that instructs the model needs the same one-time review as project
-	 * permission rules (docs/adr/0007-trust-boundaries.md, "Trust boundaries").
+	 * permission rules (docs/adr/0007-trust-boundaries.md, "The rulebook").
 	 */
 	readonly trustedHash: (file: string) => string | undefined;
 }
@@ -317,7 +316,7 @@ export function firedFromBranch(branch: readonly { type?: string; customType?: s
 	return fired;
 }
 
-/** The user's rulebook directory for this agent dir (index.ts and docs/guide.md name it). */
+/** The user's rulebook directory for this agent dir (docs/guide.md names it). */
 export const userRuleDir = (agentDir: string): string => resolve(join(agentDir, "pi-keeper", USER_RULE_DIR));
 
 /** The example `ensureUserRuleDir` writes into an empty rules directory. */

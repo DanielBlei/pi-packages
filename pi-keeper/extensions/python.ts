@@ -1,5 +1,5 @@
 /**
- * Static analyzer for inline python (design D6). Pure module: program/ wires it into the
+ * Static analyzer for inline python (ADR 0006, CODE-1). Pure module: program/ wires it into the
  * expander, and the rules judge the effects it reports. It answers one question: which literal paths does this script read,
  * list and write, and does it use nothing outside a small allow-list?
  *

@@ -28,18 +28,13 @@ export interface CommandRewriter {
 	rewrite(command: string, signal?: AbortSignal): Promise<string | null>;
 }
 
-/** Parse "X.Y.Z" semver, return [major, minor, patch] or null. */
 function parseSemver(raw: string): [number, number, number] | null {
 	const m = raw.trim().match(/(\d+)\.(\d+)\.(\d+)/);
 	if (!m) return null;
 	return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-/**
- * Probe rtk once. Returns null (rewrite disabled) when rtk is absent,
- * predates 0.23.0 (no `rtk rewrite`), or RTK_DISABLED=1 — in all cases
- * the caller simply keeps approved commands as they are.
- */
+/** Probe rtk once. Null when it is absent, predates 0.23.0 (no `rtk rewrite`) or RTK_DISABLED=1. */
 export async function createRtkRewriter(pi: ExtensionAPI): Promise<CommandRewriter | null> {
 	if (process.env.RTK_DISABLED === "1") return null;
 	const version = await pi.exec("rtk", ["--version"], { timeout: REWRITE_TIMEOUT_MS }).catch(() => undefined);

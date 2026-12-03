@@ -1,5 +1,3 @@
-/** Types of rules, matchers and the context they read. */
-
 import type { PathContext } from "../bash/scan.ts";
 import type { ProjectPermissions } from "../project-rules/parse.ts";
 

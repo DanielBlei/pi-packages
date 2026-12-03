@@ -1,5 +1,3 @@
-/** Blockers for rtk, gh, kubectl and container commands. */
-
 import {
 	READ_ONLY_CONTAINER_SUBCOMMANDS,
 	READ_ONLY_GH_GROUPS,

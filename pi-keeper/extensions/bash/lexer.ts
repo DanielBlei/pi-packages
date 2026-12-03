@@ -1,5 +1,3 @@
-/** Lexes a line into words, and the commands and operands on it. */
-
 import { basename } from "node:path";
 import { RUNNER_VALUE_OPTIONS, WRAPPERS } from "../modes/command-names.ts";
 import { canonicalize } from "./paths.ts";
@@ -392,7 +390,6 @@ export function lsOperands(args: string[]): string[] {
 	return out.length > 0 ? out : ["."];
 }
 
-/** The roots a find walks: the paths before its expression (after -H/-L/-P), `.` when none. */
 /** The start paths of a `find`, past its leading options (`-H -L -P -O<n> -D <opts>`); "." when it names none. */
 export function findRoots(args: readonly string[]): string[] {
 	let k = 0;

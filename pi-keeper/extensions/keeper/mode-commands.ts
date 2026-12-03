@@ -1,5 +1,3 @@
-/** The /mode, /approvals and /plan commands. */
-
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
 import { MODE_CYCLE, MODES } from "../modes/table.ts";
@@ -36,7 +34,6 @@ export function registerModeCommands({
 		},
 		handler: async (args, ctx) => {
 			const target = args.trim();
-			// no argument: a selector (or, without a UI, the state as text)
 			if (target === "") return selectMode(ctx);
 			const mode = parseMode(target);
 			if (mode === undefined) {

@@ -1,5 +1,3 @@
-/** Evaluates the rules of a mode against a call. */
-
 import { tmpdir } from "node:os";
 import { resolvePath, scratchOf } from "../bash/paths.ts";
 import { commandUnits, type PathContext } from "../bash/scan.ts";
@@ -16,7 +14,7 @@ import { SEVERITY, type Action, type Decision, type EvalContext, type Matcher, t
 import { commandOf, pathOf, readSpelling, type ToolCall } from "./calls.ts";
 import { body } from "./body.ts";
 
-/** How a matcher reads the expanded program `P` (see program/ and the plan's D2). */
+/** How a matcher reads the expanded program `P` (see program/entry.ts). */
 export type MatcherKind =
 	/** Grants an allow: holds on the call as given or on `P`. */
 	| "allow"
@@ -323,6 +321,7 @@ export function asksForSecret(mode: ModeRules, typed: ToolCall, given: EvalConte
 	return decide({ fallback: "allow", rules }, [], typed, given).action !== "allow";
 }
 
+/** The strictest matching rule, with the scratch and temp allowances dropped when the command writes through a link it makes. */
 function decide(mode: ModeRules, globalRules: readonly Rule[], typed: ToolCall, given: EvalContext): Decision {
 	const call = readSpelling(typed, given.cwd);
 	// auto (what no rule matches runs) has places it writes without asking; no other mode does

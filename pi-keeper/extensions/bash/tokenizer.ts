@@ -1,5 +1,3 @@
-/** Splits a command into segments and words. */
-
 import { lstatSync } from "node:fs";
 import { SHELLS } from "../modes/command-names.ts";
 import { isInsideScratch, type Scratch, type Segment } from "./paths.ts";
@@ -38,8 +36,9 @@ export function escapedInDouble(next: string | undefined): boolean {
 }
 
 /**
- * Split a command into simple commands. Returns null when the command
- * cannot be parsed safely (see file header).
+ * Split a command into simple commands. Null (fail closed) for what can't be split with confidence: a substitution,
+ * `<`, parentheses, an unterminated quote, an empty sub-command, or a redirect to a file other than /dev/null or a
+ * literal scratch path.
  */
 export function tokenize(command: string, scratch?: Scratch): Segment[] | null {
 	if (hasSubstitution(command)) return null;

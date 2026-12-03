@@ -1,7 +1,5 @@
 /**
- * User-level settings for pi-keeper, read from
- * `<agent dir>/pi-keeper.json` (the same place pi-cc-extensions keeps
- * its settings file):
+ * User-level settings for pi-keeper, read from `<agent dir>/pi-keeper.json`:
  *
  *   { "readOnlyTools": ["web_search", "fetch_content"],
  *     "subagentsFollowAuto": true }
@@ -55,20 +53,11 @@
  * `ccExtensionsPrompt` (default true) says whether the session-start dialog about
  * pi-cc-extensions (see cc-extensions-compat.ts) may open. "Don't ask again" in that dialog
  * sets it to false; it is not in `/keeper`.
- * `commandColors` is how the permission dialog paints a long bash command, under its
- * "full command" label: the theme slots "dim", "muted" or "text", or one of the two
- * syntax values. Unset (the default) means "shell-highlight" when `pi-shell-highlight`
- * is loaded and "dim" when it is not, resolved each time a dialog opens (see
- * `effectiveCommandColors`). "builtin-syntax" is pi's own highlighter — strings,
- * variables, keywords and comments in the theme's syntax colors, the same one the
- * transcript uses for fenced code; it cannot color the name of an external command, and
- * it paints a heredoc body as one string. "shell-highlight" asks `pi-shell-highlight`
- * for a richer renderer (command names, and the inner language of a heredoc); set
- * explicitly without that package it means "dim". A theme's `dim` is often
- * only just readable on a dark background (obsidian-harbor's slate sits at 4.4:1), so a
- * long command reads better as "muted" or as one of the syntax values. A diff preview
- * keeps its added/removed colors. Set by the `/keeper` panel (section "Dialog")
- * and by hand; read once at session start, and live again when the panel changes it.
+ * `commandColors` is how the permission dialog paints a long bash command: a theme slot ("dim", "muted", "text"),
+ * "builtin-syntax" (pi's own highlighter: no command names, a heredoc body is one string) or "shell-highlight"
+ * (`pi-shell-highlight`; "dim" without that package). Unset is "shell-highlight" when the package is loaded, else
+ * "dim", resolved each time a dialog opens (`effectiveCommandColors`). A theme's `dim` can be hard to read, hence
+ * the choice. A diff preview keeps its own colors. Set by the `/keeper` panel or by hand.
  * `subagentThinking` (default "follow") decides a child's thinking level.
  * "role" keeps what the agent file (or a launch) asked for; "follow" runs the
  * child at the higher of its own level and this session's current one, so a
@@ -155,7 +144,7 @@ export const POPUP_MODES: readonly string[] = ["idle", "always", "badge"];
 
 export interface KeeperConfig {
 	readOnlyTools: ReadonlySet<string>;
-	/** Subagents of an auto-mode parent run in auto mode too, while their asks can reach the user (the `/keeper` setting). Default false. */
+	/** Subagents of an auto-mode parent run in auto mode too, while their asks can reach the user (the `/keeper` setting). Default true (false when the file is unusable). */
 	subagentsFollowAuto: boolean;
 	/** Exact-command dialogs offer a persistent project rule (the `/keeper` setting). Default true. */
 	projectExactCommands: boolean;

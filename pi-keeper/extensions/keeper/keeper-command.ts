@@ -1,5 +1,3 @@
-/** The /keeper command. */
-
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { CONFIG_FILE, parseDuration, formatDuration } from "../config.ts";
 import { settingsPanel } from "../settings-panel.ts";
@@ -51,7 +49,6 @@ export function registerKeeperCommand({
 			const text = args.trim();
 			if (text !== "") return setFlowSetting(text, ctx);
 			const settings = flowSettings();
-			// without a UI: the settings as text
 			if (!ctx.hasUI) {
 				const lines = [
 					"pi-keeper settings:",

@@ -45,10 +45,7 @@ export interface LaneState {
 	line: { key: string; line: string } | undefined;
 	/** The one-sentence parent hint about the children this session can launch, memoized the same way. */
 	hint: { key: string; line: string } | undefined;
-	/**
-	 * The request's cwd as a realpath, cached: the cwd gate resolves symlinks, so the
-	 * project rules read and written must be at the same place (`/x/link/..` is not `/x`).
-	 */
+	/** Realpaths of request cwds (realCwdOf). */
 	readonly realCwds: Map<string, string>;
 }
 
@@ -95,11 +92,7 @@ export interface ModeState {
 	/** The note of the switch that produced the current mode ("" when it needs none). */
 	note: string;
 	flashTimer: ReturnType<typeof setTimeout> | undefined;
-	/**
-	 * The working row reads `<icon> <badge> · Working` in plan and auto mode (default mode keeps
-	 * pi's own text), so the mode is in front of you while a run is active. It stays set between
-	 * runs: pi shows it only while streaming. Off by default (`modeWorkingRow`).
-	 */
+	/** Set by syncWorkingMessage, so it undoes only its own text. pi shows the row only while streaming, so it stays set between runs. */
 	workingMessageSet: boolean;
 }
 
@@ -113,11 +106,10 @@ export interface CallsState {
 	readonly running: Map<string, { writes: readonly (string | undefined)[]; modules: readonly string[] }>;
 }
 
-/** What lasts for one run. */
 export interface RunState {
 	/** Set by No: later asks in the same run are rejected without a dialog. */
 	rejectedThisRun: boolean;
-	/** `allowed-tools` grants of the workflow command (prompt template) now running; cleared at agent_end and on the next user input. */
+	/** `allowed-tools` grants of the workflow command (prompt template or skill) now running; cleared at agent_end and on the next user input. */
 	commandGrant: { name: string; rules: ParsedRule[] } | undefined;
 }
 export interface GrantedState {
@@ -129,10 +121,10 @@ export interface GrantedState {
 
 /** Parent only: the grants published for background children. */
 export interface PublicationState {
-	/** Parent only: the session whose grants are published for background children, and what was last written. */
+	/** The session whose grants are published, and (`published`) what was last written. */
 	sessionId: string | undefined;
 	published: string | undefined;
-	/** Parent only: this session's cwd, shared with children as their anchor (child-cwd.ts). */
+	/** This session's cwd, shared with children as their anchor (child-cwd.ts). */
 	cwd: string | undefined;
 }
 export interface ScratchState {
@@ -153,7 +145,6 @@ export interface AsksState {
 	parentAsks: boolean;
 }
 
-/** The dialogs of the session. */
 export interface DialogsState {
 	/** Serializes permission dialogs (parallel tool calls). */
 	queue: Promise<unknown>;

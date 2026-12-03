@@ -1,5 +1,3 @@
-/** What each mode allows, its tools and its status text. */
-
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { ModeRules } from "../rules/types.ts";
 import { ANY_TOOL, BUILTIN_SEARCH_TOOLS, CHILD_PROTOCOL_TOOLS, EXIT_PLAN_TOOL, LAUNCH_TOOLS, READ_TOOLS } from "./tool-names.ts";

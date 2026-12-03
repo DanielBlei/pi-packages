@@ -1,5 +1,3 @@
-/** Wrappers, shells, interpreters, runners and the arity of commands. */
-
 /**
  * Leading env assignments that keep a command read-only (a short allowlist of
  * display and locale variables). Any other assignment makes it not read-only.
@@ -28,10 +26,10 @@ export const WRAPPERS = new Set(["!", "timeout", "time", "nice", "nohup", "stdbu
 export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "mksh", "rbash", "pwsh", "nu"]);
 
 /**
- * Shell reserved words. Never a rememberable root, and a unit whose first word is one is
- * never covered by a remembered prefix: `do python3 x.py` is not `do`.
+ * Shell reserved words. Never a rememberable root, and a unit whose first word is one is never covered by a
+ * remembered prefix: `do python3 x.py` is not `do`. `time` and `!` are not here: they are WRAPPERS, stripped before
+ * a rule is matched (`time npm test` is `npm test`).
  */
-// `time` and `!` are not here: they are WRAPPERS, stripped before a rule is matched (`time npm test` is `npm test`)
 export const SHELL_RESERVED_WORDS = new Set([
 	"{",
 	"}",

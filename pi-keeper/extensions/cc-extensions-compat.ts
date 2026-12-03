@@ -3,7 +3,7 @@
  * every tool row and, while a tool runs, shows only "↳ Pending…", which hides
  * pi-keeper's exit_plan_mode plan above the approval selector. The fix is to list
  * "exit_plan_mode" in `excludeRenderers` of `<agent dir>/pi-cc-extensions.json`,
- * keeping every other setting. At session start index.ts offers that edit in a dialog
+ * keeping every other setting. At session start keeper/flow-settings.ts offers that edit in a dialog
  * when the status is needs-fix, and scripts/exclude_exit_plan_mode.py does the same from a shell.
  *
  * Detection: pi reports the registered slash commands (pi.getCommands()), and
@@ -29,7 +29,6 @@ const PLAN_TOOL = "exit_plan_mode";
  */
 export type CcExtensionsStatus = "absent" | "ok" | "needs-fix" | "unreadable";
 
-/** `<agent dir>/pi-cc-extensions.json`. */
 export function ccSettingsPath(agentDir: string): string {
 	return join(agentDir, CC_SETTINGS_FILE);
 }

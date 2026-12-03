@@ -13,13 +13,6 @@
  *   analyzed recursively. This is an accident guard, not a security
  *   boundary (it can't see inside scripts, aliases, or `make` targets).
  *
- * Tokenizer: quote-aware (single/double quotes, backslash escapes, `#`
- * comments); splits on `;`, `&`, `&&`, `|`, `||`, `|&` and newlines. Rejects
- * (returns null) command substitution, input redirection/heredocs,
- * subshells, unbalanced quotes, and output redirection to anything but the
- * literal /dev/null, an fd duplication (`2>&1`, `2>&-`), or (when a scratch
- * dir is given) a literal absolute path inside it.
- *
  * The code is in bash/. This file re-exports it: scripts/replay.ts loads this
  * path from every tree it compares, older ones included.
  */

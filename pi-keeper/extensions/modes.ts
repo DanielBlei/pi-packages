@@ -1,13 +1,7 @@
 /**
  * Mode definitions and command lists for pi-keeper.
  *
- * Single edit point for modes, permission rules, and every command list
- * (read-only allowlist, dangerous asks, privilege escalation, protected
- * paths). Logic lives in bash/ (command analysis) and rules/
- * (rule evaluation); modes/ is data.
- *
- * Mode prompts are loaded from prompts/*.md so they can be edited without
- * touching extension code.
+ * Single edit point for modes, permission rules and every command list. Prompts are loaded from prompts/*.md.
  *
  * The code is in modes/. This file re-exports it: scripts/replay.ts loads this
  * path from every tree it compares, older ones included.

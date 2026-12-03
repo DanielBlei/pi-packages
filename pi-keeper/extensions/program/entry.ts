@@ -6,7 +6,7 @@
  *
  * This is a security boundary: `P` is read by the permission rules, so every
  * doubt is a refusal. A refusal returns the ORIGINAL text plus a `problem`, so
- * callers see exactly today's input. A command without a `for` loop or a
+ * callers judge the command as typed. A command without a `for` loop or a
  * standalone assignment is returned untouched and without a problem.
  *
  * The expander has its own small lexer (`tokenize` drops the quote context it
@@ -14,11 +14,11 @@
  * must succeed and must split `P` into the same simple commands and words.
  * `cmd < path` (a literal path) is judged as `cat path | cmd`, and a loop over
  * an unquoted glob expands against the cwd when `options.globs` is set.
- * A whole-unit `python3 -c '<script>'` (or `"<script>"` that bash passes on unchanged), `python3 - <<'DELIM'` or `cat <<'DELIM' | python3` (also `python`, `python3.N` and an
- * absolute path to one, with flags `-uBIEsSq`) is replaced by the
- * effect program of `analyzePythonScript` (`cat -- reads; ls -- lists; touch -- writes`). A `-c` script may
- * follow a pipe, whose output it reads as data; the producer stays in the text and is judged like any command, and
- * what the script prints may go only to `head` or `tail`.
+ * An inline python run in one of the forms of python-scan.ts (`python3 -c '<script>'`, `python3 - <<'DELIM'`,
+ * `cat <<'DELIM' | python3`), or a run of a script file, is replaced by the effect program of
+ * `analyzePythonScript` (`cat -- reads; ls -- lists; touch -- writes`). A `-c` script may follow a pipe, whose
+ * output it reads as data; the producer stays in the text and is judged like any command, and what the script
+ * prints may go only to `head` or `tail`.
  */
 
 import { tokenize } from "../bash/tokenizer.ts";
@@ -36,6 +36,7 @@ function loopDirProblem(lexed: Lexed): string | undefined {
 	return word === undefined ? undefined : PROBLEMS.pyDir(word.cooked);
 }
 
+/** The expansion proper: lex, check against `tokenize`, render, place python, check the result. Throws a Refusal on any doubt, except that a script file it can't analyze stays as typed, with `problem`. */
 function expandStrict(
 	source: string,
 	segments: readonly PySegment[],
@@ -51,7 +52,7 @@ function expandStrict(
 	const moves = segments.length > 0 || lexed.units.some((u) => isFileRun(command, u)) ? loopDirProblem(lexed) : undefined;
 	if (moves !== undefined && segments.length > 0) throw new Refusal(moves);
 
-	// Today's tokenizer must see the same simple commands the expander sees.
+	// `tokenize` must see the same simple commands the expander sees.
 	const original = tokenize(command, options.scratch);
 	if (original !== null) {
 		const same =
@@ -87,7 +88,7 @@ function expandStrict(
 
 /**
  * Expand top-level literal assignments and `for` loops of `command` into the
- * text the rules should judge. See the file header and plan D3.
+ * text the rules should judge. See the file header.
  */
 export function expandCommand(command: string, options: ExpandOptions): Program {
 	let segments: PySegment[] = [];

@@ -1,5 +1,3 @@
-/** The entries of /permissions. */
-
 import { type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { patternString } from "../rules/why.ts";
 import { RULES_FILE, parsePattern } from "../project-rules/parse.ts";

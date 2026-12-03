@@ -12,12 +12,12 @@
  * extensions" per parent session (its `registerRequiredChildExtensions`).
  * It is written here directly instead of through a package dependency, so
  * it works whatever order the two extensions load in. The mode is baked
- * into which file the child loads (child-plan.ts / child-default.ts), so it
+ * into which file the child loads (child-plan.ts / child-default.ts / child-auto.ts), so it
  * is fixed per launch and nested children inherit it.
  *
  * Fail closed: a registry we can't read or a session that is already
- * registered by someone else gives no registration, and index.ts then
- * denies the `subagent` tool. Nothing here throws.
+ * registered by someone else gives no registration, and the rules then
+ * deny the `subagent` tool (bridgeInactive). Nothing here throws.
  */
 
 import { realpathSync } from "node:fs";
@@ -58,14 +58,7 @@ export interface BridgeOptions {
 	root?: Record<symbol, unknown>;
 }
 
-/**
- * The child mode that follows a parent mode. An auto parent gets auto
- * children only when `subagentsFollowAuto` is enabled (the `/keeper`
- * setting): child-auto.ts itself falls back to default when the child's
- * asks cannot reach the parent's user (a relay-less child with background
- * asks off), unless the `background-auto-fallback` setting opts it into auto (see
- * relaylessChildMode).
- */
+/** The child mode that follows a parent mode. An auto parent gives auto only with `subagentsFollowAuto`; child-auto.ts may still fall back (relaylessChildMode). */
 export function childModeFor(mode: ModeName, subagentsFollowAuto = false): ChildMode {
 	if (mode === "plan") return "plan";
 	if (mode === "auto" && subagentsFollowAuto) return "auto";

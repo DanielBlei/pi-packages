@@ -27,7 +27,6 @@ export interface TitleSegment {
 	readonly lang?: string;
 }
 
-/** A title line: styled segments; an empty line renders as a blank row. */
 export type TitleLine = readonly TitleSegment[];
 
 /** A dialog title: styled lines for the TUI, flattened text for every other surface. */
@@ -37,7 +36,6 @@ export interface DialogTitle {
 	readonly plain: string;
 }
 
-/** One styled run. Control characters in `text` become visible symbols. */
 export function seg(text: string, style: TitleStyle = "text", lang?: string): TitleSegment {
 	return { text: sanitizeForTerminal(text), style, ...(lang === undefined ? {} : { lang }) };
 }

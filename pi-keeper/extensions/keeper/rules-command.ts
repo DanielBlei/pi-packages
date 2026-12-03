@@ -1,5 +1,3 @@
-/** The /rules command. */
-
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
 import { ensureUserRuleDir, userRuleDir } from "../rulebook.ts";

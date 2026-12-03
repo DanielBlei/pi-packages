@@ -34,7 +34,6 @@ export interface LaneOptions {
 	readonly activeTools: readonly string[];
 }
 
-/** The mutation tools the child actually has, in a stable order. */
 export function mutationToolsOf(activeTools: readonly string[]): string[] {
 	return MUTATION_TOOLS.filter((tool) => activeTools.includes(tool));
 }
@@ -67,10 +66,7 @@ const REJECTED =
 const DECLINED =
 	"The user may approve or decline each ask. If one is declined or goes unanswered, continue without that call: do not retry it or probe variants, and say in your report what you skipped.";
 
-/**
- * The lane line for a subagent child, or "" when the inputs say nothing
- * (a mode with no tools that change anything still gets its read-only lane).
- */
+/** The lane line for a subagent child; plan mode gets its read-only lane. */
 export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: LaneOptions): string {
 	const relayed = relay || parentAsks;
 	const outcome = relay ? REJECTED : DECLINED;

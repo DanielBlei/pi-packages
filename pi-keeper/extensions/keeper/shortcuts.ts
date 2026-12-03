@@ -1,5 +1,3 @@
-/** The shortcuts that cycle the mode. */
-
 import type { ExtensionContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
 import type { ModeName } from "../modes/table.ts";

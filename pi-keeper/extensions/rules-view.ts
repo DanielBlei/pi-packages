@@ -138,7 +138,6 @@ export function renderRuleDetail(theme: RulesTheme, rule: RulebookRule, fired: b
 	return lines;
 }
 
-/** The whole screen for one render: header, list, footer. */
 function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: number, width: number): string[] {
 	const header = `${theme.bold(theme.fg("text", "Rulebook rules"))}${theme.fg("dim", " · behaviour rules that fire on the model's answer; permission rules are /permissions")}`;
 	const body =
