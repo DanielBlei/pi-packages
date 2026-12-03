@@ -122,6 +122,13 @@ export interface AskDeps {
 	saveFetchHostsToProject: (where: { cwd: string }, ui: AskUI, hosts: readonly string[]) => void;
 }
 
+/** How an answer ended: what blocks the call, or nothing. */
+interface Settled {
+	block: ToolCallBlock | undefined | Promise<ToolCallBlock | undefined>;
+}
+
+const ALLOWED: Settled = { block: undefined };
+
 export function createAsk({
 	pi,
 	childMode,
@@ -226,59 +233,8 @@ export function createAsk({
 		}
 	}
 
-	/** Permission dialog for an "ask" decision. Runs serialized. */
-	async function ask(
-		call: ToolCall,
-		decision: Decision,
-		ctx: ExtensionContext,
-		toolCallId: string,
-		subject: AskSubject = selfSubject(ctx),
-		recheck?: () => boolean,
-	): Promise<ToolCallBlock | undefined> {
-		const description = describe(call);
-		const mode = subject.mode;
-		const matcher = decision.rule?.match ?? null;
-		const target = targetOf(call);
-		// A child never uses its own UI (the parent's user can't see it): its
-		// asks are relayed to the parent through the UI relay. A background child
-		// in another process files its ask in the parent's mailbox instead (just
-		// below); when neither way reaches a user, the ask is denied.
-		const relay = subject.relay;
-		// ...except a background child, which asks its parent's user through the parent's mailbox
-		if (
-			subject.ui === undefined &&
-			subject.child &&
-			subject.remote === undefined &&
-			childMode !== undefined &&
-			canAskParent(settingsState.config, getAgentDir())
-		) {
-			return askTheParent(call, decision, ctx, toolCallId, subject);
-		}
-		if (subject.ui === undefined) {
-			logChoice(pi, {
-				toolCallId,
-				tool: call.toolName,
-				mode,
-				target,
-				matcher,
-				options: { primary: [], secondary: [] },
-				choice: null,
-				outcome: "no-ui",
-				waitMs: 0,
-			});
-			if (subject.child)
-				return deny(
-					relaylessChildDeny(
-						description,
-						asksState.parentAsks && backgroundAsksEnabled(settingsState.config) ? "the parent session has ended" : undefined,
-					),
-				);
-			return deny(
-				`"${description}" requires user approval, but no interactive user is available. Do not retry it. Continue with the parts of the task that need no approval, and say in your reply what you needed and why.`,
-			);
-		}
-		const ui: AskUI = subject.ui;
-
+	/** What an ask offers: the options of the dialog, and what each of them would grant. */
+	function offersOf(call: ToolCall, decision: Decision, ctx: ExtensionContext, subject: AskSubject) {
 		// Plain "not read-only" bash asks (default's fallback, plan's
 		// unapprovedBash) explain why and offer to remember the command;
 		// dangerous/secret asks never do, they must keep asking.
@@ -400,6 +356,314 @@ export function createAsk({
 			loopGlobsGrant: loopGlobsOffer,
 			pythonWhileGrant: pythonWhileOffer,
 		});
+		return {
+			notReadOnly,
+			grantText,
+			prefixes,
+			sessionLabel,
+			projectLabel,
+			ladder,
+			exactTokens,
+			exactCommand,
+			exactLabel,
+			projectExactCommandsTokens,
+			projectExactVerbatim,
+			projectExactOffered,
+			grantDirs,
+			hostGrant,
+			gitRoots,
+			runDirs,
+			toolOffer,
+			secretKey,
+			primary,
+			secondary,
+		};
+	}
+
+	/** Answers that allow once, switch the mode, or grant edits, reads, hosts, directories or tools; undefined when the choice is none of them. */
+	function grantAnswer(answer: Answer): Settled | undefined {
+		const { call, ctx, toolCallId, subject, recheck, relay, ui, choice, covered, report } = answer;
+		const { grantDirs, hostGrant, gitRoots, runDirs, toolOffer, secretKey, primary } = answer.offers;
+		if (choice === ALLOW_ONCE) {
+			report(covered ? "covered" : "allow-once");
+			return ALLOWED;
+		}
+		if ((choice === ALLOW_EDITS || choice === ALLOW_EDITS_SHARED) && primary.includes(choice)) {
+			report("allow-edits", { grant: { kind: "edits" } });
+			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("edits"), () => {
+				grantState.edits = true;
+				syncGrants();
+			});
+			refreshStatus(ctx);
+			ui.notify(
+				"Edits in the working directory allowed for this session (until /new, /resume, fork or exit). Protected paths, outside paths and secrets still ask.",
+				"info",
+			);
+			return ALLOWED;
+		}
+		if ((choice === ALLOW_LOOP_GLOBS || choice === ALLOW_LOOP_GLOBS_SHARED) && primary.includes(choice)) {
+			report("remember-session", { remembered: "loops over globs", scope: "session", grant: { kind: "loop-globs" } });
+			shareGrant(relay?.grantLoopGlobs === undefined ? undefined : () => relay.grantLoopGlobs?.(), () => {
+				grantState.grants.allowLoopGlobs();
+				syncGrants();
+			});
+			ui.notify(
+				"Loops over globs allowed for this session (read-only bodies; a match starting with '-', a write or cd earlier in the command, and the scratch dir still ask). /permissions lists and removes it.",
+				"info",
+			);
+			return ALLOWED;
+		}
+		if ((choice === ALLOW_PYTHON_WHILE || choice === ALLOW_PYTHON_WHILE_SHARED) && primary.includes(choice)) {
+			report("remember-session", { remembered: "python while loops", scope: "session", grant: { kind: "python-while" } });
+			shareGrant(relay?.grantPythonWhile === undefined ? undefined : () => relay.grantPythonWhile?.(), () => {
+				grantState.grants.allowPythonWhile();
+				syncGrants();
+			});
+			ui.notify(
+				"Python `while` loops allowed for this session (a loop may not end or may fill memory; everything else the script does is still judged). /permissions lists and removes it.",
+				"info",
+			);
+			return ALLOWED;
+		}
+		if (choice === SWITCH_TO_AUTO) {
+			report("switch-auto");
+			switchMode("auto", ctx);
+			return ALLOWED;
+		}
+		if (choice === ALLOW_OUTSIDE_READS) {
+			report("outside-reads", { grant: { kind: "outside-reads" } });
+			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("outsideReads"), () => {
+				grantState.grants.allowOutsideReads();
+				syncGrants();
+			});
+			ui.notify("Reads outside the working directory allowed for this session. Secrets still ask.", "info");
+			return ALLOWED;
+		}
+		if (grantDirs !== undefined && choice === readGrantLabel(grantDirs)) {
+			report("outside-read-dirs", { grant: { kind: "read-dirs", dirs: grantDirs } });
+			shareGrant(relay?.grantReadDirs === undefined ? undefined : () => relay.grantReadDirs?.(grantDirs), () => addReadDirs(grantDirs));
+			ui.notify(
+				`Reads from ${grantDirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ")} allowed for this session. Secrets still ask; /permissions lists and removes it.`,
+				"info",
+			);
+			return ALLOWED;
+		}
+		if (grantDirs !== undefined && settingsState.config.projectReadApprovals && choice === projectReadGrantLabel(grantDirs)) {
+			report("project-read-approvals");
+			saveReadDirsToProject(subject, ui, grantDirs);
+			return ALLOWED;
+		}
+		if (hostGrant !== undefined && choice === fetchGrantLabel(hostGrant)) {
+			report("fetch-hosts");
+			shareGrant(relay?.grantFetchHosts === undefined ? undefined : () => relay.grantFetchHosts?.(hostGrant), () =>
+				addFetchHosts(hostGrant),
+			);
+			ui.notify(
+				`Fetches (curl/wget GET) from ${hostGrant.map((h) => sanitizeForTerminal(h)).join(", ")} allowed for this session; /permissions lists and removes it.`,
+				"info",
+			);
+			return ALLOWED;
+		}
+		if (hostGrant !== undefined && settingsState.config.projectCommandApprovals && choice === projectFetchGrantLabel(hostGrant)) {
+			report("project-fetch-hosts");
+			saveFetchHostsToProject(subject, ui, hostGrant);
+			return ALLOWED;
+		}
+		if (secretKey !== undefined && choice === secretGrantLabel(call.toolName)) {
+			const covered = call.toolName === "bash" || call.toolName === "powershell" ? "this exact command" : `${call.toolName} on this path`;
+			report("remember-session", { remembered: `${covered}, for the secret it touches`, scope: "session", grant: { kind: "secret-call" } });
+			shareGrant(relay?.grantSecretCalls === undefined ? undefined : () => relay.grantSecretCalls?.([secretKey]), () =>
+				addSecretCalls([secretKey]),
+			);
+			return ALLOWED;
+		}
+		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
+			report("remember-session", {
+				remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`,
+				scope: "session",
+				grant: { kind: "run-dirs", dirs: runDirs },
+			});
+			shareGrant(relay?.grantRunDirs === undefined ? undefined : () => relay.grantRunDirs?.(runDirs), () => addRunDirs(runDirs));
+			ui.notify(
+				`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`,
+				"info",
+			);
+			// judged again: the rest of the command may still need an answer
+			const again = decide(call, ctx, subject);
+			return again.action === "allow" ? ALLOWED : { block: ask(call, again, ctx, toolCallId, subject, recheck) };
+		}
+		if (gitRoots !== undefined && choice === gitGrantLabel(gitRoots)) {
+			report("remember-session", {
+				remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`,
+				scope: "session",
+				grant: { kind: "git-dirs", dirs: gitRoots },
+			});
+			shareGrant(relay?.grantGitRepos === undefined ? undefined : () => relay.grantGitRepos?.(gitRoots), () => addGitRepos(gitRoots));
+			ui.notify(
+				`Git allowed in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session. Dangerous git commands still ask.`,
+				"info",
+			);
+			// judged again: the rest of the command may still need an answer
+			const again = decide(call, ctx, subject);
+			return again.action === "allow" ? ALLOWED : { block: ask(call, again, ctx, toolCallId, subject, recheck) };
+		}
+		if (toolOffer !== undefined && choice === toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child)) {
+			report("remember-session", { remembered: toolOffer.key, scope: "session" });
+			shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(toolOffer.key), () => addToolGrant(toolOffer.key));
+			ui.notify(
+				`Allowed for this session: ${toolOffer.key}${subject.child ? " (the parent and its subagents too)" : " (its subagents too)"}. /permissions lists and removes it.`,
+				"info",
+			);
+			return ALLOWED;
+		}
+		if (
+			toolOffer !== undefined &&
+			settingsState.config.projectCommandApprovals &&
+			choice === projectToolGrantLabel(toolOffer.key, toolOffer.risky)
+		) {
+			report("remember-project", { remembered: toolOffer.key, scope: "project" });
+			saveToolToProject(subject, ui, toolOffer.key, relay);
+			return ALLOWED;
+		}
+		return undefined;
+	}
+
+	/** Answers that remember the command; undefined when the choice is none of them. */
+	function commandAnswer(answer: Answer): Settled | undefined {
+		const { call, subject, ui, choice, report } = answer;
+		const {
+			prefixes,
+			sessionLabel,
+			projectLabel,
+			exactTokens,
+			exactCommand,
+			exactLabel,
+			projectExactCommandsTokens,
+			projectExactVerbatim,
+			projectExactOffered,
+		} = answer.offers;
+		if (choice === exactLabel && exactCommand) {
+			const command = commandOf(call.input);
+			// redacted before it is cut: a cut inside a quoted secret would leave a half that no rule can see
+			const shown = redactCommand(command);
+			report("remember-session", {
+				remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`,
+				scope: "session",
+				grant: { kind: "exact", ...(exactTokens === undefined ? {} : { tokens: true as const }) },
+			});
+			if (exactTokens === undefined) rememberVerbatim(command);
+			else rememberForSession([{ tokens: exactTokens, exact: true }]);
+			ui.notify(
+				"Allowed for this session: this exact command, character for character. Plan mode still asks; /permissions lists and removes it.",
+				"warning",
+			);
+			return ALLOWED;
+		}
+		if (choice === PROJECT_EXACT && projectExactOffered) {
+			const shown = redactCommand(commandOf(call.input));
+			report("remember-project", { remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`, scope: "project" });
+			if (projectExactCommandsTokens !== undefined) saveToProject(subject, ui, [{ tokens: projectExactCommandsTokens, exact: true }]);
+			else if (projectExactVerbatim !== undefined) saveVerbatimToProject(subject, ui, projectExactVerbatim);
+			return ALLOWED;
+		}
+		if (choice !== undefined && choice === sessionLabel && prefixes !== undefined) {
+			report("remember-session", {
+				remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "),
+				scope: "session",
+				grant: { kind: "prefixes", prefixes },
+			});
+			// Accepted with the Enter that chose the option — no second prompt.
+			rememberForSession(prefixes.map((tokens) => ({ tokens, exact: false })));
+			// The list is shared with plan mode: say so, since a remembered
+			// command that writes (`git commit`) then runs there unasked too
+			ui.notify(
+				`Allowed for this session: ${prefixes.map((p) => p.join(" ")).join(", ")}\nThis also runs without asking in plan mode; /permissions lists it.`,
+				"warning",
+			);
+			return ALLOWED;
+		}
+		if (choice !== undefined && choice === projectLabel && prefixes !== undefined) {
+			report("remember-project", { remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "), scope: "project" });
+			saveToProject(
+				subject,
+				ui,
+				prefixes.map((tokens) => ({ tokens, exact: false })),
+			);
+			return ALLOWED;
+		}
+		return undefined;
+	}
+
+	/** What the dialog was answered with, for the functions that act on it. */
+	interface Answer {
+		call: ToolCall;
+		ctx: ExtensionContext;
+		toolCallId: string;
+		subject: AskSubject;
+		recheck: (() => boolean) | undefined;
+		relay: AskSubject["relay"];
+		ui: AskUI;
+		choice: string | undefined;
+		covered: boolean;
+		report: (outcome: ChoiceOutcome, extra?: Partial<ChoiceEvent>) => void;
+		offers: ReturnType<typeof offersOf>;
+	}
+
+	/** Permission dialog for an "ask" decision. Runs serialized. */
+	async function ask(
+		call: ToolCall,
+		decision: Decision,
+		ctx: ExtensionContext,
+		toolCallId: string,
+		subject: AskSubject = selfSubject(ctx),
+		recheck?: () => boolean,
+	): Promise<ToolCallBlock | undefined> {
+		const description = describe(call);
+		const mode = subject.mode;
+		const matcher = decision.rule?.match ?? null;
+		const target = targetOf(call);
+		// A child never uses its own UI (the parent's user can't see it): its
+		// asks are relayed to the parent through the UI relay. A background child
+		// in another process files its ask in the parent's mailbox instead (just
+		// below); when neither way reaches a user, the ask is denied.
+		const relay = subject.relay;
+		// ...except a background child, which asks its parent's user through the parent's mailbox
+		if (
+			subject.ui === undefined &&
+			subject.child &&
+			subject.remote === undefined &&
+			childMode !== undefined &&
+			canAskParent(settingsState.config, getAgentDir())
+		) {
+			return askTheParent(call, decision, ctx, toolCallId, subject);
+		}
+		if (subject.ui === undefined) {
+			logChoice(pi, {
+				toolCallId,
+				tool: call.toolName,
+				mode,
+				target,
+				matcher,
+				options: { primary: [], secondary: [] },
+				choice: null,
+				outcome: "no-ui",
+				waitMs: 0,
+			});
+			if (subject.child)
+				return deny(
+					relaylessChildDeny(
+						description,
+						asksState.parentAsks && backgroundAsksEnabled(settingsState.config) ? "the parent session has ended" : undefined,
+					),
+				);
+			return deny(
+				`"${description}" requires user approval, but no interactive user is available. Do not retry it. Continue with the parts of the task that need no approval, and say in your reply what you needed and why.`,
+			);
+		}
+		const ui: AskUI = subject.ui;
+
+		const offers = offersOf(call, decision, ctx, subject);
+		const { notReadOnly, primary, secondary } = offers;
 
 		// the claims come from the same expanded text the rules judged (bashWhy); the title below stays the typed command
 		const why = notReadOnly ? bashWhy(commandOf(call.input), pathContext(ctx, subject), coverSources(ctx, subject)) : [];
@@ -484,147 +748,9 @@ export function createAsk({
 			});
 		};
 
-		if (choice === ALLOW_ONCE) {
-			report(covered ? "covered" : "allow-once");
-			return undefined;
-		}
-		if ((choice === ALLOW_EDITS || choice === ALLOW_EDITS_SHARED) && primary.includes(choice)) {
-			report("allow-edits", { grant: { kind: "edits" } });
-			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("edits"), () => {
-				grantState.edits = true;
-				syncGrants();
-			});
-			refreshStatus(ctx);
-			ui.notify(
-				"Edits in the working directory allowed for this session (until /new, /resume, fork or exit). Protected paths, outside paths and secrets still ask.",
-				"info",
-			);
-			return undefined;
-		}
-		if ((choice === ALLOW_LOOP_GLOBS || choice === ALLOW_LOOP_GLOBS_SHARED) && primary.includes(choice)) {
-			report("remember-session", { remembered: "loops over globs", scope: "session", grant: { kind: "loop-globs" } });
-			shareGrant(relay?.grantLoopGlobs === undefined ? undefined : () => relay.grantLoopGlobs?.(), () => {
-				grantState.grants.allowLoopGlobs();
-				syncGrants();
-			});
-			ui.notify(
-				"Loops over globs allowed for this session (read-only bodies; a match starting with '-', a write or cd earlier in the command, and the scratch dir still ask). /permissions lists and removes it.",
-				"info",
-			);
-			return undefined;
-		}
-		if ((choice === ALLOW_PYTHON_WHILE || choice === ALLOW_PYTHON_WHILE_SHARED) && primary.includes(choice)) {
-			report("remember-session", { remembered: "python while loops", scope: "session", grant: { kind: "python-while" } });
-			shareGrant(relay?.grantPythonWhile === undefined ? undefined : () => relay.grantPythonWhile?.(), () => {
-				grantState.grants.allowPythonWhile();
-				syncGrants();
-			});
-			ui.notify(
-				"Python `while` loops allowed for this session (a loop may not end or may fill memory; everything else the script does is still judged). /permissions lists and removes it.",
-				"info",
-			);
-			return undefined;
-		}
-		if (choice === SWITCH_TO_AUTO) {
-			report("switch-auto");
-			switchMode("auto", ctx);
-			return undefined;
-		}
-		if (choice === ALLOW_OUTSIDE_READS) {
-			report("outside-reads", { grant: { kind: "outside-reads" } });
-			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("outsideReads"), () => {
-				grantState.grants.allowOutsideReads();
-				syncGrants();
-			});
-			ui.notify("Reads outside the working directory allowed for this session. Secrets still ask.", "info");
-			return undefined;
-		}
-		if (grantDirs !== undefined && choice === readGrantLabel(grantDirs)) {
-			report("outside-read-dirs", { grant: { kind: "read-dirs", dirs: grantDirs } });
-			shareGrant(relay?.grantReadDirs === undefined ? undefined : () => relay.grantReadDirs?.(grantDirs), () => addReadDirs(grantDirs));
-			ui.notify(
-				`Reads from ${grantDirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ")} allowed for this session. Secrets still ask; /permissions lists and removes it.`,
-				"info",
-			);
-			return undefined;
-		}
-		if (grantDirs !== undefined && settingsState.config.projectReadApprovals && choice === projectReadGrantLabel(grantDirs)) {
-			report("project-read-approvals");
-			saveReadDirsToProject(subject, ui, grantDirs);
-			return undefined;
-		}
-		if (hostGrant !== undefined && choice === fetchGrantLabel(hostGrant)) {
-			report("fetch-hosts");
-			shareGrant(relay?.grantFetchHosts === undefined ? undefined : () => relay.grantFetchHosts?.(hostGrant), () =>
-				addFetchHosts(hostGrant),
-			);
-			ui.notify(
-				`Fetches (curl/wget GET) from ${hostGrant.map((h) => sanitizeForTerminal(h)).join(", ")} allowed for this session; /permissions lists and removes it.`,
-				"info",
-			);
-			return undefined;
-		}
-		if (hostGrant !== undefined && settingsState.config.projectCommandApprovals && choice === projectFetchGrantLabel(hostGrant)) {
-			report("project-fetch-hosts");
-			saveFetchHostsToProject(subject, ui, hostGrant);
-			return undefined;
-		}
-		if (secretKey !== undefined && choice === secretGrantLabel(call.toolName)) {
-			const covered = call.toolName === "bash" || call.toolName === "powershell" ? "this exact command" : `${call.toolName} on this path`;
-			report("remember-session", { remembered: `${covered}, for the secret it touches`, scope: "session", grant: { kind: "secret-call" } });
-			shareGrant(relay?.grantSecretCalls === undefined ? undefined : () => relay.grantSecretCalls?.([secretKey]), () =>
-				addSecretCalls([secretKey]),
-			);
-			return undefined;
-		}
-		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
-			report("remember-session", {
-				remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`,
-				scope: "session",
-				grant: { kind: "run-dirs", dirs: runDirs },
-			});
-			shareGrant(relay?.grantRunDirs === undefined ? undefined : () => relay.grantRunDirs?.(runDirs), () => addRunDirs(runDirs));
-			ui.notify(
-				`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`,
-				"info",
-			);
-			// judged again: the rest of the command may still need an answer
-			const again = decide(call, ctx, subject);
-			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
-		}
-		if (gitRoots !== undefined && choice === gitGrantLabel(gitRoots)) {
-			report("remember-session", {
-				remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`,
-				scope: "session",
-				grant: { kind: "git-dirs", dirs: gitRoots },
-			});
-			shareGrant(relay?.grantGitRepos === undefined ? undefined : () => relay.grantGitRepos?.(gitRoots), () => addGitRepos(gitRoots));
-			ui.notify(
-				`Git allowed in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session. Dangerous git commands still ask.`,
-				"info",
-			);
-			// judged again: the rest of the command may still need an answer
-			const again = decide(call, ctx, subject);
-			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
-		}
-		if (toolOffer !== undefined && choice === toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child)) {
-			report("remember-session", { remembered: toolOffer.key, scope: "session" });
-			shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(toolOffer.key), () => addToolGrant(toolOffer.key));
-			ui.notify(
-				`Allowed for this session: ${toolOffer.key}${subject.child ? " (the parent and its subagents too)" : " (its subagents too)"}. /permissions lists and removes it.`,
-				"info",
-			);
-			return undefined;
-		}
-		if (
-			toolOffer !== undefined &&
-			settingsState.config.projectCommandApprovals &&
-			choice === projectToolGrantLabel(toolOffer.key, toolOffer.risky)
-		) {
-			report("remember-project", { remembered: toolOffer.key, scope: "project" });
-			saveToolToProject(subject, ui, toolOffer.key, relay);
-			return undefined;
-		}
+		const answer: Answer = { call, ctx, toolCallId, subject, recheck, relay, ui, choice, covered, report, offers };
+		const granted = grantAnswer(answer);
+		if (granted !== undefined) return granted.block;
 		if (choice === REJECT_WITH_FEEDBACK) {
 			const feedback = (await ui.input("What should pi do instead? (empty: just say no)"))?.trim();
 			// With feedback the agent continues with it; without, a plain reject
@@ -633,63 +759,16 @@ export function createAsk({
 				return deny(`The user rejected "${description}" and said: ${feedback}\nFollow this instead of retrying the same call.`);
 			}
 		}
-		if (choice === OTHER_PATTERN && ladder !== undefined) {
-			const saved = await patternFlow(subject, ui, grantText, ladder, toolCallId);
+		if (choice === OTHER_PATTERN && offers.ladder !== undefined) {
+			const saved = await patternFlow(subject, ui, offers.grantText, offers.ladder, toolCallId);
 			if (saved !== undefined) {
 				report("pattern-flow", saved);
 				return undefined;
 			}
 			// Esc in the picker falls through to the reject below
 		}
-		if (choice === exactLabel && exactCommand) {
-			const command = commandOf(call.input);
-			// redacted before it is cut: a cut inside a quoted secret would leave a half that no rule can see
-			const shown = redactCommand(command);
-			report("remember-session", {
-				remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`,
-				scope: "session",
-				grant: { kind: "exact", ...(exactTokens === undefined ? {} : { tokens: true as const }) },
-			});
-			if (exactTokens === undefined) rememberVerbatim(command);
-			else rememberForSession([{ tokens: exactTokens, exact: true }]);
-			ui.notify(
-				"Allowed for this session: this exact command, character for character. Plan mode still asks; /permissions lists and removes it.",
-				"warning",
-			);
-			return undefined;
-		}
-		if (choice === PROJECT_EXACT && projectExactOffered) {
-			const shown = redactCommand(commandOf(call.input));
-			report("remember-project", { remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`, scope: "project" });
-			if (projectExactCommandsTokens !== undefined) saveToProject(subject, ui, [{ tokens: projectExactCommandsTokens, exact: true }]);
-			else if (projectExactVerbatim !== undefined) saveVerbatimToProject(subject, ui, projectExactVerbatim);
-			return undefined;
-		}
-		if (choice !== undefined && choice === sessionLabel && prefixes !== undefined) {
-			report("remember-session", {
-				remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "),
-				scope: "session",
-				grant: { kind: "prefixes", prefixes },
-			});
-			// Accepted with the Enter that chose the option — no second prompt.
-			rememberForSession(prefixes.map((tokens) => ({ tokens, exact: false })));
-			// The list is shared with plan mode: say so, since a remembered
-			// command that writes (`git commit`) then runs there unasked too
-			ui.notify(
-				`Allowed for this session: ${prefixes.map((p) => p.join(" ")).join(", ")}\nThis also runs without asking in plan mode; /permissions lists it.`,
-				"warning",
-			);
-			return undefined;
-		}
-		if (choice !== undefined && choice === projectLabel && prefixes !== undefined) {
-			report("remember-project", { remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "), scope: "project" });
-			saveToProject(
-				subject,
-				ui,
-				prefixes.map((tokens) => ({ tokens, exact: false })),
-			);
-			return undefined;
-		}
+		const remembered = commandAnswer(answer);
+		if (remembered !== undefined) return remembered.block;
 		// No, Esc, or aborted
 		report("reject");
 		// a background child's No ends that call only: it has no run of the parent's to stop
