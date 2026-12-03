@@ -67,6 +67,15 @@ export const MATCHER_KIND: Record<Matcher, MatcherKind> = {
  */
 const SECRET_SCANNERS: ReadonlySet<Matcher> = new Set<Matcher>(["secretBash", "secretSearch", "secretUpload"]);
 
+/** What every mode holds a script to as it does a command: the other hazard checks matter only where unread code runs. */
+const PYTHON_EVERYWHERE: ReadonlySet<Matcher> = new Set<Matcher>([
+	"dangerousBash",
+	"privilegedBash",
+	"projectAsk",
+	"projectDeny",
+	...SECRET_SCANNERS,
+]);
+
 /**
  * Checks that judge a target the typed text can't name (`rm -rf cw$n`, `grep -r x $p`): after a plain shell
  * expansion they read only the expanded text, which says exactly what runs.
@@ -227,8 +236,8 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 			// the negation of the expanded allow matchers, so it cannot drift from them
 			return call.toolName === "bash" && !allowMatches("readOnlyBash", call, ctx, seam) && !allowMatches("rememberedBash", call, ctx, seam);
 		case "scanner": {
-			// default and plan ask for unread python anyway; auto needs to be told what it does
-			if ((seam.everywhere || matcher === "dangerousBash") && seam.python().some((line) => body(matcher, line, ctx))) return true;
+			// default and plan ask for unread python anyway, unless a rule covers it; auto needs to be told what it does
+			if ((seam.everywhere || PYTHON_EVERYWHERE.has(matcher)) && seam.python().some((line) => body(matcher, line, ctx))) return true;
 			const p = seam.hazard();
 			if (p?.plain === true && JUDGED_EXPANDED.has(matcher)) return body(matcher, p.call, ctx);
 			if (body(matcher, call, ctx)) return true;

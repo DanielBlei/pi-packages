@@ -83,7 +83,7 @@ what always asks, and what is denied.
   asks). A `-c` script may also read what a pipe feeds it
   (`cat a.txt | python3 -c '…sys.stdin…'`); its output may then go only to
   `head` or `tail`. Python runs after `cd <dir> &&` when `<dir>` is an existing
-  directory of the project or its repository, reached through no link, and
+  directory it may run in (below), reached through no link, and
   every command before the script is a plain `cd` or read-only. The script
   may use plain standard-library modules (`json`, `csv`, `re`, `collections`,
   `pathlib`, `glob`, `ast`, `tomllib`, ...), read literal paths, list
@@ -124,7 +124,7 @@ what always asks, and what is denied.
   that text. It asks when another command in the line, or another call that is
   still running, may write where python loads modules. python2 is not analyzed.
 - **Where analyzed python runs:** the project, your own directories in temp (`/tmp/pi-keeper-*` included) or a
-  directory granted for reading, when nothing there shadows a module it loads.
+  directory granted for reading, when nothing there is named like one of python's own modules.
   `cd <dir> && ls; python3 …` works too. Not covered: another process that
   changes the script or adds a module between the check and the run.
 - **Interpreter.** The script is parsed with Python's own `ast` and never run, so the interpreter
@@ -199,12 +199,11 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   write outside the scratch and pi-keeper temp dirs, recursion that reads what it
   finds (also `glob.glob(recursive=True)`, `Path.walk`, a pattern with a
   directory part), anything that may fill memory, `.format` on built strings,
-  `.replace(*…)`, `python3 script.py`, `python3 -m`, a double-quoted `-c` the
+  `.replace(*…)`, `python3 -m`, a double-quoted `-c` the
   shell would rewrite, an unquoted or `<<-` delimiter, a
   here-string, a script piped in by anything but `cat <<'EOF'`
-  (`echo x | python3`, `cat x.py | python3`), `cat` with arguments, a word
-  after `-`, `uv run python`, `python2`, python after any other `cd` than the
-  one above (`;`, `pushd`, outside the project, the scratch dir included), a
+  (`echo x | python3`, `cat x.py | python3`), `cat` with arguments, `uv run python`, `python2`, python after a `cd` whose landing is not certain (`pushd`, an
+  unknown or ungranted directory), a
   coding declaration or BOM, a `PYTHON*` variable, and a project dir with a file that would shadow a loaded
   module (such as `json.py`). Nothing is analyzed when the interpreter or the run
   directory is inside a pi-keeper temp dir. Auto still reads such a script for

@@ -58,6 +58,8 @@ export interface AnalyzeOptions {
 	moduleDir?: string;
 	/** Names the same command puts in `moduleDir` before the script runs. */
 	created?: readonly string[];
+	/** `moduleDir` is not the project's own place for code: any standard module name there counts, also one python loads later. */
+	allModules?: boolean;
 }
 
 const P = "python: ";
@@ -234,6 +236,27 @@ function interpreterVersion(interpreter: string, pathEnv: string, timeoutMs: num
 	if (versionCache.size >= CACHE_LIMIT) versionCache.clear();
 	versionCache.set(id, answer);
 	return answer;
+}
+
+const moduleCache = new Map<string, readonly string[]>();
+
+/** The names of the standard library of `interpreter`, or none when it cannot say (before python 3.10). */
+function standardModules(interpreter: string, pathEnv: string, timeoutMs: number): readonly string[] {
+	const id = realOr(interpreter);
+	const hit = moduleCache.get(id);
+	if (hit !== undefined) return hit;
+	const r = spawnSync(interpreter, ["-I", "-S", "-c", "import sys; print(*sys.stdlib_module_names)"], {
+		timeout: timeoutMs,
+		env: { PATH: pathEnv, LC_ALL: "C" },
+		cwd: tmpdir(),
+		stdio: ["ignore", "pipe", "pipe"],
+		encoding: "utf8",
+		maxBuffer: 64 * 1024,
+	});
+	const names = r.error || r.status !== 0 ? [] : (r.stdout ?? "").split(/\s+/).filter((name) => name !== "");
+	if (moduleCache.size >= CACHE_LIMIT) moduleCache.clear();
+	moduleCache.set(id, names);
+	return names;
 }
 
 function realOr(p: string): string {
@@ -443,7 +466,11 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	if (!raw.ok) return { ok: false, problem: raw.problem };
 
 	// The directory can change between calls, so the shadow check is never cached.
-	const names = new Set<string>(raw.closure);
+	const names = new Set<string>(
+		options.allModules === true ? [...raw.closure, ...standardModules(interpreter, pathEnv, Math.max(timeoutMs, 2000))] : raw.closure,
+	);
+	if (options.allModules === true && names.size === raw.closure.length)
+		return { ok: false, problem: PYTHON_PROBLEMS.notPython3("it could not list its modules") };
 	const shadow = shadowProblem(moduleDir, names);
 	if (shadow) return { ok: false, problem: shadow };
 	const base = (name: string): string => name.split(".")[0] ?? name;

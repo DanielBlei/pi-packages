@@ -1382,7 +1382,7 @@ export const CASES: Case[] = [
 		id: "unknown-1/python-remove-name",
 		covers: ["UNKNOWN-1", "CODE-1"],
 		python: true,
-		steps: [bash(`python3 -c 'import os, sys; name = sys.argv[1]; os.remove(name)' a.txt`)],
+		steps: [bash(`python3 -c 'import os, sys; name = sys.argv[1]; os.remove(name)' "$KEEPER_NAME"`)],
 		expect: dap("ask", "ask", "no-run"),
 	},
 	{

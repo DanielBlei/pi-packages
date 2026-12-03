@@ -250,6 +250,11 @@ function isDangerousGit(args: string[]): boolean {
 			return rest.some((a) => /^--prune=(now|all)$/.test(a));
 		case "worktree":
 			return rest[0] === "remove";
+		case "rebase":
+			// finishing or leaving one that has started asks nothing new
+			return !hasAny(rest, ["--continue", "--abort", "--skip", "--quit", "--edit-todo", "--show-current-patch"]);
+		case "update-ref":
+			return hasAny(rest, ["-d", "--delete", "--stdin"]);
 		case "commit":
 			return rest.includes("--amend");
 		case "branch":

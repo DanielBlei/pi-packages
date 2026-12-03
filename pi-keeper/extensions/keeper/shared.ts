@@ -120,7 +120,7 @@ export const PLAN_ABORTED_TEXT =
 
 /** One sentence on how edits behave after approval, by the mode the plan runs in. */
 export const APPROVED_MODE_NOTE: Record<"auto" | "default", string> = {
-	auto: "Edits and commands run without asking; only dangerous commands, protected paths, outside-the-project changes and secrets still ask.",
+	auto: "Edits and commands run without asking; only dangerous commands, protected paths, outside-the-project changes and commands, and secrets still ask.",
 	default: "Each file edit or command outside the pre-approved ones shows the user a prompt; that is expected, so keep going.",
 };
 

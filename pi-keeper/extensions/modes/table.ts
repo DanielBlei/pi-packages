@@ -219,7 +219,7 @@ export const MODE_ANNOUNCEMENTS: Record<ModeName, string> = {
 export const MODE_CHANGE_NOTICES: Record<ModeName, string> = {
 	default:
 		"default mode: file edits and non-read-only bash now ask the user (a permission dialog is shown). Plan-mode and earlier permission instructions no longer apply. Continue the task.",
-	auto: "auto mode: file edits and bash now run without asking; only dangerous commands, protected paths, changes outside the working directory and secrets still ask. Plan-mode and earlier permission restrictions no longer apply. Continue the task.",
+	auto: "auto mode: file edits and bash now run without asking; only dangerous commands, protected paths, changes and commands outside the working directory and secrets still ask. Plan-mode and earlier permission restrictions no longer apply. Continue the task.",
 	plan: "plan mode: read-only research. Write the plan to the plan file, then call exit_plan_mode. Commands that are not read-only ask the user: use them only to gather context. Dangerous commands are denied: put them in the plan.",
 };
 

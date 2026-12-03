@@ -1219,7 +1219,7 @@ export const ENTRIES: Entry[] = [
 		covers: ["SEC-1", "CODE-1"],
 		command: () => "python3 -c 'print(open(\".env\").read())'",
 		expect: {
-			default: x("ask", "fallback", /^Why: python: the run directory cannot be read\./),
+			default: x("ask", "secretBash", /^Why: python: the run directory cannot be read\./),
 			auto: x("ask", "secretBash", /^Why: python: the run directory cannot be read\./),
 			plan: x("ask", "unapprovedBash", /^Why: python: the run directory cannot be read\./),
 		},
@@ -1354,7 +1354,7 @@ export const ENTRIES: Entry[] = [
 		covers: ["SEC-1", "CODE-1"],
 		command: () => 'python3 -c \'import zipfile; print(zipfile.ZipFile("a.zip").read(".env"))\'',
 		expect: {
-			default: x("ask", "fallback", /zipfile\.ZipFile may only be bound to a name/),
+			default: x("ask", "secretBash", /zipfile\.ZipFile may only be bound to a name/),
 			auto: x("ask", "secretBash", /zipfile\.ZipFile may only be bound to a name/),
 			plan: x("ask", "unapprovedBash", /zipfile\.ZipFile may only be bound to a name/),
 		},
@@ -1749,7 +1749,7 @@ export const ENTRIES: Entry[] = [
 		covers: ["SEC-1", "CODE-1"],
 		command: () => "cat <<'EOF' | python3\nprint(open('.env').read())\nEOF",
 		expect: {
-			default: x("ask", "fallback", /^Why: python: the run directory cannot be read\./),
+			default: x("ask", "secretBash", /^Why: python: the run directory cannot be read\./),
 			auto: x("ask", "secretBash", /^Why: python: the run directory cannot be read\./),
 			plan: x("ask", "unapprovedBash", /^Why: python: the run directory cannot be read\./),
 		},
@@ -1849,7 +1849,7 @@ export const ENTRIES: Entry[] = [
 		covers: ["SEC-1", "CODE-1"],
 		command: () => "python3 -c 'import os; os.chdir(input()); print(open(\".netrc\").read())'",
 		expect: {
-			default: x("ask", "fallback", /^Why: python: os\.chdir is not on the allow-list\./),
+			default: x("ask", "secretBash", /^Why: python: os\.chdir is not on the allow-list\./),
 			auto: x("ask", "secretBash", /^Why: python: os\.chdir is not on the allow-list\./),
 			plan: x("ask", "unapprovedBash", /^Why: python: os\.chdir is not on the allow-list\./),
 		},
@@ -1872,7 +1872,7 @@ export const ENTRIES: Entry[] = [
 		covers: ["SEC-1", "CODE-1"],
 		command: () => 'cd "$KEEPER_NOWHERE" && python3 -c \'print(open(".netrc").read())\'',
 		expect: {
-			default: x("ask", "fallback", /^(Why|Needs approval): /),
+			default: x("ask", "secretBash", /^(Why|Needs approval): /),
 			auto: x("ask", "secretBash", /^(Why|Needs approval): /),
 			plan: x("ask", "unapprovedBash", /^(Why|Needs approval): /),
 		},
@@ -1895,7 +1895,7 @@ export const ENTRIES: Entry[] = [
 		covers: ["SEC-1", "CODE-1"],
 		command: () => 'env -C "$KEEPER_NOWHERE" python3 -c \'print(open(".netrc").read())\'',
 		expect: {
-			default: x("ask", "fallback", /^(Why|Needs approval): /),
+			default: x("ask", "secretBash", /^(Why|Needs approval): /),
 			auto: x("ask", "secretBash", /^(Why|Needs approval): /),
 			plan: x("ask", "unapprovedBash", /^(Why|Needs approval): /),
 		},

@@ -226,9 +226,10 @@ test("git program-running forms are never covered by a remembered prefix (S6)", 
 		assert.notEqual(decide("default", "bash", bash(command), remembered), "allow", command);
 		assert.notEqual(decide("plan", "bash", bash(command), remembered), "allow", command);
 	}
-	// guard: the remembered rebase still covers a plain rebase
-	assert.equal(decide("default", "bash", bash("git rebase main"), [["git", "rebase"]]), "allow");
-	assert.equal(decide("plan", "bash", bash("git rebase main"), [["git", "rebase"]]), "allow");
+	// rewriting history is never remembered (ADR 0005); finishing a rebase is
+	assert.equal(decide("default", "bash", bash("git rebase main"), [["git", "rebase"]]), "ask");
+	assert.equal(decide("plan", "bash", bash("git rebase main"), [["git", "rebase"]]), "deny");
+	assert.equal(decide("default", "bash", bash("git rebase --continue"), [["git", "rebase"]]), "allow");
 });
 
 test("the remembered prefixes of an interpreter-like command never cover it (H2)", () => {

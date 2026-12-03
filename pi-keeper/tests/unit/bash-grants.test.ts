@@ -388,8 +388,8 @@ test("arity table sets the remembered prefix depth", () => {
 		["gh --repo x pr create", undefined],
 		["docker compose -f x.yml up", undefined],
 		["npm run --silent build", undefined],
-		// run/exec subcommands take a program: it joins the prefix, interpreters are refused
-		["docker exec c ls", [["docker", "exec", "c"]]],
+		// run/exec subcommands take a program: it joins the prefix; interpreters and other containers are refused
+		["docker exec c ls", undefined],
 		["docker exec -it c bash", undefined],
 		["uv run python x.py", undefined],
 		["npm exec node", undefined],
@@ -487,10 +487,7 @@ test("patternLadder: exact first, then prefixes down to the root", () => {
 		["`npm run build` (exactly)", "npm run build", true],
 		["`npm run build *`", "npm run build", false],
 	]);
-	assert.deepEqual(ladder("docker exec c ls"), [
-		["`docker exec c ls` (exactly)", "docker exec c ls", true],
-		["`docker exec c *`", "docker exec c", false],
-	]);
+	assert.equal(ladder("docker exec c ls"), undefined);
 	assert.deepEqual(ladder("npm test"), [
 		["`npm test` (exactly)", "npm test", true],
 		["`npm test *`", "npm test", false],
