@@ -23,7 +23,8 @@
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ChildMode, ModeName } from "./modes.ts";
+import type { ChildMode } from "./modes/prompts.ts";
+import type { ModeName } from "./modes/table.ts";
 
 /** Where pi-subagents keeps the registry (`src/shared/required-child-extensions.js`). */
 export const REGISTRY_KEY = Symbol.for("pi-subagents.required-child-extensions.v1");

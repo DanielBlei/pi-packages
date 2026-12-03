@@ -5,10 +5,11 @@
  * scripts/extract_flow.py.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ModeName } from "./modes.ts";
+import type { ModeName } from "./modes/table.ts";
 import { sanitizeForTerminal } from "./preview.ts";
-import { commandOf, pathOf, type Decision, type ToolCall } from "./rules.ts";
-import { SECRET_ENV_NAME } from "./utils.ts";
+import { commandOf, pathOf, type ToolCall } from "./rules/calls.ts";
+import type { Decision } from "./rules/types.ts";
+import { SECRET_ENV_NAME } from "./bash/tool-blockers.ts";
 
 export const TELEMETRY_ENTRY = "pi-keeper-permission";
 

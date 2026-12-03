@@ -17,8 +17,8 @@ import { generateDiffString } from "@earendil-works/pi-coding-agent";
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
-import { commandOf, pathOf, type ToolCall } from "./rules.ts";
-import { expandHome } from "./utils.ts";
+import { commandOf, pathOf, type ToolCall } from "./rules/calls.ts";
+import { expandHome } from "./bash/paths.ts";
 
 /** Commands longer than this are cut in the dialog title (see describe). */
 export const DESCRIBE_COMMAND_LIMIT = 300;

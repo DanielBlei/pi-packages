@@ -46,23 +46,23 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import {
 	BUILTIN_SEARCH_TOOLS,
 	BUILTIN_TOOLS_FLAG,
-	CHILD_PROMPTS,
-	CONTRACT,
 	EXIT_PLAN_TOOL,
+	CHILD_PROTOCOL_TOOLS,
+	LAUNCH_TOOLS,
+	SUBAGENT_LAUNCH_TOOL,
+} from "./modes/tool-names.ts";
+import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "./modes/prompts.ts";
+import {
 	GLOBAL_RULES,
 	MANAGED_TOOLS,
 	MODE_ANNOUNCEMENTS,
-	CHILD_PROTOCOL_TOOLS,
 	MODE_CHANGE_NOTICES,
 	MODE_CYCLE,
 	MODES,
 	PRIVILEGE_REASON,
 	formatModeStatus,
-	LAUNCH_TOOLS,
-	SUBAGENT_LAUNCH_TOOL,
-	type ChildMode,
 	type ModeName,
-} from "./modes.ts";
+} from "./modes/table.ts";
 import { childLaneLine, childLaneName, parentLaneHint } from "./child-lane.ts";
 import {
 	childThinkingLevel,
@@ -83,93 +83,52 @@ import {
 	type Delivery,
 	type DeliveryDetails,
 } from "./prompt-blocks.ts";
-import {
-	asksForSecret,
-	secretCallKey,
-	bashWhy,
-	commandOf,
-	coversCommand,
-	coveringPatterns,
-	evaluate,
-	launchNestedCalls,
-	programOf,
-	launchNestedHazards,
-	LOCKABLE_TOOLS,
-	lockApprovedInput,
-	pathOf,
-	patternString,
-	SEVERITY,
-	type Decision,
-	type EvalContext,
-	type ToolHints,
-	type ToolCall,
-	verbatimKey,
-} from "./rules.ts";
-import { PROBLEMS } from "./program.ts";
+import { asksForSecret, secretCallKey, coversCommand, evaluate, programOf, LOCKABLE_TOOLS, lockApprovedInput } from "./rules/evaluate.ts";
+import { bashWhy, coveringPatterns, patternString } from "./rules/why.ts";
+import { commandOf, pathOf, type ToolCall, verbatimKey } from "./rules/calls.ts";
+import { launchNestedCalls, launchNestedHazards } from "./rules/launch.ts";
+import { SEVERITY, type Decision, type EvalContext, type ToolHints } from "./rules/types.ts";
+import { PROBLEMS } from "./program/limits.ts";
 import { PYTHON_PROBLEMS } from "./python.ts";
+import { UNCHECKED_TREE, secretUploads } from "./bash/uploads.ts";
+import { tempIdentity, runGrantDirs, workDirsOf, outsideDestructiveTargets } from "./bash/places.ts";
+import { commandEffects } from "./bash/segment.ts";
+import { createScratchDir, realpathLoose, gitRepoRootOf, isSubagentOutputPath, scratchOf } from "./bash/paths.ts";
 import {
-	UNCHECKED_TREE,
-	tempIdentity,
-	commandEffects,
-	createScratchDir,
 	deriveCommandPrefixes,
 	exactRuleTokens,
-	globDirectory,
-	isReadOnlyCommand,
-	realpathLoose,
-	outsideCwdReadPaths,
-	readGrantDir,
-	fetchGrantHosts,
-	hasRemoval,
 	gitGrantRoots,
-	runGrantDirs,
-	workDirsOf,
-	outsideCwdBashWrites,
-	outsideDestructiveTargets,
-	newTempEntries,
-	gitRepoRootOf,
-	isSubagentOutputPath,
 	patternLadder,
 	scopeSuffix,
-	scratchOf,
-	secretSearchHits,
-	secretUploads,
 	planCommandPrefixes,
-	skillDirsFromPrompt,
-	viaRtkToo,
 	isRememberablePrefix,
-	type CoverSource,
-	type PathContext,
 	type PatternChoice,
-} from "./utils.ts";
+} from "./bash/prefix-grants.ts";
+import { globDirectory, outsideCwdReadPaths, readGrantDir, skillDirsFromPrompt } from "./bash/outside-reads.ts";
+import { isReadOnlyCommand, fetchGrantHosts, type CoverSource } from "./bash/verdict.ts";
+import { hasRemoval, type PathContext } from "./bash/scan.ts";
+import { outsideCwdBashWrites, newTempEntries } from "./bash/write-judge.ts";
+import { secretSearchHits } from "./bash/search.ts";
+import { viaRtkToo } from "./bash/prefix.ts";
 import {
 	compilePermissions,
-	exactRuleFor,
 	readDirRuleFor,
 	fetchRuleFor,
 	parseFetchHost,
 	parseVerbatim,
 	verbatimRuleFor,
-	fileSignature,
 	findMatchingRule,
-	loadProjectRules,
 	parseAllowedTools,
 	parsePattern,
 	parseRule,
-	recordTrust,
-	removeRule,
-	ruleFor,
 	RULES_FILE,
-	rulesPath,
-	saveRules,
-	isInsideDir,
-	sha256,
-	trustedHash,
-	type LoadedRules,
 	type ParsedRule,
 	type ProjectPermissions,
 	type RuleList,
-} from "./project-rules.ts";
+} from "./project-rules/parse.ts";
+import { exactRuleFor, loadProjectRules, removeRule, ruleFor, saveRules, type LoadedRules } from "./project-rules/store.ts";
+import { fileSignature, rulesPath, isInsideDir, sha256 } from "./project-rules/files.ts";
+import { recordTrust, trustedHash } from "./project-rules/trust.ts";
 import {
 	correctionText,
 	firedFromBranch,

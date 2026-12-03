@@ -46,7 +46,7 @@ import {
 	type Taken,
 } from "./ask-mailbox.ts";
 import type { BackgroundAskPopup } from "./config.ts";
-import type { ModeName } from "./modes.ts";
+import type { ModeName } from "./modes/table.ts";
 import { isPidAlive } from "./secure-file.ts";
 import { childModeFor, relaylessChildMode } from "./subagents-bridge.ts";
 
