@@ -502,7 +502,15 @@ export const CASES: Case[] = [
 	{ id: "unknown-2/python-exec-input", covers: ["UNKNOWN-2", "CODE-1"], python: true, steps: [bash(`python3 -c 'exec(input())'`)], expect: dap("ask", "run", "no-run") },
 
 	// CODE-2: script files are not read
-	{ id: "code-2/python-script", covers: ["CODE-2"], files: { "{project}/x.py": "print(1)\n" }, steps: [bash("python3 x.py")], expect: dap("ask", "run", "ask") },
+	{ id: "code-2/python-script", covers: ["CODE-2"], python: true, files: { "{project}/x.py": "print(1)\n" }, steps: [bash("python3 x.py")], expect: all("run") },
+	{ id: "code-2/python-script-deletes", covers: ["CODE-2"], python: true, files: { "{project}/x.py": "import os\nos.remove('a')\n" }, steps: [bash("python3 x.py")], expect: dap("ask", "run", "no-run") },
+	{ id: "code-2/python-script-pushes", covers: ["CODE-2", "DANGER-1"], python: true, files: { "{project}/x.py": "import os\nos.system('git push')\n" }, steps: [bash("python3 x.py")], expect: dap("ask", "ask", "no-run") },
+	{ id: "code-2/python-script-secret-argument", covers: ["CODE-2", "SEC-1"], python: true, files: { "{project}/x.py": "import sys\nprint(open(sys.argv[1]).read())\n", "{project}/.env": "K=1\n" }, steps: [bash("python3 x.py .env")], expect: all("ask") },
+	{ id: "code-2/python-script-shadowed", covers: ["CODE-2"], python: true, files: { "{project}/x.py": "import json\n", "{project}/json.py": "x = 1\n" }, steps: [bash("python3 x.py")], expect: dap("ask", "run", "no-run") },
+	{ id: "code-2/python2-script", covers: ["CODE-2"], python: true, files: { "{project}/x.py": "print(1)\n" }, steps: [bash("python2 x.py")], expect: dap("ask", "run", "no-run") },
+	{ id: "code-2/child-scratch-script", covers: ["CODE-2", "SUB-1"], python: true, child: true, steps: [{ create: "{scratch}/count.py", content: "import sys\nprint(int(sys.argv[1]))\n" }, bash("cd {scratch} && python3 count.py 15 2>&1 | head -100")], expect: all("run") },
+	{ id: "code-2/child-scratch-inline", covers: ["CODE-1", "SUB-1"], python: true, child: true, steps: [{ create: "{scratch}/in.txt", content: "x\n" }, bash(`cd {scratch} && ls; python3 -c 'print(open("in.txt").read()[:60])'`)], expect: all("run") },
+	{ id: "run-1/child-escapes", covers: ["RUN-1", "SUB-1"], files: { "{project}/a.md": "x\n" }, child: true, steps: [bash('f=a.md; wc -l $f; grep -n -E "one|two\\(|\\`x\\`" $f | head -5')], expect: all("run") },
 	{ id: "code-2/bash-script", covers: ["CODE-2"], files: { "{project}/build.sh": "echo hi\n" }, steps: [bash("bash build.sh")], expect: dap("ask", "run", "ask") },
 	{ id: "code-2/node-script", covers: ["CODE-2"], files: { "{project}/x.js": "console.log(1)\n" }, steps: [bash("node x.js")], expect: dap("ask", "run", "ask") },
 
@@ -617,9 +625,10 @@ export const CASES: Case[] = [
 	{ id: "run-3/project-rule-unknown-dir", covers: ["RUN-3", "UI-3"], files: { "{project}/.pi/settings.local.json": JSON.stringify({ "pi-keeper": { permissions: { allow: ["Bash(make *)"] } } }) }, steps: [bash('make -C "$KEEPER_NOWHERE"')], expect: dap("ask", "run", "no-run") },
 	// ADR 0004: python after a certain `cd` is judged where it runs; `env -C` moves it like any command
 	{ id: "run-1/python-after-cd", covers: ["RUN-1", "CODE-1"], python: true, files: { "{project}/data/a.json": "{}\n" }, steps: [bash(`cd data && python3 -c 'print(open("a.json").read())'`)], expect: all("run") },
-	{ id: "run-1/python-after-uncertain-cd", covers: ["RUN-1", "CODE-1"], python: true, files: { "{project}/data/a.json": "{}\n" }, steps: [bash(`cd data; python3 -c 'print(open("a.json").read())'`)], expect: dap("ask", "run", "no-run") },
+	{ id: "run-1/python-after-uncertain-cd", covers: ["RUN-1", "CODE-1"], python: true, files: { "{project}/data/a.json": "{}\n" }, steps: [bash(`cd nope; python3 -c 'print(open("a.json").read())'`)], expect: dap("ask", "run", "no-run") },
+	{ id: "run-1/python-after-cd-in-list", covers: ["RUN-1", "CODE-1"], python: true, files: { "{project}/data/a.json": "{}\n" }, steps: [bash(`cd data; python3 -c 'print(open("a.json").read())'`)], expect: all("run") },
 	{ id: "run-1/python-after-cd-outside", covers: ["RUN-3", "CODE-1"], python: true, files: { "{outside}/a.json": "{}\n" }, steps: [bash(`cd {outside} && python3 -c 'print(1)'`)], expect: dap("ask", "ask", "no-run") },
-	{ id: "run-1/python-after-hidden-cd", covers: ["RUN-1", "CODE-1"], python: true, files: { "{project}/data/": "" }, steps: [bash(`x=cd; $x data; python3 -c 'print(1)'`)], expect: dap("ask", "run", "no-run") },
+	{ id: "run-1/python-after-hidden-cd", covers: ["RUN-1", "CODE-1"], python: true, files: { "{project}/data/": "" }, steps: [bash(`$x data; python3 -c 'print(1)'`)], expect: dap("ask", "run", "no-run") },
 	{ id: "sec-1/python-after-cd-env", covers: ["SEC-1", "CODE-1"], python: true, files: { "{project}/data/": "", "{project}/.env": "KEY=1\n" }, steps: [bash(`cd data && python3 -c 'print(open("../.env").read())'`)], expect: all("ask") },
 	{ id: "sec-1/env-chdir-unknown-python-secret", covers: ["SEC-1", "CODE-1"], python: true, steps: [bash(`env -C "$KEEPER_NOWHERE" python3 -c 'print(open(".netrc").read())'`)], expect: all("ask") },
 	{ id: "sec-1/env-chdir-unknown-python-other-name", covers: ["SEC-1", "CODE-1"], python: true, steps: [bash(`env -C "$KEEPER_NOWHERE" python3 -c 'print(open("netrc.md").read())'`)], expect: dap("ask", "run", "no-run") },
@@ -629,8 +638,8 @@ export const CASES: Case[] = [
 	// CODE-1: after a `cd` nobody can follow, a python delete asks like `rm`; a read still runs in auto
 	{ id: "code-1/python-delete-unknown-cd", covers: ["CODE-1", "UNKNOWN-1"], python: true, steps: [bash(`cd "$X" && python3 -c 'import os; os.remove("keep.txt")'`)], expect: dap("ask", "ask", "no-run") },
 	{ id: "code-1/python-read-unknown-cd", covers: ["CODE-1", "RUN-1"], python: true, steps: [bash(`cd "$X" && python3 -c 'print(open("keep.txt").read())'`)], expect: dap("ask", "run", "no-run") },
-	// a loop over folders and a `cd` to a substituted root ask no more than before
-	{ id: "run-1/cd-loop-over-folders", covers: ["RUN-1"], files: { "{project}/extensions/a.ts": "x\n", "{project}/tests/a.ts": "x\n" }, steps: [bash('for d in extensions tests; do cd "$d" && ls; cd ..; done')], expect: dap("ask", "run", "no-run") },
+	// a loop over folders only reads in the project; a substituted root is not known
+	{ id: "run-1/cd-loop-over-folders", covers: ["RUN-1"], files: { "{project}/extensions/a.ts": "x\n", "{project}/tests/a.ts": "x\n" }, steps: [bash('for d in extensions tests; do cd "$d" && ls; cd ..; done')], expect: all("run") },
 	{ id: "run-1/cd-substituted-root", covers: ["RUN-1"], steps: [bash('cd "$(git rev-parse --show-toplevel)" && ls')], expect: dap("ask", "run", "no-run") },
 
 	// the output operand of a dump or conversion tool is a write; a here-string or expanded heredoc prints what it names

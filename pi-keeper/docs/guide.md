@@ -114,7 +114,20 @@ what always asks, and what is denied.
     members. `extract` and `extractall` ask in default and plan.
 
   A `yaml.py`, `zipfile.py` or `sqlite3` package in the run directory asks.
-  The script is parsed with Python's own `ast` and never run, so the interpreter
+  Literal arguments are known to the script (`sys.argv[1]`, `sys.argv[1:]`,
+  `len(sys.argv)`), also inside a loop over literal words.
+- **Python script files.** `python3 count.py data.json` (`python`, `python3.N`)
+  is read and judged like inline code: it runs unasked in default and plan when
+  it is proven read-only, and the ask otherwise names the script and what stands
+  in the way. The file must be yours, not a link, at most 256 KB and plain
+  UTF-8. A file the same command writes first (`cat > x.py <<'EOF'`) is judged by
+  that text. It asks when another command in the line, or another call that is
+  still running, may write where python loads modules. python2 is not analyzed.
+- **Where analyzed python runs:** the project, your own directories in temp (`/tmp/pi-keeper-*` included) or a
+  directory granted for reading, when nothing there shadows a module it loads.
+  `cd <dir> && ls; python3 …` works too. Not covered: another process that
+  changes the script or adds a module between the check and the run.
+- **Interpreter.** The script is parsed with Python's own `ast` and never run, so the interpreter
   must be on `PATH` (or given by absolute path) and must be Python 3. An
   interpreter inside the project or scratch dir, in a `shims` directory, or
   found through a relative `PATH` entry asks (plain `python3` through `PATH` is
@@ -172,7 +185,7 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
 - **Shell control flow:** `while`, `if`, `case` and functions (pi-keeper does not
   follow them), `$( )` and backticks (the output can become options or
   commands), a variable set after `&&` or `||` (it may not be set), and
-  backslashes or non-ASCII text in an expanded command (the shell's reading is
+  non-ASCII text in an expanded command (the shell's reading is
   not certain).
 - **`cd` out of the working directory**, unless only reads follow it
   ([Reads outside the project](#reads-outside-the-project)).
@@ -744,9 +757,10 @@ zip or tar archive in python counts as a write to the target directory (the
 member names are not seen). After `os.chdir` to a computed path, a secret file
 name still asks. After a `cd` it cannot follow (`cd "$X"`), a delete or move
 asks as the shell command would. A delete whose
-target it cannot name asks. What it cannot read otherwise runs. Not seen: `uv
-run` scripts from a file, script files (`python3 x.py`, planned for 0.2.1),
-obfuscated code and writes made inside libraries.
+target it cannot name asks. A python script file is read the same way; for one in the project, a target it
+computes is not counted. What it cannot read otherwise runs. Not seen: `uv
+run` scripts from a file, script files other than python, obfuscated
+code and writes made inside libraries.
 
 Links are followed: the secret, protected-path and outside-project checks also judge a symlink by where it points, so a link in the project to a secret, to `.git/` or to a file outside the project asks.
 
@@ -1105,7 +1119,7 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   and a fetch from a new host offers *Yes, and always allow fetching from
   `<host>` in this project* (`Fetch(<host>)`). Off, approvals stay once or
   for the session.
-- **Offer "always allow in this project" for outside read directories** (`project-read-approvals`, default **off**):
+- **Offer "always allow in this project" for outside read directories** (`project-read-approvals`, default **on**):
   the outside-read dialog also offers *Yes, and always allow reading from
   `<dir>/` in this project*, saved as `Read(<dir>/**)` to
   `.pi/settings.local.json`; later sessions and every subagent read there

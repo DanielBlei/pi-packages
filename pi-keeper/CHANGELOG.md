@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Python script files (`python3 x.py`, `python`, `python3.N`) are read and judged as inline code (CODE-2). In auto a danger they name asks.
+- Literal arguments of analyzed python are known to it (`sys.argv`), also in a loop.
+
+### Fixed
+
+- False asks: escapes in double quotes (`"a\|b"`, `"\("`, an escaped backtick) next to a variable or loop; a glob
+  under `rtk grep`, which also ignored read grants; analyzed python in a temp or read-granted dir;
+  `cd <readable dir> && ls; cat x` (a `;` or newline after the `cd`).
+- `python3.12 *` and other versioned interpreters could be remembered as a command; they no longer can.
+- A `$(` split by a continued line (`"$\⏎(cmd)"`) was read as text and could run unasked.
+- `python3 … | xargs cmd` ran unasked although the script names what `cmd` reads.
+
+### Changed
+
+- The first outside read offers the project grant first, then the session and all-reads grants, in every mode.
+  *Offer "always allow in this project" for outside read directories* is now on by default.
+
 ## 0.2.0 - 2026-11-29
 
 ### Fixed

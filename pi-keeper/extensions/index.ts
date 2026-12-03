@@ -108,6 +108,9 @@ import {
 	createScratchDir,
 	deriveCommandPrefixes,
 	exactRuleTokens,
+	globDirectory,
+	isReadOnlyCommand,
+	realpathLoose,
 	outsideCwdReadPaths,
 	readGrantDir,
 	fetchGrantHosts,
@@ -497,7 +500,8 @@ function readGrantDirsOf(call: ToolCall, paths: PathContext): string[] | undefin
 	if (targets.length === 0) return undefined;
 	const dirs = new Set<string>();
 	for (const target of targets) {
-		const dir = readGrantDir(target, paths.cwd);
+		// a glob names its directory; a file whose name holds a glob character is itself
+		const dir = readGrantDir(target, paths.cwd) ?? (call.toolName === "bash" && globDirectory(target) !== undefined ? readGrantDir(globDirectory(target) ?? target, paths.cwd) : undefined);
 		if (dir === undefined) return undefined;
 		dirs.add(dir);
 	}
@@ -946,6 +950,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			loopGlobs: grants.loopGlobs || shared?.loopGlobs === true,
 			pythonWhile: grants.pythonWhile || shared?.pythonWhile === true,
 			// tool grants: this session's, and the parent's for an in-process or background child (a background request is judged in the parent with its own)
+			busyDirs: remote ? [] : [...running.values()].flatMap((entry) => entry.writes),
 			toolGrants: shared?.tools === undefined ? grants.tools : [...grants.tools, ...shared.tools],
 			project,
 			commandGrants: remote ? { prefixes: [], exact: [] } : grantPatterns(),
@@ -1357,7 +1362,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	function decide(call: ToolCall, ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): Decision {
 		const evalCtx = evalContext(ctx, subject);
 		const mode = MODES[subject.mode].permissions;
-		const decision = evaluate(mode, GLOBAL_RULES, call, evalCtx);
+		const judged = evaluate(mode, GLOBAL_RULES, call, evalCtx);
+		// auto runs unread code by design; elsewhere a write beside a running analyzed script asks (ADR 0006)
+		const decision: Decision = judged.action === "allow" && subject.mode !== "auto" && subject.remote === undefined && writesUnderRunningScript(call, ctx) ? { action: "ask" } : judged;
 		if (!LAUNCH_TOOLS.includes(call.toolName)) return decision;
 		// A launch also runs what the child leaves behind: its gate and acceptance commands,
 		// and the write of its output file. Judge those as if this session ran them, and keep
@@ -1776,6 +1783,17 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 	}
 
+	/** Whether to offer the project read rule: reading `dirs` is all the ask is about (never beside a write, a run or a secret). */
+	function offerProjectRead(call: ToolCall, dirs: readonly string[] | undefined, ctx: ExtensionContext, subject: AskSubject): boolean {
+		if (dirs === undefined || !config.projectReadApprovals) return false;
+		try {
+			const evalCtx = evalContext(ctx, subject);
+			return evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, { ...evalCtx, outsideReadDirs: [...(evalCtx.outsideReadDirs ?? []), ...dirs] }).action === "allow";
+		} catch {
+			return false;
+		}
+	}
+
 	/** Permission dialog for an "ask" decision. Runs serialized. */
 	async function ask(call: ToolCall, decision: Decision, ctx: ExtensionContext, toolCallId: string, subject: AskSubject = selfSubject(ctx), recheck?: () => boolean): Promise<ToolCallBlock | undefined> {
 		const description = describe(call);
@@ -1873,7 +1891,7 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			exactCommand: secretKey === undefined && exactCommand,
 			projectExactCommands: secretKey === undefined && projectExactOffered,
 			readGrantLabel: grantDirs === undefined ? undefined : readGrantLabel(grantDirs),
-			projectReadGrantLabel: grantDirs === undefined || !config.projectReadApprovals ? undefined : projectReadGrantLabel(grantDirs),
+			projectReadGrantLabel: grantDirs === undefined || !offerProjectRead(call, grantDirs, ctx, subject) ? undefined : projectReadGrantLabel(grantDirs),
 			fetchGrantLabel: hostGrant === undefined ? undefined : fetchGrantLabel(hostGrant),
 			projectFetchGrantLabel: hostGrant === undefined || !config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),
 			gitGrantLabel: gitRoots === undefined ? undefined : gitGrantLabel(gitRoots),
@@ -2467,6 +2485,32 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		syncGrants();
 	}
 
+	/** Calls that may still be running: where each may write (undefined: anywhere), and the directories its analyzed python loads from. */
+	const running = new Map<string, { writes: readonly (string | undefined)[]; modules: readonly string[] }>();
+
+	function rememberRunning(call: ToolCall, ctx: ExtensionContext, toolCallId: string): void {
+		const entry = runningEntry(call, ctx);
+		if (entry.writes.length > 0 || entry.modules.length > 0) running.set(toolCallId, entry);
+	}
+
+	function runningEntry(call: ToolCall, ctx: ExtensionContext): { writes: readonly (string | undefined)[]; modules: readonly string[] } {
+		if (call.toolName === "write" || call.toolName === "edit") return { writes: [realpathLoose(resolve(ctx.cwd, pathOf(call.input)))], modules: [] };
+		if (call.toolName !== "bash") return { writes: [], modules: [] };
+		const program = programOf(commandOf(call.input), pathContext(ctx));
+		// without the scratch allowance: a write there counts
+		return { writes: isReadOnlyCommand(program.text, ctx.cwd) ? [] : [undefined], modules: program.modules ?? [] };
+	}
+
+	/** Parallel calls are all judged before any of them runs: a write into what an analyzed script loads is not a free one. */
+	function writesUnderRunningScript(call: ToolCall, ctx: ExtensionContext): boolean {
+		const modules = [...running.values()].flatMap((entry) => entry.modules);
+		if (modules.length === 0) return false;
+		return runningEntry(call, ctx).writes.some((path) => path === undefined || modules.some((dir) => path.startsWith(`${dir}/`)));
+	}
+
+	for (const event of ["tool_execution_end", "tool_result"] as const) (pi.on as (name: string, fn: (e: { toolCallId: string }) => undefined) => void)(event, (e) => void running.delete(e.toolCallId));
+	pi.on("turn_end", () => running.clear());
+
 	// a call that was blocked or aborted never ran and gets no tool_result: drop what it was going to create,
 	// unless another call still waiting names it too. After a tool_result there is nothing left to do here.
 	pi.on("tool_execution_end", (event) => {
@@ -2495,7 +2539,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const asked: ToolCall = { toolName: event.toolName, input: { ...(event.input as object) } };
 			const verdict = await judgeToolCall(event, ctx);
 			// the call has not run yet, so what it creates is still absent
-			if (verdict === undefined) rememberTempEntries(asked, ctx, event.toolCallId);
+			if (verdict === undefined) {
+				rememberTempEntries(asked, ctx, event.toolCallId);
+				rememberRunning(asked, ctx, event.toolCallId);
+			}
 			return verdict;
 		} catch (error) {
 			// an abort (Esc) is not a judgement failure: pi reports it as before

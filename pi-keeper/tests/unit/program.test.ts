@@ -150,9 +150,11 @@ table("uses", [
 ]);
 
 table("whole-command preconditions", [
-	["x=a; cat $x\\ b", { problem: PROBLEMS.backslash }],
+	["x=a; cat $x\\ b", { text: "cat a\\ b" }],
 	["x=a; cat '$x\\b'", { text: "cat '$x\\b'" }],
-	["x=a; cat \"\\$x\"", { problem: PROBLEMS.backslash }],
+	["x=a; cat \"\\$x\"", { text: 'cat "\\$x"' }],
+	["x=a; cat \"\\\\$x\"", { text: 'cat "\\\\a"' }],
+	["x=a; cat $x\\", { problem: PROBLEMS.backslash }],
 	["x=a; cat $'a'", { problem: PROBLEMS.dollarQuote }],
 	['x=a; cat $"a"', { problem: PROBLEMS.dollarQuote }],
 	["x=a; cat \u00e9", { problem: PROBLEMS.chars }],
@@ -647,13 +649,15 @@ test("python: near-misses are refused with their problem, twins expand", { skip:
 		[`python3 -c "print('\\\`')"`, { problem: PROBLEMS.pyDouble }],
 		[`python3 -c "print(1)\\\n"`, { problem: PROBLEMS.pyDouble }],
 		[`python3 -c "print(1)`, { problem: PROBLEMS.quote }],
-		[`python3 -c "print(1)" a.txt`, { problem: PROBLEMS.pyArgv }],
+		[`python3 -c "print(1)" a.txt`, { text: "true" }],
 		// extra argv, redirect, background
-		[`${READ} a.txt`, { problem: PROBLEMS.pyArgv }],
+		[`${READ} a.txt`, { text: "cat -- 'data/a.json'" }],
+		[`${READ} $x`, { problem: PROBLEMS.pyArgv }],
+		[`${READ} *.txt`, { problem: PROBLEMS.pyArgv }],
 		[`${READ} > out`, { problem: PROBLEMS.pyArgv }],
 		[`${READ} < in`, { problem: PROBLEMS.pyArgv }],
-		[`${READ} 2>&1 x`, { problem: PROBLEMS.pyArgv }],
-		[`${READ} 2>&1x`, { problem: PROBLEMS.pyArgv }],
+		[`${READ} 2>&1 x`, { text: "cat -- 'data/a.json' 2>&1" }],
+		[`${READ} 2>&1x`, { problem: PROBLEMS.redirectDup }],
 		[`${READ} 2>/dev/nullx`, { problem: PROBLEMS.pyArgv }],
 		[`${READ} &`, { problem: PROBLEMS.pyBackground }],
 		[`${READ} # c`, { problem: PROBLEMS.pyArgv }],
@@ -679,6 +683,7 @@ test("python: near-misses are refused with their problem, twins expand", { skip:
 		[`cd data && ${READ}`, { text: `cd data && cat -- '${pyRoot}/data/data/a.json'` }],
 		[`cd nope && ${READ}`, { problem: PROBLEMS.pyDir("cd") }],
 		[`c''d data; ${READ}`, { problem: PROBLEMS.pyDir("cd") }],
+		[`cd data; ${READ}`, { text: `cd data; cat -- '${pyRoot}/data/data/a.json'` }],
 		[`pushd data; ${READ}`, { problem: PROBLEMS.pyDir("pushd") }],
 		[`for f in a b; do ${READ}; cd data; done`, { problem: PROBLEMS.pyDir("cd") }],
 		[`${READ}; cd data`, { text: "cat -- 'data/a.json'; cd data" }],
@@ -707,7 +712,6 @@ test("python: other interpreters, wrappers, prefixes, modules and files keep tod
 		"python3 -uc 'print(1)'",
 		"python3 -m json.tool\n",
 		"python3 -m json.tool a.json",
-		"python3 x.py",
 		"python3",
 		"env python3 -c 'print(1)'",
 		"PYTHONPATH=src python3 -c 'print(1)'",
@@ -875,7 +879,7 @@ test("python: every cat variant that is not exactly `cat <<'D' | python3` keeps 
 	pyKeeps(`echo hi | python3 -`, PROBLEMS.pyPipe);
 	pyKeeps(`cat data/a.json | python3 -`, PROBLEMS.pyPipe);
 	pyCheck(`cd data && cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { text: `cd data && cat -- '${pyRoot}/data/data/a.json'` });
-	pyCheck(`cd data; cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { problem: PROBLEMS.pyDir("cd") });
+	pyCheck(`cd data; cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { text: `cd data; cat -- '${pyRoot}/data/data/a.json'` });
 	pyCheck(`cat <<'EOF' | python3\nprint(1)`, { problem: PROBLEMS.pyHeredocOpen });
 	pyCheck(`cat <<'EOF' | python3`, { problem: PROBLEMS.pyHeredocOpen });
 	pyCheck(`cat <<'EOF' | python3\nimport requests\nEOF`, { problem: "python: import requests is not on the allow-list" });

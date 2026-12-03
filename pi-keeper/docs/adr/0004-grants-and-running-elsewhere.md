@@ -21,9 +21,11 @@
   Prefix matching on flags is unsound (`tsc --noEmit *` would cover
   `--outDir x`), so only the exact choice names flags. Interpreters, runners and
   removals are never remembered as prefixes: a prefix over `python` or `rm`
-  grants arbitrary code. Shell keywords are never a remembered root, so a loop is
+  grants arbitrary code; a versioned python (`python3.N`) is the same interpreter.
+  Shell keywords are never a remembered root, so a loop is
   remembered as its exact text. Project rules apply in default mode only,
-  because planning should not inherit standing write permissions.
+  because planning should not inherit standing write permissions. `Read(<dir>/**)`
+  rules grant no writing and apply in every mode.
 
 ## Alternatives
 

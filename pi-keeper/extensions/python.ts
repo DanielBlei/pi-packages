@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, constants, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isKeeperTempPath } from "./utils.ts";
 
 export interface PythonEffects {
@@ -53,6 +53,12 @@ export interface AnalyzeOptions {
 	allowWhile?: boolean;
 	/** The script is a `-c` script fed by a pipe: `sys.stdin` is data it may read. */
 	stdinData?: boolean;
+	/** `sys.argv`, when every word of it is a literal. Without it a use of `sys.argv` refuses. */
+	argv?: readonly string[];
+	/** Where python looks for modules first: the script file's directory. Default: the run directory (`-c`, stdin). */
+	moduleDir?: string;
+	/** Names the same command puts in `moduleDir` before the script runs. */
+	created?: readonly string[];
 }
 
 const P = "python: ";
@@ -60,7 +66,7 @@ const P = "python: ";
 /** Every problem text. Tests assert these exactly. */
 export const PYTHON_PROBLEMS = {
 	pythonEnv: (key: string) => `${P}${key} in the environment changes what python loads`,
-	scratchRun: (_detail = "") => `${P}the run directory is the scratch directory or inside it`,
+	writesModule: (path: string) => `${P}the script writes ${path}, which it could import`,
 	noInterpreter: (name: string) => `${P}no interpreter found: ${name}`,
 	interpreterFailed: (detail: string) => `${P}the analyzer failed: ${detail}`,
 	timeout: (_detail = "") => `${P}the analyzer timed out`,
@@ -148,6 +154,7 @@ RUNDIR = sys.argv[2] if len(sys.argv) > 2 else ""
 ALLOW_WHILE = len(sys.argv) > 3 and sys.argv[3] == "1"
 SHARED = [b for b in (sys.argv[4] if len(sys.argv) > 4 else "").split("\n") if b]
 STDIN_DATA = len(sys.argv) > 5 and sys.argv[5] == "1"
+ARGV = json.loads(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else None
 
 MODULES = set("json csv re sys os os.path pathlib collections itertools functools operator statistics math datetime time string textwrap glob fnmatch difflib pprint typing dataclasses decimal fractions enum heapq bisect hashlib base64 unicodedata ast tomllib yaml sqlite3 zipfile".split())
 
@@ -292,9 +299,57 @@ def check_cookie(src):
         if COOKIE_RE.match(line):
             fail("codingCookie")
 
+# sys.argv as the literals it will be. Only reads that can't hand out the list itself: an index, a slice,
+# its length. Anything else stays an attribute that is not on the allow-list.
+class Argv(ast.NodeTransformer):
+    def is_argv(self, n):
+        return (isinstance(n, ast.Attribute) and n.attr == "argv" and isinstance(n.value, ast.Name)
+                and n.value.id == "sys" and isinstance(n.ctx, ast.Load))
+    def number(self, n):
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub) and isinstance(n.operand, ast.Constant) and type(n.operand.value) is int:
+            return -n.operand.value
+        return n.value if isinstance(n, ast.Constant) and type(n.value) is int else None
+    def visit_Subscript(self, n):
+        if self.is_argv(n.value) and isinstance(n.ctx, ast.Load):
+            if isinstance(n.slice, ast.Slice):
+                lo = 0 if n.slice.lower is None else self.number(n.slice.lower)
+                hi = len(ARGV) if n.slice.upper is None else self.number(n.slice.upper)
+                if n.slice.step is None and lo is not None and hi is not None:
+                    return ast.copy_location(ast.List([ast.copy_location(ast.Constant(v), n) for v in ARGV[lo:hi]], ast.Load()), n)
+            else:
+                k = self.number(n.slice)
+                if k is not None and -len(ARGV) <= k < len(ARGV):
+                    return ast.copy_location(ast.Constant(ARGV[k]), n)
+        return self.generic_visit(n)
+    def visit_Call(self, n):
+        if isinstance(n.func, ast.Name) and n.func.id == "len" and len(n.args) == 1 and not n.keywords and self.is_argv(n.args[0]):
+            return ast.copy_location(ast.Constant(len(ARGV)), n)
+        return self.generic_visit(n)
+    def visit_Compare(self, n):
+        self.generic_visit(n)
+        if len(n.ops) == 1 and isinstance(n.left, ast.Constant) and type(n.left.value) is int and isinstance(n.comparators[0], ast.Constant) and type(n.comparators[0].value) is int:
+            a, b = n.left.value, n.comparators[0].value
+            for op, v in ((ast.Gt, a > b), (ast.GtE, a >= b), (ast.Lt, a < b), (ast.LtE, a <= b), (ast.Eq, a == b), (ast.NotEq, a != b)):
+                if isinstance(n.ops[0], op):
+                    return ast.copy_location(ast.Constant(v), n)
+        return n
+    def visit_IfExp(self, n):
+        self.generic_visit(n)
+        if isinstance(n.test, ast.Constant) and type(n.test.value) is bool:
+            return n.body if n.test.value else n.orelse
+        return n
+
+def with_argv(tree):
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import) and any(a.name == "sys" and a.asname is None for a in n.names):
+            return ast.fix_missing_locations(Argv().visit(tree))
+    return tree
+
 def analyze(src):
     check_cookie(src)
     tree = ast.parse(src, "<script>")
+    if ARGV is not None:
+        tree = with_argv(tree)
     READS = []
     LISTS = []
     WRITES = []
@@ -1556,7 +1611,7 @@ function inside(child: string, parent: string): boolean {
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean, stdinData: boolean): Raw {
+function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean, stdinData: boolean, argv: string): Raw {
 	// Neutral, empty cwd: the analyzer imports allowed modules and must never see the run dir.
 	let neutral: string;
 	try {
@@ -1566,7 +1621,7 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, share
 	}
 	let result;
 	try {
-		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases, stdinData ? "1" : "0"], {
+		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases, stdinData ? "1" : "0", argv], {
 			input: script,
 			timeout: timeoutMs,
 			env: { PATH: pathEnv, LC_ALL: "C" },
@@ -1665,11 +1720,8 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 		if (key.startsWith("PYTHON")) return { ok: false, problem: PYTHON_PROBLEMS.pythonEnv(key) };
 	}
 	const runDir = resolve(options.runDir);
+	const moduleDir = resolve(options.moduleDir ?? options.runDir);
 	const scratch = options.scratch ? resolve(options.scratch) : "";
-	// nothing may run from, or be imported from, a dir agents write unasked
-	if ((scratch && (inside(runDir, scratch) || inside(realOr(runDir), realOr(scratch)))) || isKeeperTempPath(runDir)) {
-		return { ok: false, problem: PYTHON_PROBLEMS.scratchRun() };
-	}
 	const pathEnv = options.env.PATH ?? "";
 	const wanted = options.python ?? "python3";
 	if (hasCodingCookieOrBom(script)) return { ok: false, problem: PYTHON_PROBLEMS.codingCookie() };
@@ -1686,7 +1738,7 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	const inTree = (dir: string) => !!dir && (inside(interpreter, dir) || inside(realInterpreter, dir) || inside(realInterpreter, realOr(dir)));
 	// Plain python3 through PATH keeps its old behaviour, shims included; every other name is stricter.
 	const shim = wanted !== "python3" && [interpreter, realInterpreter].some((p) => p.split("/").includes("shims"));
-	if (inTree(runDir) || inTree(session) || inTree(scratch) || shim || isKeeperTempPath(interpreter) || isKeeperTempPath(realInterpreter)) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
+	if (inTree(runDir) || inTree(moduleDir) || inTree(session) || inTree(scratch) || shim || isKeeperTempPath(interpreter) || isKeeperTempPath(realInterpreter)) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
 	const timeoutMs = options.timeoutMs ?? 2000;
 	const version = interpreterVersion(interpreter, pathEnv, Math.max(timeoutMs, 2000));
 	if (typeof version !== "string") return { ok: false, problem: version.problem };
@@ -1694,10 +1746,11 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	const allowWhile = options.allowWhile === true;
 	const stdinData = options.stdinData === true;
 	const sharedBases = options.shared === true ? [...new Set(["/tmp", tmpdir(), realOr("/tmp"), realOr(tmpdir())])].join("\n") : "";
-	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, sharedBases, runDir, allowWhile ? "while" : "", stdinData ? "stdin" : ""].join("\0");
+	const argv = options.argv === undefined ? "" : JSON.stringify(options.argv);
+	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, sharedBases, runDir, allowWhile ? "while" : "", stdinData ? "stdin" : "", argv].join("\0");
 	let raw = cache.get(key);
 	if (!raw) {
-		raw = runAnalyzer(script, interpreter, scratch, sharedBases, runDir, pathEnv, timeoutMs, allowWhile, stdinData);
+		raw = runAnalyzer(script, interpreter, scratch, sharedBases, runDir, pathEnv, timeoutMs, allowWhile, stdinData, argv);
 		if (cache.size >= CACHE_LIMIT) cache.clear();
 		cache.set(key, raw);
 	}
@@ -1705,8 +1758,18 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 
 	// The directory can change between calls, so the shadow check is never cached.
 	const names = new Set<string>(raw.closure);
-	const shadow = shadowProblem(runDir, names);
+	const shadow = shadowProblem(moduleDir, names);
 	if (shadow) return { ok: false, problem: shadow };
+	const base = (name: string): string => name.split(".")[0] ?? name;
+	const made = options.created?.find((name) => names.has(base(name)));
+	if (made !== undefined) return { ok: false, problem: PYTHON_PROBLEMS.shadow(made) };
+	// a module the script writes next to itself and then loads
+	for (const path of raw.writes) {
+		for (const [file, dir] of [[resolve(runDir, path), moduleDir], [realOr(dirname(resolve(runDir, path))) + sep + path.split("/").pop(), realOr(moduleDir)]] as const) {
+			const rel = relative(dir, file);
+			if (inside(file, dir) && names.has(base(rel.split(sep)[0] ?? ""))) return { ok: false, problem: PYTHON_PROBLEMS.writesModule(path) };
+		}
+	}
 	// connecting to a missing database creates it. Never cached, like the shadow check.
 	const missing = raw.dbs.find((path) => !isFile(resolve(runDir, path)));
 	if (missing !== undefined) return { ok: false, problem: PYTHON_PROBLEMS.noDatabase(missing) };

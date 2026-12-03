@@ -143,8 +143,9 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.projectLabel !== undefined) primary.push(input.projectLabel);
 	if (input.exactCommand === true && input.mode === "default" && input.sessionLabel === undefined) primary.push(input.child === true ? REMEMBER_EXACT_SHARED : REMEMBER_EXACT);
 	if (input.projectExactCommands === true && input.mode === "default" && input.sessionLabel === undefined) primary.push(PROJECT_EXACT);
-	if (input.readGrantLabel !== undefined) primary.push(input.readGrantLabel);
+	// an outside read: this directory in the project, then for the session, then every directory (UI-1)
 	if (input.projectReadGrantLabel !== undefined) primary.push(input.projectReadGrantLabel);
+	if (input.readGrantLabel !== undefined) primary.push(input.readGrantLabel);
 	if (input.fetchGrantLabel !== undefined) primary.push(input.fetchGrantLabel);
 	if (input.projectFetchGrantLabel !== undefined) primary.push(input.projectFetchGrantLabel);
 	if (input.gitGrantLabel !== undefined) primary.push(input.gitGrantLabel);

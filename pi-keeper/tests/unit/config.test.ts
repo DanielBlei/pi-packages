@@ -56,11 +56,12 @@ test("unusable files fall back to the defaults with one warning", () => {
 test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no warning", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdf-config-"));
 	try {
-		assert.deepEqual(loadConfig(dir), { readOnlyTools: defaults, subagentsFollowAuto: true, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: 0, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: 300000, backgroundAskPopup: "always", subagentThinking: "follow", commandColors: undefined, warnings: [] });
+		assert.deepEqual(loadConfig(dir), { readOnlyTools: defaults, subagentsFollowAuto: true, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: true, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: 0, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: 300000, backgroundAskPopup: "always", subagentThinking: "follow", commandColors: undefined, warnings: [] });
 		writeFileSync(join(dir, CONFIG_FILE), '{"readOnlyTools": ["x_tool"]}');
 		assert.deepEqual([...loadConfig(dir).readOnlyTools], ["x_tool"]);
 		writeFileSync(join(dir, CONFIG_FILE), "{broken");
 		assert.equal(loadConfig(dir).warnings.length, 1);
+		assert.equal(loadConfig(dir).projectReadApprovals, false, "a file that can't be read may have turned it off");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

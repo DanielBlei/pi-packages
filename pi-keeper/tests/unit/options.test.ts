@@ -164,3 +164,19 @@ test("the python-while option is offered when asked for, shared for a background
 	assert.ok(!dialogOptions({ ...base, pythonWhileGrant: undefined }).primary.includes(ALLOW_PYTHON_WHILE));
 	assert.match(ALLOW_PYTHON_WHILE, /higher risk: a loop may not end or may fill memory/);
 });
+
+test("no list ever shows a label twice", () => {
+	const bools = [true, false];
+	for (const mode of ["default", "auto", "plan"] as const)
+		for (const toolName of ["bash", "edit", "read"])
+			for (const ruleMatch of [undefined, "unapprovedBash", "outsideCwdRead", "protectedPath"])
+				for (const child of bools)
+					for (const feedback of bools)
+						for (const hasLadder of bools)
+							for (const all of bools) {
+								const extra = all ? { sessionLabel: SESSION, projectLabel: PROJECT, readGrantLabel: "r", projectReadGrantLabel: "pr", secretGrant: true, exactCommand: true, projectExactCommands: true, loopGlobsGrant: true, pythonWhileGrant: true } : { exactCommand: true };
+								const { primary, secondary } = dialogOptions({ ...base, mode, toolName, ruleMatch, child, feedback, hasLadder, sharedEdits: child, ...extra });
+								for (const list of [primary, secondary]) assert.equal(new Set(list).size, list.length, list.join(" | "));
+								assert.equal(primary.filter((o) => o === "No").length, 1);
+							}
+});

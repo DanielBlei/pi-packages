@@ -456,3 +456,28 @@ maybe("python segments are excluded from the oracle: the expansion is an effect 
 	const rand = prng(7);
 	for (let n = 0; n < 200; n++) assert.ok(!generate(rand).includes("python3"));
 });
+
+maybe("escapes: the expansion and the tokenizer read what bash reads", async () => {
+	const { tokenize } = await import("../../extensions/utils.ts");
+	// a fixed sequence, so a failure repeats
+	let seed = 7;
+	const pick = <T>(list: readonly T[]): T => list[(seed = (seed * 1103515245 + 12345) & 0x7fffffff) % list.length] as T;
+	const atoms = ["\\", "\\", "$x", "${x}", "\\$x", "\\\\", '"', "'", "\\`", "\\\"", ".", "a", "|", "\\|", " ", "\\ ", "\\(", "\;", "2", "\\n", "\\\n", ">/dev/null"];
+	let expanded = 0;
+	let split = 0;
+	for (let n = 0; n < 1500; n++) {
+		const word = Array.from({ length: 1 + (n % 8) }, () => pick(atoms)).join("");
+		const command = `x=p; echo "${word}" ${n % 3 === 0 ? word : "z"}`;
+		const p = expand(command);
+		if (p.problem !== undefined) continue;
+		expanded++;
+		const verdict = agree(command, p.text);
+		assert.ok(verdict.ok, `${JSON.stringify(command)} -> ${JSON.stringify(p.text)}\n${verdict.detail}`);
+		const segments = tokenize(p.text);
+		// one record per command with no newline, glob or unset variable (`$x2`) in it: compare the words themselves
+		if (segments?.length !== 1 || /[\n*?[>]|\$\{?x\w/.test(p.text)) continue;
+		split++;
+		assert.deepEqual([segments[0]?.argv.join(US)], run(p.text).records, JSON.stringify(p.text));
+	}
+	assert.ok(expanded > 100 && split > 50, `${expanded} expanded, ${split} split`);
+});
