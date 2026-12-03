@@ -60,10 +60,12 @@ const ESCALATION =
 const NO_PROBE = "do not retry, and do not probe another tool or another path, the gate is the same for all of them";
 
 /** What a relayed rejection means: the relay lanes' counterpart of NO_PROBE. */
-const REJECTED = "The user may approve or decline each ask. If an ask is rejected, do not retry it or probe variants; if the rejection has a note, follow the note, otherwise continue without that call.";
+const REJECTED =
+	"The user may approve or decline each ask. If an ask is rejected, do not retry it or probe variants; if the rejection has a note, follow the note, otherwise continue without that call.";
 
 /** The same for a background child: no note comes back, and an ask nobody answers in time is denied. */
-const DECLINED = "The user may approve or decline each ask. If one is declined or goes unanswered, continue without that call: do not retry it or probe variants, and say in your report what you skipped.";
+const DECLINED =
+	"The user may approve or decline each ask. If one is declined or goes unanswered, continue without that call: do not retry it or probe variants, and say in your report what you skipped.";
 
 /**
  * The lane line for a subagent child, or "" when the inputs say nothing
@@ -100,15 +102,17 @@ export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: 
 					? `Every mutation (${writeTools.length > 0 ? listNames(writeTools) : `non-read-only ${shell}`}) is denied, for every path: ${NO_PROBE}.`
 					: "";
 		const opening = [`Your lane: ${name}.`, mutations].filter((part) => part !== "").join(" ");
-		const reads = mutations === ""
-			? "First reads outside the working directory and secrets are denied: do not retry them."
-			: "First reads outside the working directory and secrets are denied too.";
+		const reads =
+			mutations === ""
+				? "First reads outside the working directory and secrets are denied: do not retry them."
+				: "First reads outside the working directory and secrets are denied too.";
 		return `${opening} ${reads} What still runs: reading, searching, read-only ${shell}, project-allowed commands, the scratch dir named below and your own report artifact. Stage deliverables in the scratch dir and list them in your report. ${ESCALATION}`;
 	}
 
 	// auto
 	const guarded = relayed
-		? "Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the project, and first reads outside it still ask, relayed to the parent's user. " + outcome
+		? "Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the project, and first reads outside it still ask, relayed to the parent's user. " +
+			outcome
 		: `Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes and destructive commands outside the project, and first reads outside it are denied instead (fail-closed): do not retry, and do not probe variants, the gate is the same for all of them. ${ESCALATION}`;
 	return `Your lane: ${name}. Edits and commands inside the project run without asking — inside it, deleting and overwriting has no undo. ${guarded}`;
 }
@@ -121,7 +125,8 @@ export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: 
  */
 export function parentLaneHint(mode: "plan" | "default" | "auto", backgroundAutoFallback: boolean, backgroundAsks = false): string {
 	// One sentence on purpose (a test pins the single period): what a child may do, then how to fan out.
-	const fanOut = 'for a scripted fan-out pass the source inline as `options: { script: "…" }` — a fenced ```js workflow block is dropped once the reply has already made a tool call';
+	const fanOut =
+		'for a scripted fan-out pass the source inline as `options: { script: "…" }` — a fenced ```js workflow block is dropped once the reply has already made a tool call';
 	if (mode === "plan") {
 		return `Subagents you launch stay read-only like you (scout = explorer, worker = implementer), whatever tools their agent lists; their findings come back in their reports, and ${fanOut}.`;
 	}

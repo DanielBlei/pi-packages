@@ -271,9 +271,7 @@ async function openPermissionDialog(
 				const hints = ` ↑↓ select · enter confirm · esc ${escLabel}`;
 
 				// border, header, blank, [summary, viewport, indicator, blank], options, blank, hints, border
-				const fixed = hasPreview
-					? 2 + header.length + 2 + 1 + 1 + optionLines.length + 2
-					: 2 + header.length + 1 + optionLines.length + 2;
+				const fixed = hasPreview ? 2 + header.length + 2 + 1 + 1 + optionLines.length + 2 : 2 + header.length + 1 + optionLines.length + 2;
 				const available = tui.terminal.rows - RESERVED_ROWS - fixed;
 				const target = Math.min(MAX_VIEWPORT, Math.max(MIN_VIEWPORT, bodyLines.length));
 				viewport = hasPreview ? Math.max(1, Math.min(target, available)) : 0;
@@ -286,7 +284,9 @@ async function openPermissionDialog(
 					for (const line of bodyLines.slice(scroll, scroll + viewport)) lines.push(line);
 					if (scrollable) {
 						const last = Math.min(scroll + viewport, bodyLines.length);
-						lines.push(theme.fg("dim", truncateToWidth(` lines ${scroll + 1}–${last} of ${bodyLines.length} · pgup/pgdn, shift+↑↓ scroll`, w)));
+						lines.push(
+							theme.fg("dim", truncateToWidth(` lines ${scroll + 1}–${last} of ${bodyLines.length} · pgup/pgdn, shift+↑↓ scroll`, w)),
+						);
 					}
 				}
 				lines.push("", ...optionLines, "", theme.fg("dim", truncateToWidth(hints, w)), border);
@@ -348,7 +348,9 @@ export async function selectModeDialog(
 ): Promise<number | undefined> {
 	const iconWidth = Math.max(...items.map((item) => visibleWidth(item.icon)));
 	const badgeWidth = Math.max(...items.map((item) => visibleWidth(item.badge)));
-	const plain = items.map((item) => `${padModeLabel(item, iconWidth, badgeWidth)} — ${item.description}${item.current ? " (current)" : ""}`);
+	const plain = items.map(
+		(item) => `${padModeLabel(item, iconWidth, badgeWidth)} — ${item.description}${item.current ? " (current)" : ""}`,
+	);
 	if (ctx.mode !== "tui") {
 		const picked = await ctx.ui.select(title, plain, signal === undefined ? undefined : { signal });
 		return picked === undefined ? undefined : plain.indexOf(picked);
@@ -366,7 +368,10 @@ export async function selectModeDialog(
 			onAbort = () => done(undefined);
 			signal?.addEventListener("abort", onAbort, { once: true });
 
-			let selected = Math.max(0, items.findIndex((item) => item.current));
+			let selected = Math.max(
+				0,
+				items.findIndex((item) => item.current),
+			);
 			let cachedWidth: number | undefined;
 			let cachedLines: string[] | undefined;
 			const refresh = (): void => {

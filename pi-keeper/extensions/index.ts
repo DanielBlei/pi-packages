@@ -64,7 +64,13 @@ import {
 	type ModeName,
 } from "./modes.ts";
 import { childLaneLine, childLaneName, parentLaneHint } from "./child-lane.ts";
-import { childThinkingLevel, isThinkingLevel, SUBAGENT_THINKING_MODES, type SubagentThinkingMode, type ThinkingLevelName } from "./thinking.ts";
+import {
+	childThinkingLevel,
+	isThinkingLevel,
+	SUBAGENT_THINKING_MODES,
+	type SubagentThinkingMode,
+	type ThinkingLevelName,
+} from "./thinking.ts";
 import {
 	contractSection,
 	childTail,
@@ -183,32 +189,55 @@ import { recordRuleFire, ruleFireCounts } from "./rule-fires.ts";
 import { childModeFor, registerChildMode, type BridgeRegistration } from "./subagents-bridge.ts";
 import { askDirFor, type AskRequest } from "./ask-mailbox.ts";
 import { askParent, canAskParent, parentListening, type AskParentOptions, type RelayResult } from "./remote-relay.ts";
-import { askTtlMs, backgroundChildMode, badgeText, startAskServer, stricterMode, type AskServer, type AskServerOptions, type ServerEvent, type Verdict } from "./ask-server.ts";
+import {
+	askTtlMs,
+	backgroundChildMode,
+	badgeText,
+	startAskServer,
+	stricterMode,
+	type AskServer,
+	type AskServerOptions,
+	type ServerEvent,
+	type Verdict,
+} from "./ask-server.ts";
 import { createRtkRewriter, type CommandRewriter } from "./rtk-rewrite.ts";
 import { countWork } from "./perf.ts";
 import { isDialogLocked, withDialogLock } from "./dialog-lock.ts";
 import { permissionDialog, selectModeDialog, setPreviewTextColor } from "./dialog.ts";
 import { ccExtensionsStatus, ccSettingsPath, excludeExitPlanMode, type CcExtensionsStatus } from "./cc-extensions-compat.ts";
 import { commandHighlighter } from "./shell-highlight-bridge.ts";
-import { backgroundAsksEnabled, CONFIG_FILE, effectiveCommandColors, formatDuration, loadConfig, MAX_BACKGROUND_ASK_TIMEOUT_MS, MIN_BACKGROUND_ASK_TIMEOUT_MS, parseDuration, POPUP_MODES, PREVIEW_TEXT_COLORS, saveConfig, type BackgroundAskPopup, type KeeperConfig, type PreviewTextColor } from "./config.ts";
+import {
+	backgroundAsksEnabled,
+	CONFIG_FILE,
+	effectiveCommandColors,
+	formatDuration,
+	loadConfig,
+	MAX_BACKGROUND_ASK_TIMEOUT_MS,
+	MIN_BACKGROUND_ASK_TIMEOUT_MS,
+	parseDuration,
+	POPUP_MODES,
+	PREVIEW_TEXT_COLORS,
+	saveConfig,
+	type BackgroundAskPopup,
+	type KeeperConfig,
+	type PreviewTextColor,
+} from "./config.ts";
 import { settingsPanel, type PanelItem, type PanelResult, type PanelSection } from "./settings-panel.ts";
 import { asPlanDetails, PLAN_KEEP, PlanView, selectPlanAction, type PlanChoice, type PlanDetails } from "./plan-approval.ts";
 import { childCwdProblem } from "./child-cwd.ts";
 import { rulesLine } from "./rules-line.ts";
-import { PARENT_SESSION_ENV, publishGrants, readParentGrants, sweepStaleGrants, withdrawGrants, type SessionGitRules } from "./session-grants.ts";
+import {
+	PARENT_SESSION_ENV,
+	publishGrants,
+	readParentGrants,
+	sweepStaleGrants,
+	withdrawGrants,
+	type SessionGitRules,
+} from "./session-grants.ts";
 import { SessionGrants } from "./session-grant-store.ts";
 import { grantableTool, parseGrantKey, toolCallKey } from "./tool-grants.ts";
 import { findUiRelay, registerUiRelay, type UiRelay } from "./ui-relay.ts";
-import {
-	blankLine,
-	commandLines,
-	dialogTitle,
-	prefixTitle,
-	seg,
-	titleFromPlain,
-	type DialogTitle,
-	type TitleSegment,
-} from "./title.ts";
+import { blankLine, commandLines, dialogTitle, prefixTitle, seg, titleFromPlain, type DialogTitle, type TitleSegment } from "./title.ts";
 import { attentionSequence, type AttentionLabel } from "./attention.ts";
 import {
 	type ChoiceEvent,
@@ -282,10 +311,17 @@ function patternText(p: Pattern): string {
  * matches; anything that is not an assistant message yields "".
  */
 function assistantText(message: unknown): string {
-	const content = (message as { role?: unknown; content?: unknown }).role === "assistant" ? (message as { content?: unknown }).content : undefined;
+	const content =
+		(message as { role?: unknown; content?: unknown }).role === "assistant" ? (message as { content?: unknown }).content : undefined;
 	if (!Array.isArray(content)) return "";
 	return content
-		.filter((block): block is { type: "text"; text: string } => typeof block === "object" && block !== null && (block as { type?: unknown }).type === "text" && typeof (block as { text?: unknown }).text === "string")
+		.filter(
+			(block): block is { type: "text"; text: string } =>
+				typeof block === "object" &&
+				block !== null &&
+				(block as { type?: unknown }).type === "text" &&
+				typeof (block as { text?: unknown }).text === "string",
+		)
 		.map((block) => block.text)
 		.join("\n")
 		.trim();
@@ -312,7 +348,9 @@ let rewriter: CommandRewriter | null = null;
  * telemetry, so two runs can be told apart after a prompt edit: challenges.md
  * asks for exactly this, and a prompt change is also a prompt-cache event.
  */
-const PROMPT_VERSION = sha256([CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS)].join("\n")).slice(0, 12);
+const PROMPT_VERSION = sha256(
+	[CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS)].join("\n"),
+).slice(0, 12);
 
 /**
  * The system prompt of the current run, captured in `before_agent_start` (a
@@ -446,7 +484,8 @@ function askHint(match: string | undefined, command: string, paths: PathContext,
 	}
 	if (match === "secretUpload") {
 		const file = secretUploads(command, paths)[0];
-		if (file?.endsWith(UNCHECKED_TREE)) return `Uploads \`${file.slice(0, -UNCHECKED_TREE.length)}\`, which may hold secret files: it is too large or unreadable to check.`;
+		if (file?.endsWith(UNCHECKED_TREE))
+			return `Uploads \`${file.slice(0, -UNCHECKED_TREE.length)}\`, which may hold secret files: it is too large or unreadable to check.`;
 		if (file !== undefined) return `Uploads the secret file \`${file}\`.`;
 	}
 	return ASK_HINTS[match];
@@ -472,7 +511,10 @@ function describeParts(call: ToolCall): { label: string; main: string; lang?: st
 		const agent = typeof input?.agent === "string" && input.agent !== "" ? input.agent : "";
 		const task = typeof input?.task === "string" ? input.task.trim().split("\n")[0] : "";
 		const what = [agent, task].filter((part) => part !== "").join(" · ");
-		return { label: `${key} (${agent === "" ? "subagent" : agent}): `, main: what.length > DESCRIBE_COMMAND_LIMIT ? `${what.slice(0, DESCRIBE_COMMAND_LIMIT)}\u2026` : what };
+		return {
+			label: `${key} (${agent === "" ? "subagent" : agent}): `,
+			main: what.length > DESCRIBE_COMMAND_LIMIT ? `${what.slice(0, DESCRIBE_COMMAND_LIMIT)}\u2026` : what,
+		};
 	}
 	const path = pathOf(call.input);
 	if (path !== "") return { label: `${call.toolName} `, main: path };
@@ -500,7 +542,11 @@ function readGrantDirsOf(call: ToolCall, paths: PathContext): string[] | undefin
 	const dirs = new Set<string>();
 	for (const target of targets) {
 		// a glob names its directory; a file whose name holds a glob character is itself
-		const dir = readGrantDir(target, paths.cwd) ?? (call.toolName === "bash" && globDirectory(target) !== undefined ? readGrantDir(globDirectory(target) ?? target, paths.cwd) : undefined);
+		const dir =
+			readGrantDir(target, paths.cwd) ??
+			(call.toolName === "bash" && globDirectory(target) !== undefined
+				? readGrantDir(globDirectory(target) ?? target, paths.cwd)
+				: undefined);
 		if (dir === undefined) return undefined;
 		dirs.add(dir);
 	}
@@ -543,7 +589,10 @@ export function ambientCopyStandsDown(): boolean {
 	return process.env.PI_SUBAGENT_CHILD === "1" && (globalThis as Record<symbol, unknown>)[CHILD_GATE_KEY] === true;
 }
 
-export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer: askServerSeams, remoteRelay: relaySeams }: ExtensionOptions = {}): void {
+export default function keeperExtension(
+	pi: ExtensionAPI,
+	{ childMode, askServer: askServerSeams, remoteRelay: relaySeams }: ExtensionOptions = {},
+): void {
 	if (childMode !== undefined) {
 		(globalThis as Record<symbol, unknown>)[CHILD_GATE_KEY] = true;
 	} else if (process.env.PI_SUBAGENT_CHILD === "1") {
@@ -676,11 +725,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 * the project rules (evalContext does, once per decision): resolving them again here would
 	 * re-walk the directory tree to find the project root on every call.
 	 */
-	function pathContext(ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx), project: ProjectPermissions = syncProject(subject).permissions): PathContext {
+	function pathContext(
+		ctx: ExtensionContext,
+		subject: AskSubject = selfSubject(ctx),
+		project: ProjectPermissions = syncProject(subject).permissions,
+	): PathContext {
 		// a child also honours the directories granted in the parent (a background request is judged with the parent's own grants)
 		const shared = subject.remote === undefined ? sharedRules() : undefined;
 		// ...and the project's trusted Read(<dir>/**) rules (realpath-checked again: the file is user-editable)
-		const dirs = [...grants.outsideReadDirs, ...(shared?.outsideReadDirs ?? []), ...project.readDirs.flatMap((dir) => readGrantDir(dir, "/") ?? [])];
+		const dirs = [
+			...grants.outsideReadDirs,
+			...(shared?.outsideReadDirs ?? []),
+			...project.readDirs.flatMap((dir) => readGrantDir(dir, "/") ?? []),
+		];
 		// fetch grants: this session's, the parent's (a child), and the project's trusted Fetch(<host>) rules
 		const hosts = [...grants.fetchHosts, ...(shared?.fetchHosts ?? []), ...project.fetchHosts];
 		// git repos granted in this session, and the parent's (a child): git in them is judged like git in the cwd's repo
@@ -688,7 +745,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// directories granted for running commands in; running covers reading there
 		const runDirs = [...grants.runDirs, ...(shared?.runDirs ?? [])];
 		const secretCalls = [...grants.secretCalls, ...(shared?.secretCalls ?? [])];
-		return { cwd: subject.cwd, agentDir: getAgentDir(), planFile: subject.planFile, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan", outsideReadDirs: [...dirs, ...runDirs], outsideRunDirs: runDirs, secretCalls, skillDirs: skillDirsOf(currentSystemPrompt(ctx)), fetchHosts: hosts, gitRepos };
+		return {
+			cwd: subject.cwd,
+			agentDir: getAgentDir(),
+			planFile: subject.planFile,
+			scratchDir: subject.scratchDir,
+			sharedScratch: subject.mode !== "plan",
+			outsideReadDirs: [...dirs, ...runDirs],
+			outsideRunDirs: runDirs,
+			secretCalls,
+			skillDirs: skillDirsOf(currentSystemPrompt(ctx)),
+			fetchHosts: hosts,
+			gitRepos,
+		};
 	}
 
 	/** The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. */
@@ -735,7 +804,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const relay = findUiRelay() !== undefined;
 		const tools = pi.getActiveTools();
 		const key = `${childMode}:${relay}:${parentAsks}:${tools.join(",")}`;
-		if (laneCache?.key !== key) laneCache = { key, line: childLaneLine({ mode: childMode, relay, parentAsks: !relay && parentAsks, activeTools: tools }) };
+		if (laneCache?.key !== key)
+			laneCache = { key, line: childLaneLine({ mode: childMode, relay, parentAsks: !relay && parentAsks, activeTools: tools }) };
 		return laneCache.line;
 	}
 
@@ -776,16 +846,30 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ignored in ${loaded.file}:\n${problems.join("\n")}`), "warning");
 		}
 		// command, read and fetch rules all take effect only once the file is trusted
-		const allow = [...loaded.rules.allow, ...loaded.rules.readDirs, ...loaded.rules.fetchHosts, ...loaded.rules.allowVerbatim, ...loaded.rules.allowTools];
+		const allow = [
+			...loaded.rules.allow,
+			...loaded.rules.readDirs,
+			...loaded.rules.fetchHosts,
+			...loaded.rules.allowVerbatim,
+			...loaded.rules.allowTools,
+		];
 		if (allow.length === 0 || allowActive(loaded) || ignoredKey === key || !ctx.hasUI) return;
 		const shown = allow.slice(0, 20).map((r) => `  ${r.text}`);
 		if (allow.length > 20) shown.push(`  …and ${allow.length - 20} more`);
 		attention(ctx, "pi: rules need review");
-		const choice = await whileWaiting(ctx, () => withDialogLock(() => ctx.ui.select(
-			sanitizeForTerminal(`Load ${allow.length} allow rule${allow.length === 1 ? "" : "s"} from ${RULES_FILE}?\n(The file was not written by pi-keeper or changed since; allowed commands, reads, fetches and tool calls run without asking.)\n\n${shown.join("\n")}`),
-			[LOAD_RULES, IGNORE_RULES],
-			ctx.signal === undefined ? undefined : { signal: ctx.signal },
-		), ctx.signal));
+		const choice = await whileWaiting(ctx, () =>
+			withDialogLock(
+				() =>
+					ctx.ui.select(
+						sanitizeForTerminal(
+							`Load ${allow.length} allow rule${allow.length === 1 ? "" : "s"} from ${RULES_FILE}?\n(The file was not written by pi-keeper or changed since; allowed commands, reads, fetches and tool calls run without asking.)\n\n${shown.join("\n")}`,
+						),
+						[LOAD_RULES, IGNORE_RULES],
+						ctx.signal === undefined ? undefined : { signal: ctx.signal },
+					),
+				ctx.signal,
+			),
+		);
 		if (choice === LOAD_RULES) {
 			logRulesReview(pi, "load", allow.length);
 			approvedKey = key;
@@ -838,11 +922,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const shown = book.untrusted.slice(0, 8).map((entry) => `  ${basename(entry.file)}`);
 		if (book.untrusted.length > shown.length) shown.push(`  …and ${book.untrusted.length - shown.length} more`);
 		attention(ctx, "pi: rules need review");
-		const choice = await whileWaiting(ctx, () => withDialogLock(() => ctx.ui.select(
-			sanitizeForTerminal(`Load ${book.untrusted.length === 1 ? "a rulebook rule" : `${book.untrusted.length} rulebook rules`} from this project?\n(A project file can change how the model works. Nothing here was written by pi-keeper, or it changed since you last said yes.)\n\n${shown.join("\n")}`),
-			[LOAD_RULES, IGNORE_RULES],
-			ctx.signal === undefined ? undefined : { signal: ctx.signal },
-		), ctx.signal));
+		const choice = await whileWaiting(ctx, () =>
+			withDialogLock(
+				() =>
+					ctx.ui.select(
+						sanitizeForTerminal(
+							`Load ${book.untrusted.length === 1 ? "a rulebook rule" : `${book.untrusted.length} rulebook rules`} from this project?\n(A project file can change how the model works. Nothing here was written by pi-keeper, or it changed since you last said yes.)\n\n${shown.join("\n")}`,
+						),
+						[LOAD_RULES, IGNORE_RULES],
+						ctx.signal === undefined ? undefined : { signal: ctx.signal },
+					),
+				ctx.signal,
+			),
+		);
 		if (choice === LOAD_RULES) {
 			let failure: string | undefined;
 			for (const entry of book.untrusted) {
@@ -856,7 +948,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			}
 			if (failure !== undefined) ctx.ui.notify(sanitizeForTerminal(failure), "warning");
 			rulebookReviewKey = key;
-			ctx.ui.notify(`Loaded ${book.untrusted.length === 1 ? "1 rulebook rule" : `${book.untrusted.length} rulebook rules`} from this project`, "info");
+			ctx.ui.notify(
+				`Loaded ${book.untrusted.length === 1 ? "1 rulebook rule" : `${book.untrusted.length} rulebook rules`} from this project`,
+				"info",
+			);
 		} else {
 			rulebookIgnoredKey = key;
 		}
@@ -879,7 +974,23 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 	/** This session's own grants (a parent's; what it relays and publishes to its children). */
 	function ownGrants(cwd: string | undefined): SessionGitRules {
-		return { prefixes: grants.prefixes, exact: grants.exact, edits: sessionEdits, outsideReads: grants.outsideReadsAllowed, outsideReadDirs: grants.outsideReadDirs, fetchHosts: grants.fetchHosts, gitRepos: grants.gitRepos, runDirs: grants.runDirs, secretCalls: grants.secretCalls, tempEntries: grants.tempEntries, loopGlobs: grants.loopGlobs, pythonWhile: grants.pythonWhile, tools: grants.tools, ...(cwd !== undefined ? { cwd } : {}), ...(parentThinking !== undefined ? { thinking: parentThinking } : {}) };
+		return {
+			prefixes: grants.prefixes,
+			exact: grants.exact,
+			edits: sessionEdits,
+			outsideReads: grants.outsideReadsAllowed,
+			outsideReadDirs: grants.outsideReadDirs,
+			fetchHosts: grants.fetchHosts,
+			gitRepos: grants.gitRepos,
+			runDirs: grants.runDirs,
+			secretCalls: grants.secretCalls,
+			tempEntries: grants.tempEntries,
+			loopGlobs: grants.loopGlobs,
+			pythonWhile: grants.pythonWhile,
+			tools: grants.tools,
+			...(cwd !== undefined ? { cwd } : {}),
+			...(parentThinking !== undefined ? { thinking: parentThinking } : {}),
+		};
 	}
 
 	/** This session's thinking level, from the harness (the session's own level wins over the event copy). */
@@ -1020,7 +1131,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	/** The dialog surface a permission ask uses: this session's own UI, or the parent's via the relay. */
 	interface AskUI {
 		/** `recheck` runs once the dialog lock is reached: true when the call is now allowed, and the dialog is skipped (see permissionDialog). */
-		dialog(title: DialogTitle, preview: Preview | undefined, options: string[], escLabel: string, recheck?: () => boolean): Promise<string | undefined>;
+		dialog(
+			title: DialogTitle,
+			preview: Preview | undefined,
+			options: string[],
+			escLabel: string,
+			recheck?: () => boolean,
+		): Promise<string | undefined>;
 		input(title: string): Promise<string | undefined>;
 		notify(message: string, type: "info" | "warning" | "error"): void;
 	}
@@ -1028,7 +1145,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	/** The session's own UI. */
 	function ctxUi(ctx: ExtensionContext): AskUI {
 		return {
-			dialog: (title, preview, options, escLabel, recheck) => permissionDialog(ctx, title, preview, options, escLabel, undefined, (data) => runModeShortcut(data, ctx), recheck),
+			dialog: (title, preview, options, escLabel, recheck) =>
+				permissionDialog(ctx, title, preview, options, escLabel, undefined, (data) => runModeShortcut(data, ctx), recheck),
 			input: (title) => withDialogLock(() => ctx.ui.input(title, undefined, { signal: ctx.signal }), ctx.signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
@@ -1038,7 +1156,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	function relayUi(relay: UiRelay, ctx: ExtensionContext): AskUI {
 		return {
 			dialog: (title, preview, options, escLabel, recheck) =>
-				relay.select({ title: title.plain, lines: title.lines, options, preview, escLabel, signal: ctx.signal, recheck }).catch(() => undefined),
+				relay
+					.select({ title: title.plain, lines: title.lines, options, preview, escLabel, signal: ctx.signal, recheck })
+					.catch(() => undefined),
 			input: (title) => relay.input({ title, signal: ctx.signal }).catch(() => undefined),
 			notify: (message, type) => {
 				try {
@@ -1072,7 +1192,16 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 					const title: DialogTitle =
 						request.lines !== undefined ? { lines: request.lines, plain: request.title } : titleFromPlain(request.title);
 					// the mode shortcut cycles this (the parent's) mode: the child's ask is unaffected, and the child's own mode is fixed
-					return permissionDialog(ctx, title, request.preview, [...request.options], request.escLabel ?? "reject", signal, (data) => runModeShortcut(data, ctx), request.recheck);
+					return permissionDialog(
+						ctx,
+						title,
+						request.preview,
+						[...request.options],
+						request.escLabel ?? "reject",
+						signal,
+						(data) => runModeShortcut(data, ctx),
+						request.recheck,
+					);
 				});
 			},
 			async input(request) {
@@ -1143,7 +1272,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		return stricterMode(backgroundChildMode(currentMode, { ...config, backgroundAsks: backgroundAsksEnabled(config) }), request.childMode);
 	}
 
-	function remoteSubject(request: AskRequest, mode: ChildMode, extra: { ui?: AskUI; signal?: AbortSignal; receivedAt?: number } = {}): AskSubject {
+	function remoteSubject(
+		request: AskRequest,
+		mode: ChildMode,
+		extra: { ui?: AskUI; signal?: AbortSignal; receivedAt?: number } = {},
+	): AskSubject {
 		return {
 			mode,
 			child: true,
@@ -1161,7 +1294,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };
 		const decided = decide(call, ctx, subject);
 		const problem = childCwdProblem(subject.cwd, ctx.cwd);
-		const lockedOut = problem !== undefined && !(decided.action === "allow" && (decided.rule?.match === "childSession" || decided.rule?.match === "subagentArtifact"));
+		const lockedOut =
+			problem !== undefined &&
+			!(decided.action === "allow" && (decided.rule?.match === "childSession" || decided.rule?.match === "subagentArtifact"));
 		return lockedOut ? { action: "deny", rule: { tools: [call.toolName], match: "childCwdLocked", action: "deny" } } : decided;
 	}
 
@@ -1171,7 +1306,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const mode = bgChildMode(request);
 		if (ctx === undefined) return { action: "deny", mode, matcher: null };
 		const decision = remoteDecision(request, ctx, remoteSubject(request, mode));
-		return { action: decision.action, mode, matcher: decision.rule?.match ?? null, ...(request.childMode !== mode ? { claimed: request.childMode } : {}) };
+		return {
+			action: decision.action,
+			mode,
+			matcher: decision.rule?.match ?? null,
+			...(request.childMode !== mode ? { claimed: request.childMode } : {}),
+		};
 	}
 
 	/**
@@ -1185,7 +1325,17 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		if (ctx === undefined) return "deny";
 		const prefix = `Background subagent ${sanitizeForTerminal(request.childLabel)}:`;
 		const ui: AskUI = {
-			dialog: (title, preview, options, escLabel, recheck) => permissionDialog(ctx, prefixTitle(`${prefix} `, title), preview, options, escLabel, signal, (data) => runModeShortcut(data, ctx), recheck),
+			dialog: (title, preview, options, escLabel, recheck) =>
+				permissionDialog(
+					ctx,
+					prefixTitle(`${prefix} `, title),
+					preview,
+					options,
+					escLabel,
+					signal,
+					(data) => runModeShortcut(data, ctx),
+					recheck,
+				),
 			input: (title) => withDialogLock(() => ctx.ui.input(`${prefix} ${title}`, undefined, { signal }), signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
@@ -1212,9 +1362,30 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return;
 		}
 		const outcome: ChoiceOutcome =
-			kind === "auto-allow" ? "remote-auto-allow" : kind === "auto-deny" ? "remote-auto-deny" : kind === "parent-gone" ? "parent-gone" : kind === "asks-off" ? "asks-off" : kind === "cancelled" || kind === "dropped" ? "remote-cancelled" : "remote-denied";
+			kind === "auto-allow"
+				? "remote-auto-allow"
+				: kind === "auto-deny"
+					? "remote-auto-deny"
+					: kind === "parent-gone"
+						? "parent-gone"
+						: kind === "asks-off"
+							? "asks-off"
+							: kind === "cancelled" || kind === "dropped"
+								? "remote-cancelled"
+								: "remote-denied";
 		const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };
-		logChoice(pi, { toolCallId: request.id, tool: call.toolName, mode, target: targetOf(call), matcher: verdict?.matcher ?? null, options: { primary: [], secondary: [] }, choice: null, outcome, waitMs, via: "background" });
+		logChoice(pi, {
+			toolCallId: request.id,
+			tool: call.toolName,
+			mode,
+			target: targetOf(call),
+			matcher: verdict?.matcher ?? null,
+			options: { primary: [], secondary: [] },
+			choice: null,
+			outcome,
+			waitMs,
+			via: "background",
+		});
 	}
 
 	/** Parent only: (re)start the server for this session's mailbox; any earlier one is stopped and its pending requests denied. */
@@ -1363,7 +1534,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const mode = MODES[subject.mode].permissions;
 		const judged = evaluate(mode, GLOBAL_RULES, call, evalCtx);
 		// auto runs unread code by design; elsewhere a write beside a running analyzed script asks (ADR 0006)
-		const decision: Decision = judged.action === "allow" && subject.mode !== "auto" && subject.remote === undefined && writesUnderRunningScript(call, ctx) ? { action: "ask" } : judged;
+		const decision: Decision =
+			judged.action === "allow" && subject.mode !== "auto" && subject.remote === undefined && writesUnderRunningScript(call, ctx)
+				? { action: "ask" }
+				: judged;
 		if (!LAUNCH_TOOLS.includes(call.toolName)) return decision;
 		// A launch also runs what the child leaves behind: its gate and acceptance commands,
 		// and the write of its output file. Judge those as if this session ran them, and keep
@@ -1377,7 +1551,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			if (nested.toolName === "write" && isSubagentOutputPath(pathOf(nested.input), evalCtx)) continue;
 			const nestedDecision = evaluate(mode, GLOBAL_RULES, nested, evalCtx);
 			if (SEVERITY[nestedDecision.action] <= SEVERITY[strictest.action]) continue;
-			strictest = { action: nestedDecision.action, rule: { tools: [call.toolName], match: "launchNested", action: nestedDecision.action }, detail: describe(nested) };
+			strictest = {
+				action: nestedDecision.action,
+				rule: { tools: [call.toolName], match: "launchNested", action: nestedDecision.action },
+				detail: describe(nested),
+			};
 		}
 		// what the nested calls cannot say (a command's env, a cwd outside the project, a shape we
 		// cannot read) asks in every mode: the rules would judge it as something it is not
@@ -1456,7 +1634,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	}
 
 	function refreshStatus(ctx: ExtensionContext): void {
-		ctx.ui.setStatus(STATUS_KEY, config.modeStatus ? formatModeStatus(ctx.ui.theme, currentMode, sessionEdits && currentMode === "default") : undefined);
+		ctx.ui.setStatus(
+			STATUS_KEY,
+			config.modeStatus ? formatModeStatus(ctx.ui.theme, currentMode, sessionEdits && currentMode === "default") : undefined,
+		);
 	}
 
 	let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1560,7 +1741,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	/** The note a switch adds: re-entering plan mode with an existing plan, or leaving it by hand. */
 	function switchNote(previousMode: ModeName, mode: ModeName): string {
 		if (mode === "plan") return planFilePath !== undefined && hasContent(planFilePath) ? PLAN_REENTRY_NOTE : "";
-		return previousMode === "plan" && planFilePath !== undefined && hasContent(planFilePath) ? `The plan file is at ${planFilePath} if you need it.` : "";
+		return previousMode === "plan" && planFilePath !== undefined && hasContent(planFilePath)
+			? `The plan file is at ${planFilePath} if you need it.`
+			: "";
 	}
 
 	/** The mode after the current one in the cycle. */
@@ -1704,7 +1887,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 * the child carries on), the parent's rules deny with the usual text, and an ask nobody answered
 	 * falls back to the relay-less deny.
 	 */
-	async function askTheParent(call: ToolCall, decision: Decision, ctx: ExtensionContext, toolCallId: string, subject: AskSubject): Promise<ToolCallBlock | undefined> {
+	async function askTheParent(
+		call: ToolCall,
+		decision: Decision,
+		ctx: ExtensionContext,
+		toolCallId: string,
+		subject: AskSubject,
+	): Promise<ToolCallBlock | undefined> {
 		const description = describe(call);
 		const started = Date.now();
 		const result = await askParent(
@@ -1721,10 +1910,23 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			},
 		);
 		const answer = result.reason === undefined ? result.decision : `${result.decision}/${result.reason}`;
-		logChoice(pi, { toolCallId, tool: call.toolName, mode: subject.mode, target: targetOf(call), matcher: decision.rule?.match ?? null, options: { primary: [], secondary: [] }, choice: answer, outcome: "parent-ask", waitMs: Date.now() - started, via: "background" });
+		logChoice(pi, {
+			toolCallId,
+			tool: call.toolName,
+			mode: subject.mode,
+			target: targetOf(call),
+			matcher: decision.rule?.match ?? null,
+			options: { primary: [], secondary: [] },
+			choice: answer,
+			outcome: "parent-ask",
+			waitMs: Date.now() - started,
+			via: "background",
+		});
 		if (result.decision === "allow") return undefined;
 		if (result.decision === "deny" && result.reason === "user") {
-			return deny(`The user declined "${description}". Continue without it: do not retry it or probe another tool or path, and say in your final report what you skipped.`);
+			return deny(
+				`The user declined "${description}". Continue without it: do not retry it or probe another tool or path, and say in your final report what you skipped.`,
+			);
 		}
 		if (result.decision === "deny" && result.reason === "rules") return deny(denyReason(call, decision));
 		return deny(relaylessChildDeny(description, unansweredClause(result)));
@@ -1787,14 +1989,26 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		if (dirs === undefined || !config.projectReadApprovals) return false;
 		try {
 			const evalCtx = evalContext(ctx, subject);
-			return evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, { ...evalCtx, outsideReadDirs: [...(evalCtx.outsideReadDirs ?? []), ...dirs] }).action === "allow";
+			return (
+				evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, {
+					...evalCtx,
+					outsideReadDirs: [...(evalCtx.outsideReadDirs ?? []), ...dirs],
+				}).action === "allow"
+			);
 		} catch {
 			return false;
 		}
 	}
 
 	/** Permission dialog for an "ask" decision. Runs serialized. */
-	async function ask(call: ToolCall, decision: Decision, ctx: ExtensionContext, toolCallId: string, subject: AskSubject = selfSubject(ctx), recheck?: () => boolean): Promise<ToolCallBlock | undefined> {
+	async function ask(
+		call: ToolCall,
+		decision: Decision,
+		ctx: ExtensionContext,
+		toolCallId: string,
+		subject: AskSubject = selfSubject(ctx),
+		recheck?: () => boolean,
+	): Promise<ToolCallBlock | undefined> {
 		const description = describe(call);
 		const mode = subject.mode;
 		const matcher = decision.rule?.match ?? null;
@@ -1805,12 +2019,31 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// below); when neither way reaches a user, the ask is denied.
 		const relay = subject.relay;
 		// ...except a background child, which asks its parent's user through the parent's mailbox
-		if (subject.ui === undefined && subject.child && subject.remote === undefined && childMode !== undefined && canAskParent(config, getAgentDir())) {
+		if (
+			subject.ui === undefined &&
+			subject.child &&
+			subject.remote === undefined &&
+			childMode !== undefined &&
+			canAskParent(config, getAgentDir())
+		) {
 			return askTheParent(call, decision, ctx, toolCallId, subject);
 		}
 		if (subject.ui === undefined) {
-			logChoice(pi, { toolCallId, tool: call.toolName, mode, target, matcher, options: { primary: [], secondary: [] }, choice: null, outcome: "no-ui", waitMs: 0 });
-			if (subject.child) return deny(relaylessChildDeny(description, parentAsks && backgroundAsksEnabled(config) ? "the parent session has ended" : undefined));
+			logChoice(pi, {
+				toolCallId,
+				tool: call.toolName,
+				mode,
+				target,
+				matcher,
+				options: { primary: [], secondary: [] },
+				choice: null,
+				outcome: "no-ui",
+				waitMs: 0,
+			});
+			if (subject.child)
+				return deny(
+					relaylessChildDeny(description, parentAsks && backgroundAsksEnabled(config) ? "the parent session has ended" : undefined),
+				);
 			return deny(
 				`"${description}" requires user approval, but no interactive user is available. Do not retry it. Continue with the parts of the task that need no approval, and say in your reply what you needed and why.`,
 			);
@@ -1830,16 +2063,29 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const expanded = program !== undefined && program.changed && program.problem === undefined ? program.text : undefined;
 		const typedPrefixes = notReadOnly ? deriveCommandPrefixes(typedCommand, pathContext(ctx, subject)) : undefined;
 		const grantText = expanded ?? typedCommand;
-		const derived = !notReadOnly ? undefined : expanded === undefined ? typedPrefixes : deriveCommandPrefixes(expanded, pathContext(ctx, subject));
+		const derived = !notReadOnly
+			? undefined
+			: expanded === undefined
+				? typedPrefixes
+				: deriveCommandPrefixes(expanded, pathContext(ctx, subject));
 		// unrolled copies repeat their prefixes; a prefix the rule store would refuse is never offered
 		const unique = derived?.filter((p, i) => derived.findIndex((q) => q.join(" ") === p.join(" ")) === i);
-		const prefixes = unique === undefined || unique.length === 0 || (expanded !== undefined && !unique.every((p) => isRememberablePrefix(p))) ? undefined : unique;
+		const prefixes =
+			unique === undefined || unique.length === 0 || (expanded !== undefined && !unique.every((p) => isRememberablePrefix(p)))
+				? undefined
+				: unique;
 		const commands = prefixes?.map((p) => `\`${p.join(" ")}\``).join(", ");
 		// a rule for a command that writes files covers it only while its targets stay in the project
 		const scope = prefixes === undefined ? "" : scopeSuffix(grantText, pathContext(ctx, subject));
-		const sessionLabel = prefixes === undefined ? undefined : `Yes, and don't ask again for ${commands} this session${subject.child ? ", for me and my subagents" : ""}${prefixes.some(viaRtkToo) ? " (also via rtk)" : ""}${scope}`;
+		const sessionLabel =
+			prefixes === undefined
+				? undefined
+				: `Yes, and don't ask again for ${commands} this session${subject.child ? ", for me and my subagents" : ""}${prefixes.some(viaRtkToo) ? " (also via rtk)" : ""}${scope}`;
 		// project allow rules don't apply in plan mode, so only default offers them
-		const projectLabel = config.projectCommandApprovals && prefixes !== undefined && subject.mode === "default" ? `Yes, and always allow ${commands} in this project${scope}` : undefined;
+		const projectLabel =
+			config.projectCommandApprovals && prefixes !== undefined && subject.mode === "default"
+				? `Yes, and always allow ${commands} in this project${scope}`
+				: undefined;
 		// one segment needing approval: let the user pick the granularity (same conditions as the session option)
 		const ladder = sessionLabel !== undefined ? patternLadder(grantText, pathContext(ctx, subject)) : undefined;
 		// no prefix can cover it (an interpreter, a script inside a compound): offer this exact text for the session (not in plan mode)
@@ -1849,7 +2095,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// the parent's own verbatim list stays the parent user's own.
 		const exactTokens = subject.child ? exactRuleTokens(commandOf(call.input), pathContext(ctx, subject)) : undefined;
 		const exactCommand =
-			notReadOnly && typedPrefixes === undefined && subject.mode === "default" && !hasRemoval(commandOf(call.input)) && (!subject.child || exactTokens !== undefined);
+			notReadOnly &&
+			typedPrefixes === undefined &&
+			subject.mode === "default" &&
+			!hasRemoval(commandOf(call.input)) &&
+			(!subject.child || exactTokens !== undefined);
 		// a child's answer lands in this session's list, which it and its siblings read, so the label says so
 		const exactLabel = subject.child ? REMEMBER_EXACT_SHARED : REMEMBER_EXACT;
 		// the `/keeper` setting adds a persistent variant: the exact rule
@@ -1858,19 +2108,26 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// the prefix project option, it saves to the child's own project.
 		// Gated on exactCommand, like REMEMBER_EXACT. Without a token rule (quoted text, a loop), the exact text itself is saved.
 		// Not for a program-running flag or a write outside the project: the session option only.
-		const projectExactAllowed = config.projectExactCommands && exactCommand && !runsProgramOrWritesOutside(commandOf(call.input), ctx, subject);
+		const projectExactAllowed =
+			config.projectExactCommands && exactCommand && !runsProgramOrWritesOutside(commandOf(call.input), ctx, subject);
 		const projectExactCommandsTokens = projectExactAllowed ? projectExactCommandsTokensOf(commandOf(call.input), ctx, subject) : undefined;
-		const projectExactVerbatim = projectExactAllowed && projectExactCommandsTokens === undefined ? projectVerbatimOf(commandOf(call.input)) : undefined;
+		const projectExactVerbatim =
+			projectExactAllowed && projectExactCommandsTokens === undefined ? projectVerbatimOf(commandOf(call.input)) : undefined;
 		const projectExactOffered = projectExactCommandsTokens !== undefined || projectExactVerbatim !== undefined;
 		// an outside read: offer to allow the directories (not for "/" or the home dir; those take the all-reads option)
 		const grantDirs = decision.rule?.match === "outsideCwdRead" ? readGrantDirsOf(call, pathContext(ctx, subject)) : undefined;
 		// a curl/wget GET to a host not yet allowed: offer the host (only when that is all the ask is about)
 		const fetchMatch = decision.rule?.match === undefined || decision.rule.match === "unapprovedBash";
 		const hostContext = call.toolName === "bash" && fetchMatch ? pathContext(ctx, subject) : undefined;
-		const grantHosts = hostContext ? fetchGrantHosts(commandOf(call.input), subject.cwd, scratchOf(hostContext), hostContext.fetchHosts) : [];
+		const grantHosts = hostContext
+			? fetchGrantHosts(commandOf(call.input), subject.cwd, scratchOf(hostContext), hostContext.fetchHosts)
+			: [];
 		const hostGrant = grantHosts.length > 0 ? grantHosts : undefined;
 		// a cd into another git repository (CD_GIT_REASON): offer its repo roots; only where a plain bash ask or the default fallback reaches
-		const gitContext = call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash") ? pathContext(ctx, subject) : undefined;
+		const gitContext =
+			call.toolName === "bash" && (decision.rule === undefined || decision.rule.match === "unapprovedBash")
+				? pathContext(ctx, subject)
+				: undefined;
 		const gitRoots = gitContext ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(gitContext), gitContext.gitRepos) : undefined;
 		// running, writing or deleting in another directory (auto): offer to work in it for the session
 		const runDirs = subject.mode === "auto" ? workGrantOffer(call, decision.rule?.match, pathContext(ctx, subject)) : undefined;
@@ -1878,7 +2135,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const loopGlobsOffer = offerLoopGlobs(call, decision, ctx, subject);
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
 		// a tool that is not built in, or a gateway call, that fell to default mode's fallback: offer its key for the session and the project
-		const toolOffer = call.toolName !== "bash" && decision.rule === undefined && subject.mode === "default" ? grantableTool(call.toolName, call.input, hintsOf(call.toolName)) : undefined;
+		const toolOffer =
+			call.toolName !== "bash" && decision.rule === undefined && subject.mode === "default"
+				? grantableTool(call.toolName, call.input, hintsOf(call.toolName))
+				: undefined;
 		// a secret ask: a session "yes" for this command or file, offered only when it would settle it (never over a dangerous one)
 		const secretKey = offerSecretCall(call, decision, ctx, subject);
 		const { primary, secondary } = dialogOptions({
@@ -1890,14 +2150,16 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			exactCommand: secretKey === undefined && exactCommand,
 			projectExactCommands: secretKey === undefined && projectExactOffered,
 			readGrantLabel: grantDirs === undefined ? undefined : readGrantLabel(grantDirs),
-			projectReadGrantLabel: grantDirs === undefined || !offerProjectRead(call, grantDirs, ctx, subject) ? undefined : projectReadGrantLabel(grantDirs),
+			projectReadGrantLabel:
+				grantDirs === undefined || !offerProjectRead(call, grantDirs, ctx, subject) ? undefined : projectReadGrantLabel(grantDirs),
 			fetchGrantLabel: hostGrant === undefined ? undefined : fetchGrantLabel(hostGrant),
 			projectFetchGrantLabel: hostGrant === undefined || !config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),
 			gitGrantLabel: gitRoots === undefined ? undefined : gitGrantLabel(gitRoots),
 			runGrantLabel: runDirs === undefined ? undefined : runGrantLabel(runDirs),
 			secretGrant: secretKey !== undefined,
 			toolGrantLabel: toolOffer === undefined ? undefined : toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child),
-			projectToolGrantLabel: toolOffer === undefined || !config.projectCommandApprovals ? undefined : projectToolGrantLabel(toolOffer.key, toolOffer.risky),
+			projectToolGrantLabel:
+				toolOffer === undefined || !config.projectCommandApprovals ? undefined : projectToolGrantLabel(toolOffer.key, toolOffer.risky),
 			hasLadder: ladder !== undefined,
 			child: subject.child,
 			// a background child's reply carries no text back, so there is nowhere for feedback to go
@@ -1909,7 +2171,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 		// the claims come from the same expanded text the rules judged (bashWhy); the title below stays the typed command
 		const why = notReadOnly ? bashWhy(commandOf(call.input), pathContext(ctx, subject), coverSources(ctx, subject)) : [];
-		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), pathContext(ctx, subject), decision.detail)].filter((line) => line !== undefined);
+		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), pathContext(ctx, subject), decision.detail)].filter(
+			(line) => line !== undefined,
+		);
 		// The command/path is model-controlled: segments are sanitized for the terminal (title.ts)
 		const { label, main, lang } = describeParts(call);
 		const title = dialogTitle([
@@ -1958,10 +2222,34 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				if (subject.signal?.aborted === true) return;
 				const denied = outcome === "reject" || outcome === "reject-feedback";
 				const remoteOutcome: ChoiceOutcome = outcome === "covered" ? "covered" : denied ? "remote-denied" : "remote-allowed";
-				logChoice(pi, { toolCallId, tool: call.toolName, mode, target, matcher, options: { primary, secondary }, choice: choice ?? null, outcome: remoteOutcome, waitMs: Date.now() - subject.remote.receivedAt, via: "background", ...extra });
+				logChoice(pi, {
+					toolCallId,
+					tool: call.toolName,
+					mode,
+					target,
+					matcher,
+					options: { primary, secondary },
+					choice: choice ?? null,
+					outcome: remoteOutcome,
+					waitMs: Date.now() - subject.remote.receivedAt,
+					via: "background",
+					...extra,
+				});
 				return;
 			}
-			logChoice(pi, { toolCallId, tool: call.toolName, mode, target, matcher, options: { primary, secondary }, choice: choice ?? null, outcome, waitMs, ...(childMode !== undefined ? { via: "child-relay" as const } : {}), ...extra });
+			logChoice(pi, {
+				toolCallId,
+				tool: call.toolName,
+				mode,
+				target,
+				matcher,
+				options: { primary, secondary },
+				choice: choice ?? null,
+				outcome,
+				waitMs,
+				...(childMode !== undefined ? { via: "child-relay" as const } : {}),
+				...extra,
+			});
 		};
 
 		if (choice === ALLOW_ONCE) {
@@ -1975,7 +2263,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				syncGrants();
 			});
 			refreshStatus(ctx);
-			ui.notify("Edits in the working directory allowed for this session (until /new, /resume, fork or exit). Protected paths, outside paths and secrets still ask.", "info");
+			ui.notify(
+				"Edits in the working directory allowed for this session (until /new, /resume, fork or exit). Protected paths, outside paths and secrets still ask.",
+				"info",
+			);
 			return undefined;
 		}
 		if ((choice === ALLOW_LOOP_GLOBS || choice === ALLOW_LOOP_GLOBS_SHARED) && primary.includes(choice)) {
@@ -1984,7 +2275,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				grants.allowLoopGlobs();
 				syncGrants();
 			});
-			ui.notify("Loops over globs allowed for this session (read-only bodies; a match starting with '-', a write or cd earlier in the command, and the scratch dir still ask). /permissions lists and removes it.", "info");
+			ui.notify(
+				"Loops over globs allowed for this session (read-only bodies; a match starting with '-', a write or cd earlier in the command, and the scratch dir still ask). /permissions lists and removes it.",
+				"info",
+			);
 			return undefined;
 		}
 		if ((choice === ALLOW_PYTHON_WHILE || choice === ALLOW_PYTHON_WHILE_SHARED) && primary.includes(choice)) {
@@ -1993,7 +2287,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				grants.allowPythonWhile();
 				syncGrants();
 			});
-			ui.notify("Python `while` loops allowed for this session (a loop may not end or may fill memory; everything else the script does is still judged). /permissions lists and removes it.", "info");
+			ui.notify(
+				"Python `while` loops allowed for this session (a loop may not end or may fill memory; everything else the script does is still judged). /permissions lists and removes it.",
+				"info",
+			);
 			return undefined;
 		}
 		if (choice === SWITCH_TO_AUTO) {
@@ -2013,7 +2310,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		if (grantDirs !== undefined && choice === readGrantLabel(grantDirs)) {
 			report("outside-read-dirs", { grant: { kind: "read-dirs", dirs: grantDirs } });
 			shareGrant(relay?.grantReadDirs === undefined ? undefined : () => relay.grantReadDirs?.(grantDirs), () => addReadDirs(grantDirs));
-			ui.notify(`Reads from ${grantDirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ")} allowed for this session. Secrets still ask; /permissions lists and removes it.`, "info");
+			ui.notify(
+				`Reads from ${grantDirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ")} allowed for this session. Secrets still ask; /permissions lists and removes it.`,
+				"info",
+			);
 			return undefined;
 		}
 		if (grantDirs !== undefined && config.projectReadApprovals && choice === projectReadGrantLabel(grantDirs)) {
@@ -2023,8 +2323,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (hostGrant !== undefined && choice === fetchGrantLabel(hostGrant)) {
 			report("fetch-hosts");
-			shareGrant(relay?.grantFetchHosts === undefined ? undefined : () => relay.grantFetchHosts?.(hostGrant), () => addFetchHosts(hostGrant));
-			ui.notify(`Fetches (curl/wget GET) from ${hostGrant.map((h) => sanitizeForTerminal(h)).join(", ")} allowed for this session; /permissions lists and removes it.`, "info");
+			shareGrant(relay?.grantFetchHosts === undefined ? undefined : () => relay.grantFetchHosts?.(hostGrant), () =>
+				addFetchHosts(hostGrant),
+			);
+			ui.notify(
+				`Fetches (curl/wget GET) from ${hostGrant.map((h) => sanitizeForTerminal(h)).join(", ")} allowed for this session; /permissions lists and removes it.`,
+				"info",
+			);
 			return undefined;
 		}
 		if (hostGrant !== undefined && config.projectCommandApprovals && choice === projectFetchGrantLabel(hostGrant)) {
@@ -2035,21 +2340,37 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		if (secretKey !== undefined && choice === secretGrantLabel(call.toolName)) {
 			const covered = call.toolName === "bash" || call.toolName === "powershell" ? "this exact command" : `${call.toolName} on this path`;
 			report("remember-session", { remembered: `${covered}, for the secret it touches`, scope: "session", grant: { kind: "secret-call" } });
-			shareGrant(relay?.grantSecretCalls === undefined ? undefined : () => relay.grantSecretCalls?.([secretKey]), () => addSecretCalls([secretKey]));
+			shareGrant(relay?.grantSecretCalls === undefined ? undefined : () => relay.grantSecretCalls?.([secretKey]), () =>
+				addSecretCalls([secretKey]),
+			);
 			return undefined;
 		}
 		if (runDirs !== undefined && choice === runGrantLabel(runDirs)) {
-			report("remember-session", { remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session", grant: { kind: "run-dirs", dirs: runDirs } });
+			report("remember-session", {
+				remembered: `work in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`,
+				scope: "session",
+				grant: { kind: "run-dirs", dirs: runDirs },
+			});
 			shareGrant(relay?.grantRunDirs === undefined ? undefined : () => relay.grantRunDirs?.(runDirs), () => addRunDirs(runDirs));
-			ui.notify(`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`, "info");
+			ui.notify(
+				`Working in ${runDirs.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} is allowed for this session: read, write, run and delete there. Dangerous commands, secrets and protected paths still ask; /permissions lists and removes it.`,
+				"info",
+			);
 			// judged again: the rest of the command may still need an answer
 			const again = decide(call, ctx, subject);
 			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
 		}
 		if (gitRoots !== undefined && choice === gitGrantLabel(gitRoots)) {
-			report("remember-session", { remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`, scope: "session", grant: { kind: "git-dirs", dirs: gitRoots } });
+			report("remember-session", {
+				remembered: `git in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")}`,
+				scope: "session",
+				grant: { kind: "git-dirs", dirs: gitRoots },
+			});
 			shareGrant(relay?.grantGitRepos === undefined ? undefined : () => relay.grantGitRepos?.(gitRoots), () => addGitRepos(gitRoots));
-			ui.notify(`Git allowed in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session. Dangerous git commands still ask.`, "info");
+			ui.notify(
+				`Git allowed in ${gitRoots.map((r) => sanitizeForTerminal(`${r}/`)).join(", ")} for this session. Dangerous git commands still ask.`,
+				"info",
+			);
 			// judged again: the rest of the command may still need an answer
 			const again = decide(call, ctx, subject);
 			return again.action === "allow" ? undefined : ask(call, again, ctx, toolCallId, subject, recheck);
@@ -2057,7 +2378,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		if (toolOffer !== undefined && choice === toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child)) {
 			report("remember-session", { remembered: toolOffer.key, scope: "session" });
 			shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(toolOffer.key), () => addToolGrant(toolOffer.key));
-			ui.notify(`Allowed for this session: ${toolOffer.key}${subject.child ? " (the parent and its subagents too)" : " (its subagents too)"}. /permissions lists and removes it.`, "info");
+			ui.notify(
+				`Allowed for this session: ${toolOffer.key}${subject.child ? " (the parent and its subagents too)" : " (its subagents too)"}. /permissions lists and removes it.`,
+				"info",
+			);
 			return undefined;
 		}
 		if (toolOffer !== undefined && config.projectCommandApprovals && choice === projectToolGrantLabel(toolOffer.key, toolOffer.risky)) {
@@ -2085,10 +2409,17 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const command = commandOf(call.input);
 			// redacted before it is cut: a cut inside a quoted secret would leave a half that no rule can see
 			const shown = redactCommand(command);
-			report("remember-session", { remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`, scope: "session", grant: { kind: "exact", ...(exactTokens === undefined ? {} : { tokens: true as const }) } });
+			report("remember-session", {
+				remembered: `exact: ${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}`,
+				scope: "session",
+				grant: { kind: "exact", ...(exactTokens === undefined ? {} : { tokens: true as const }) },
+			});
 			if (exactTokens === undefined) rememberVerbatim(command);
 			else rememberForSession([{ tokens: exactTokens, exact: true }]);
-			ui.notify("Allowed for this session: this exact command, character for character. Plan mode still asks; /permissions lists and removes it.", "warning");
+			ui.notify(
+				"Allowed for this session: this exact command, character for character. Plan mode still asks; /permissions lists and removes it.",
+				"warning",
+			);
 			return undefined;
 		}
 		if (choice === PROJECT_EXACT && projectExactOffered) {
@@ -2099,7 +2430,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			return undefined;
 		}
 		if (choice !== undefined && choice === sessionLabel && prefixes !== undefined) {
-			report("remember-session", { remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "), scope: "session", grant: { kind: "prefixes", prefixes } });
+			report("remember-session", {
+				remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "),
+				scope: "session",
+				grant: { kind: "prefixes", prefixes },
+			});
 			// Accepted with the Enter that chose the option — no second prompt.
 			rememberForSession(prefixes.map((tokens) => ({ tokens, exact: false })));
 			// The list is shared with plan mode: say so, since a remembered
@@ -2112,7 +2447,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		if (choice !== undefined && choice === projectLabel && prefixes !== undefined) {
 			report("remember-project", { remembered: prefixes.map((p) => `${p.join(" ")} *`).join(", "), scope: "project" });
-			saveToProject(subject, ui, prefixes.map((tokens) => ({ tokens, exact: false })));
+			saveToProject(
+				subject,
+				ui,
+				prefixes.map((tokens) => ({ tokens, exact: false })),
+			);
 			return undefined;
 		}
 		// No, Esc, or aborted
@@ -2143,12 +2482,14 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	function coverSources(ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): Array<CoverSource & { badge: string }> {
 		const label = "allowed for this session";
 		const shared = subject.remote === undefined ? sharedRules() : undefined;
-		const sources: Array<CoverSource & { badge: string }> = [{
-			label,
-			badge: label,
-			prefixes: shared === undefined ? grants.prefixes : [...grants.prefixes, ...shared.prefixes],
-			exact: shared === undefined ? grants.exact : [...grants.exact, ...shared.exact],
-		}];
+		const sources: Array<CoverSource & { badge: string }> = [
+			{
+				label,
+				badge: label,
+				prefixes: shared === undefined ? grants.prefixes : [...grants.prefixes, ...shared.prefixes],
+				exact: shared === undefined ? grants.exact : [...grants.exact, ...shared.exact],
+			},
+		];
 		if (subject.mode === "default") {
 			const { allow } = syncProject(subject).permissions;
 			sources.push({ label: "allowed in this project", badge: "allowed by project rule", prefixes: allow.prefixes, exact: allow.exact });
@@ -2165,15 +2506,22 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	function allowNote(call: ToolCall, decision: Decision, ctx: ExtensionContext): string | undefined {
 		if (call.toolName === "bash" && decision.rule?.match === "rememberedVerbatim") {
 			// the session list and the project's BashExact entries share this matcher: say which one
-			return grants.verbatim.includes(verbatimKey(commandOf(call.input))) ? "allowed for this session: exact command" : "allowed by this project's exact-command rule";
+			return grants.verbatim.includes(verbatimKey(commandOf(call.input)))
+				? "allowed for this session: exact command"
+				: "allowed by this project's exact-command rule";
 		}
-		if (call.toolName !== "bash" || (decision.rule?.match !== "rememberedBash" && decision.rule?.match !== "projectAllowBash")) return undefined;
+		if (call.toolName !== "bash" || (decision.rule?.match !== "rememberedBash" && decision.rule?.match !== "projectAllowBash"))
+			return undefined;
 		const sources = coverSources(ctx);
 		const context = pathContext(ctx);
 		const used = coveringPatterns(commandOf(call.input), sources, ctx.cwd, scratchOf(context), context.fetchHosts, context.gitRepos);
-		const groups = sources.map((source) => ({ source, list: used.filter((u) => u.label === source.label) })).filter((g) => g.list.length > 0);
+		const groups = sources
+			.map((source) => ({ source, list: used.filter((u) => u.label === source.label) }))
+			.filter((g) => g.list.length > 0);
 		if (groups.length === 0) return undefined;
-		return sanitizeForTerminal(groups.map((g) => `${g.source.badge}: ${g.list.map((u) => patternString(u.tokens, u.exact)).join(", ")}`).join(" \u00b7 "));
+		return sanitizeForTerminal(
+			groups.map((g) => `${g.source.badge}: ${g.list.map((u) => patternString(u.tokens, u.exact)).join(", ")}`).join(" \u00b7 "),
+		);
 	}
 
 	/**
@@ -2229,7 +2577,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			}
 		} catch (error) {
 			rememberVerbatim(command);
-			ui.notify(sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nAllowed for this session instead.`), "error");
+			ui.notify(
+				sanitizeForTerminal(
+					`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nAllowed for this session instead.`,
+				),
+				"error",
+			);
 		}
 	}
 
@@ -2254,7 +2607,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			}
 		} catch (error) {
 			rememberForSession(patterns);
-			ui.notify(sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nAllowed for this session instead.`), "error");
+			ui.notify(
+				sanitizeForTerminal(
+					`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nAllowed for this session instead.`,
+				),
+				"error",
+			);
 		}
 	}
 
@@ -2269,18 +2627,27 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				ui.notify(`Saved to ${RULES_FILE}: reads from ${shown}. Secrets still ask; /permissions lists and removes it.`, "info");
 			} else {
 				addReadDirs(dirs);
-				ui.notify(`Saved to ${RULES_FILE}, but it holds unreviewed rules, so reads from ${shown} are allowed only for this session`, "warning");
+				ui.notify(
+					`Saved to ${RULES_FILE}, but it holds unreviewed rules, so reads from ${shown} are allowed only for this session`,
+					"warning",
+				);
 			}
 		} catch (error) {
 			addReadDirs(dirs);
-			ui.notify(sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nReads from ${shown} allowed for this session instead.`), "error");
+			ui.notify(
+				sanitizeForTerminal(
+					`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nReads from ${shown} allowed for this session instead.`,
+				),
+				"error",
+			);
 		}
 	}
 
 	/** "Yes, and always allow `<key>` in this project": the allow rule `Tool(x)` / `Mcp(server/tool)`; the session grant when the file can't take it. */
 	function saveToolToProject(where: { cwd: string }, ui: AskUI, key: string, relay: UiRelay | undefined): void {
 		const { loaded } = syncProject(where);
-		const shared = (): void => shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(key), () => addToolGrant(key));
+		const shared = (): void =>
+			shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(key), () => addToolGrant(key));
 		try {
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", [key], allowActive(loaded) ? loaded.hash : undefined);
 			projectState = undefined;
@@ -2292,7 +2659,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			}
 		} catch (error) {
 			shared();
-			ui.notify(sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\n${key} allowed for this session instead.`), "error");
+			ui.notify(
+				sanitizeForTerminal(
+					`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\n${key} allowed for this session instead.`,
+				),
+				"error",
+			);
 		}
 	}
 
@@ -2307,11 +2679,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				ui.notify(`Saved to ${RULES_FILE}: fetches from ${shown}; /permissions lists and removes it.`, "info");
 			} else {
 				addFetchHosts(hosts);
-				ui.notify(`Saved to ${RULES_FILE}, but it holds unreviewed rules, so fetches from ${shown} are allowed only for this session`, "warning");
+				ui.notify(
+					`Saved to ${RULES_FILE}, but it holds unreviewed rules, so fetches from ${shown} are allowed only for this session`,
+					"warning",
+				);
 			}
 		} catch (error) {
 			addFetchHosts(hosts);
-			ui.notify(sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nFetches from ${shown} allowed for this session instead.`), "error");
+			ui.notify(
+				sanitizeForTerminal(
+					`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}\nFetches from ${shown} allowed for this session instead.`,
+				),
+				"error",
+			);
 		}
 	}
 
@@ -2320,7 +2700,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 * scope. true = the call is allowed (also when a typed pattern was invalid:
 	 * allowed once); false = Esc at a step, which rejects like the main dialog.
 	 */
-	async function patternFlow(subject: AskSubject, ui: AskUI, command: string, ladder: readonly PatternChoice[], toolCallId: string): Promise<{ grant?: SessionGrant } | undefined> {
+	async function patternFlow(
+		subject: AskSubject,
+		ui: AskUI,
+		command: string,
+		ladder: readonly PatternChoice[],
+		toolCallId: string,
+	): Promise<{ grant?: SessionGrant } | undefined> {
 		const shown = command.length > DESCRIBE_COMMAND_LIMIT ? `${command.slice(0, DESCRIBE_COMMAND_LIMIT)}\u2026` : command;
 		const ladderTitle = dialogTitle([[seg("Which commands should be allowed?", "bold")], blankLine(), ...commandLines("  ", shown)]);
 		const picked = await ui.dialog(ladderTitle, undefined, [...ladder.map((c) => c.label), TYPE_PATTERN], "reject");
@@ -2335,8 +2721,14 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				return {};
 			}
 			pattern = { tokens: parsed.tokens, exact: parsed.exact };
-			const covers = coversCommand(command, { cwd: subject.cwd, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan" }, pattern.exact ? [] : [[...pattern.tokens]], pattern.exact ? [[...pattern.tokens]] : []);
-			if (!covers) ui.notify(sanitizeForTerminal(`\`${patternText(pattern)}\` doesn't cover this command; allowed once, rule still saved`), "warning");
+			const covers = coversCommand(
+				command,
+				{ cwd: subject.cwd, scratchDir: subject.scratchDir, sharedScratch: subject.mode !== "plan" },
+				pattern.exact ? [] : [[...pattern.tokens]],
+				pattern.exact ? [[...pattern.tokens]] : [],
+			);
+			if (!covers)
+				ui.notify(sanitizeForTerminal(`\`${patternText(pattern)}\` doesn't cover this command; allowed once, rule still saved`), "warning");
 		} else {
 			const choice = ladder.find((c) => c.label === picked);
 			if (choice === undefined) return undefined;
@@ -2353,7 +2745,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		}
 		logPattern(pi, toolCallId, patternText(pattern), "session");
 		rememberForSession([pattern]);
-		ui.notify(sanitizeForTerminal(`Allowed for this session: ${patternText(pattern)}\nThis also runs without asking in plan mode; /permissions lists it.`), "warning");
+		ui.notify(
+			sanitizeForTerminal(
+				`Allowed for this session: ${patternText(pattern)}\nThis also runs without asking in plan mode; /permissions lists it.`,
+			),
+			"warning",
+		);
 		if (!pattern.exact) return { grant: { kind: "prefixes", prefixes: [pattern.tokens] } };
 		// a typed exact pattern may name another command, which the kind alone cannot say
 		return picked === TYPE_PATTERN ? {} : { grant: { kind: "exact", tokens: true } };
@@ -2382,10 +2779,14 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		// the escalation channel is matched by name: auto mode allows it by fallback, with no childSession rule
 		const escapeHatch = CHILD_PROTOCOL_TOOLS.includes(call.toolName) || decided.rule?.match === "subagentArtifact";
 		const lockedOut = locked !== undefined && !(decided.action === "allow" && escapeHatch);
-		const decision: Decision = lockedOut ? { action: "deny", rule: { tools: [call.toolName], match: "childCwdLocked", action: "deny" } } : decided;
+		const decision: Decision = lockedOut
+			? { action: "deny", rule: { tools: [call.toolName], match: "childCwdLocked", action: "deny" } }
+			: decided;
 		logDecision(pi, "decide", event.toolCallId, call, currentMode, decision, performance.now() - decideAt);
 		if (lockedOut) {
-			return deny(`"${describe(call)}" is denied: you are locked — ${locked}. Do not retry it or probe another tool or path. Report this, and ask the parent to relaunch you inside its project (contact_supervisor, reason "need_decision", if it is available).`);
+			return deny(
+				`"${describe(call)}" is denied: you are locked — ${locked}. Do not retry it or probe another tool or path. Report this, and ask the parent to relaunch you inside its project (contact_supervisor, reason "need_decision", if it is available).`,
+			);
 		}
 		if (decision.action === "allow") {
 			const note = allowNote(call, decision, ctx);
@@ -2493,7 +2894,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	}
 
 	function runningEntry(call: ToolCall, ctx: ExtensionContext): { writes: readonly (string | undefined)[]; modules: readonly string[] } {
-		if (call.toolName === "write" || call.toolName === "edit") return { writes: [realpathLoose(resolve(ctx.cwd, pathOf(call.input)))], modules: [] };
+		if (call.toolName === "write" || call.toolName === "edit")
+			return { writes: [realpathLoose(resolve(ctx.cwd, pathOf(call.input)))], modules: [] };
 		if (call.toolName !== "bash") return { writes: [], modules: [] };
 		const program = programOf(commandOf(call.input), pathContext(ctx));
 		// without the scratch allowance: a write there counts
@@ -2507,7 +2909,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		return runningEntry(call, ctx).writes.some((path) => path === undefined || modules.some((dir) => path.startsWith(`${dir}/`)));
 	}
 
-	for (const event of ["tool_execution_end", "tool_result"] as const) (pi.on as (name: string, fn: (e: { toolCallId: string }) => undefined) => void)(event, (e) => void running.delete(e.toolCallId));
+	for (const event of ["tool_execution_end", "tool_result"] as const)
+		(pi.on as (name: string, fn: (e: { toolCallId: string }) => undefined) => void)(event, (e) => void running.delete(e.toolCallId));
 	pi.on("turn_end", () => running.clear());
 
 	// a call that was blocked or aborted never ran and gets no tool_result: drop what it was going to create,
@@ -2599,7 +3002,14 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 * never reach the model. TUI only — a headless session reads `/rules`.
 	 */
 	const entryRenderers = pi as ExtensionAPI & {
-		registerEntryRenderer?: (customType: string, renderer: (entry: { data?: unknown }, options: { expanded: boolean }, theme: { fg(color: string, text: string): string }) => Component) => void;
+		registerEntryRenderer?: (
+			customType: string,
+			renderer: (
+				entry: { data?: unknown },
+				options: { expanded: boolean },
+				theme: { fg(color: string, text: string): string },
+			) => Component,
+		) => void;
 	};
 	if (entryRenderers.registerEntryRenderer !== undefined) {
 		entryRenderers.registerEntryRenderer(RULE_FIRED_ENTRY, (entry, options, theme) => {
@@ -2607,7 +3017,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			if (data === undefined || typeof data.rule !== "string") return undefined;
 			const why = typeof data.description === "string" && data.description !== "" ? theme.fg("dim", ` — ${data.description}`) : "";
 			const lines = [`${theme.fg("warning", "⚠ rule fired: ")}${data.rule}${why}`];
-			if (options.expanded) lines.push(theme.fg("dim", `${data.kind ?? "user"} rule · ${typeof data.at === "string" ? data.at : ""} · the correction went to the model as a hidden message (see /rules ${data.rule})`));
+			if (options.expanded)
+				lines.push(
+					theme.fg(
+						"dim",
+						`${data.kind ?? "user"} rule · ${typeof data.at === "string" ? data.at : ""} · the correction went to the model as a hidden message (see /rules ${data.rule})`,
+					),
+				);
 			return new Text(lines.join("\n"), 0, 0);
 		});
 	}
@@ -2691,7 +3107,14 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				...extra,
 			});
 			const abortResult = () => {
-				logPlanApproval(pi, toolCallId, telemetryOptions, null, "aborted", planned.map((p) => p.join(" ")));
+				logPlanApproval(
+					pi,
+					toolCallId,
+					telemetryOptions,
+					null,
+					"aborted",
+					planned.map((p) => p.join(" ")),
+				);
 				return result(PLAN_ABORTED_TEXT, false, snapshot("aborted"), { terminate: true });
 			};
 
@@ -2706,7 +3129,15 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			let choice: PlanChoice;
 			for (;;) {
 				choice = await whileWaiting(ctx, () =>
-					selectPlanAction(ctx, { options: planOptions, commandSegments, signal, initialFeedback: draft, initialRow: row, notice, isModeShortcut }),
+					selectPlanAction(ctx, {
+						options: planOptions,
+						commandSegments,
+						signal,
+						initialFeedback: draft,
+						initialRow: row,
+						notice,
+						isModeShortcut,
+					}),
 				);
 				if (choice.kind === "mode-switch") {
 					// The selector replaces pi's editor, so the shortcut never reaches the global handler: cycle here.
@@ -2759,14 +3190,22 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 					toolCallId,
 					telemetryOptions,
 					planOptions[choice.row] ?? null,
-					feedback !== undefined ? "execute-manual-feedback" : choice.row === 0 ? "execute-auto" : withCommands ? "execute-manual-commands" : "execute-manual",
+					feedback !== undefined
+						? "execute-manual-feedback"
+						: choice.row === 0
+							? "execute-auto"
+							: withCommands
+								? "execute-manual-commands"
+								: "execute-manual",
 					withCommands ? commandList : [],
 					feedback,
 				);
 				if (withCommands) {
 					rememberForSession(planned.map((tokens) => ({ tokens, exact: false })));
 					ctx.ui.notify(
-						sanitizeForTerminal(`Allowed for this session: ${commandList.join(", ")}\nThis also runs without asking in plan mode; /permissions lists them.`),
+						sanitizeForTerminal(
+							`Allowed for this session: ${commandList.join(", ")}\nThis also runs without asking in plan mode; /permissions lists them.`,
+						),
 						"warning",
 					);
 				}
@@ -2837,13 +3276,29 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const lines = [`Current mode: ${MODES[currentMode].badge}`];
 			if (loaded.exists) {
 				const { allow, ask, deny, readDirs, fetchHosts, allowVerbatim, allowTools, askTools, denyTools } = loaded.rules;
-				const state = allow.length + readDirs.length + fetchHosts.length + allowVerbatim.length + allowTools.length === 0 ? "" : allowActive(loaded) ? " (loaded)" : ignoredKey === keyOf(loaded) ? " (ignored this session)" : " (awaiting review)";
-				lines.push(`Project rules (${loaded.file}): allow ${allow.length + readDirs.length + fetchHosts.length + allowVerbatim.length + allowTools.length}${state}, ask ${ask.length + askTools.length}, deny ${deny.length + denyTools.length}`);
-				for (const [list, rules] of [["allow", [...allow, ...allowVerbatim, ...allowTools]], ["ask", [...ask, ...askTools]], ["deny", [...deny, ...denyTools]]] as const) {
+				const state =
+					allow.length + readDirs.length + fetchHosts.length + allowVerbatim.length + allowTools.length === 0
+						? ""
+						: allowActive(loaded)
+							? " (loaded)"
+							: ignoredKey === keyOf(loaded)
+								? " (ignored this session)"
+								: " (awaiting review)";
+				lines.push(
+					`Project rules (${loaded.file}): allow ${allow.length + readDirs.length + fetchHosts.length + allowVerbatim.length + allowTools.length}${state}, ask ${ask.length + askTools.length}, deny ${deny.length + denyTools.length}`,
+				);
+				for (const [list, rules] of [
+					["allow", [...allow, ...allowVerbatim, ...allowTools]],
+					["ask", [...ask, ...askTools]],
+					["deny", [...deny, ...denyTools]],
+				] as const) {
 					for (const rule of rules) lines.push(`  ${list}: ${rule.text}`);
 				}
 			}
-			const session = [...grants.prefixes.map((tokens) => patternText({ tokens, exact: false })), ...grants.exact.map((tokens) => patternText({ tokens, exact: true }))];
+			const session = [
+				...grants.prefixes.map((tokens) => patternText({ tokens, exact: false })),
+				...grants.exact.map((tokens) => patternText({ tokens, exact: true })),
+			];
 			if (grants.verbatim.length > 0) session.push(`${grants.verbatim.length} exact command${grants.verbatim.length === 1 ? "" : "s"}`);
 			if (session.length > 0) lines.push(`Session rules: ${session.join(", ")}`);
 			lines.push("/permissions lists, removes and adds rules");
@@ -2851,19 +3306,21 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			ctx.ui.notify(sanitizeForTerminal(lines.join("\n")), "info");
 			return;
 		}
-		const index = await userDialog(ctx, () => selectModeDialog(
-			ctx,
-			MODE_CYCLE.map((m) => ({
-				icon: MODES[m].icon,
-				badge: MODES[m].badge,
-				color: MODES[m].color,
-				description: MODES[m].description,
-				current: m === currentMode,
-			})),
-			`Current mode: ${MODES[currentMode].icon} ${MODES[currentMode].badge}\nPick a mode (Esc keeps it)`,
-			ctx.signal,
-			(data) => runModeShortcut(data, ctx),
-		));
+		const index = await userDialog(ctx, () =>
+			selectModeDialog(
+				ctx,
+				MODE_CYCLE.map((m) => ({
+					icon: MODES[m].icon,
+					badge: MODES[m].badge,
+					color: MODES[m].color,
+					description: MODES[m].description,
+					current: m === currentMode,
+				})),
+				`Current mode: ${MODES[currentMode].icon} ${MODES[currentMode].badge}\nPick a mode (Esc keeps it)`,
+				ctx.signal,
+				(data) => runModeShortcut(data, ctx),
+			),
+		);
 		const mode = index === undefined ? undefined : MODE_CYCLE[index];
 		if (mode !== undefined) switchMode(mode, ctx);
 	}
@@ -2907,7 +3364,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	}
 
 	pi.registerCommand("plan", {
-		description: "Switch to plan mode, or show the plan when already planning; /plan <prompt> also sends the prompt; /plan open edits the plan file",
+		description:
+			"Switch to plan mode, or show the plan when already planning; /plan <prompt> also sends the prompt; /plan open edits the plan file",
 		handler: async (args, ctx) => {
 			const text = args.trim();
 			if (childMode !== undefined) {
@@ -2931,7 +3389,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		getArgumentCompletions: (prefix) => {
 			const wanted = prefix.trim().toLowerCase();
 			const book = childMode === undefined ? syncRulebook({ cwd: sessionCwd ?? process.cwd() }) : undefined;
-			const items = (book?.rules ?? []).filter((rule) => rule.name.toLowerCase().startsWith(wanted)).map((rule) => ({ value: rule.name, label: rule.name, description: rule.description }));
+			const items = (book?.rules ?? [])
+				.filter((rule) => rule.name.toLowerCase().startsWith(wanted))
+				.map((rule) => ({ value: rule.name, label: rule.name, description: rule.description }));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
@@ -2945,21 +3405,38 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				const rule = book.rules.find((r) => r.name.toLowerCase() === wanted);
 				if (rule === undefined) {
 					const names = book.rules.map((r) => r.name);
-					ctx.ui.notify(sanitizeForTerminal(names.length === 0 ? `No rulebook rule is named ${args.trim()}.` : `No rulebook rule is named ${args.trim()}. Known: ${names.join(", ")}`), "error");
+					ctx.ui.notify(
+						sanitizeForTerminal(
+							names.length === 0
+								? `No rulebook rule is named ${args.trim()}.`
+								: `No rulebook rule is named ${args.trim()}. Known: ${names.join(", ")}`,
+						),
+						"error",
+					);
 					return;
 				}
-				ctx.ui.notify(sanitizeForTerminal([
-					`${rule.name} (${rule.kind}) — ${fires(rule.name)}`,
-					rule.description,
-					`condition: ${rule.condition}`,
-					`file: ${rule.file}`,
-					"",
-					rule.body,
-				].join("\n")), "info");
+				ctx.ui.notify(
+					sanitizeForTerminal(
+						[
+							`${rule.name} (${rule.kind}) — ${fires(rule.name)}`,
+							rule.description,
+							`condition: ${rule.condition}`,
+							`file: ${rule.file}`,
+							"",
+							rule.body,
+						].join("\n"),
+					),
+					"info",
+				);
 				return;
 			}
 			if (book.rules.length === 0 && book.problems.length === 0 && book.untrusted.length === 0) {
-				ctx.ui.notify(sanitizeForTerminal(`No rulebook rules. Put one .md file per rule in ${userRuleDir(getAgentDir())}/ (all projects) or <project>/.pi/rules/ (one project):\n\n---\ndescription: One line on what must not happen.\ncondition: (?i)\\bshould work\\b\n---\nDo not say "should work". Run it and quote the result.\n\n"condition" is a JavaScript regex matched against the end of the model's answer; the text below the dashes is the correction the model receives.`), "info");
+				ctx.ui.notify(
+					sanitizeForTerminal(
+						`No rulebook rules. Put one .md file per rule in ${userRuleDir(getAgentDir())}/ (all projects) or <project>/.pi/rules/ (one project):\n\n---\ndescription: One line on what must not happen.\ncondition: (?i)\\bshould work\\b\n---\nDo not say "should work". Run it and quote the result.\n\n"condition" is a JavaScript regex matched against the end of the model's answer; the text below the dashes is the correction the model receives.`,
+					),
+					"info",
+				);
 				return;
 			}
 			// a TUI gets the coloured view (rules-view.ts); anything else the plain listing
@@ -3125,7 +3602,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				},
 			});
 		}
-		for (const [list, rules] of [["allow", loaded.rules.allowTools], ["ask", loaded.rules.askTools], ["deny", loaded.rules.denyTools]] as const) {
+		for (const [list, rules] of [
+			["allow", loaded.rules.allowTools],
+			["ask", loaded.rules.askTools],
+			["deny", loaded.rules.denyTools],
+		] as const) {
 			for (const rule of rules) {
 				entries.push({
 					label: `[project ${list}] ${sanitizeForTerminal(rule.text)} (tool)${list === "allow" ? state : ""}`,
@@ -3165,7 +3646,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 						const result = removeRule(ctx.cwd, getAgentDir(), list, rule.text, allowActive(loaded) ? loaded.hash : undefined);
 						projectState = undefined;
 						if (!result.removed) ctx.ui.notify(`${rule.text} is no longer in ${RULES_FILE}`, "warning");
-						else if (!result.trusted) ctx.ui.notify(`Removed from ${RULES_FILE}. The file holds unreviewed rules, so its allow rules will be reviewed again.`, "warning");
+						else if (!result.trusted)
+							ctx.ui.notify(
+								`Removed from ${RULES_FILE}. The file holds unreviewed rules, so its allow rules will be reviewed again.`,
+								"warning",
+							);
 					},
 				});
 			}
@@ -3193,11 +3678,18 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const exactNote = parsed.exact ? " (matches only this exact command; end with ` *` for a prefix)" : "";
 			const trustNote = saved.trusted || list !== "allow" ? "" : "\nThe file holds unreviewed rules, so allow rules stay under review.";
 			ctx.ui.notify(
-				sanitizeForTerminal(saved.added.length === 0 ? `Already in ${RULES_FILE}: ${parsed.text}` : `Added to ${RULES_FILE} ${list}: ${parsed.text}${exactNote}${trustNote}`),
+				sanitizeForTerminal(
+					saved.added.length === 0
+						? `Already in ${RULES_FILE}: ${parsed.text}`
+						: `Added to ${RULES_FILE} ${list}: ${parsed.text}${exactNote}${trustNote}`,
+				),
 				saved.trusted || list !== "allow" ? "info" : "warning",
 			);
 		} catch (error) {
-			ctx.ui.notify(sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}`), "error");
+			ctx.ui.notify(
+				sanitizeForTerminal(`Could not save to ${RULES_FILE}: ${error instanceof Error ? error.message : String(error)}`),
+				"error",
+			);
 		}
 	}
 
@@ -3235,10 +3727,22 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 					return;
 				}
 				const labels = distinctLabels(entries.map((e) => sanitizeForTerminal(e.label)));
-				const picked = await userDialog(ctx, () => ctx.ui.select("Permission rules (select one to remove it, Esc to close)", labels, ctx.signal === undefined ? undefined : { signal: ctx.signal }));
+				const picked = await userDialog(ctx, () =>
+					ctx.ui.select(
+						"Permission rules (select one to remove it, Esc to close)",
+						labels,
+						ctx.signal === undefined ? undefined : { signal: ctx.signal },
+					),
+				);
 				const entry = picked === undefined ? undefined : entries[labels.indexOf(picked)];
 				if (entry === undefined) return;
-				const action = await userDialog(ctx, () => ctx.ui.select(sanitizeForTerminal(entry.detail ?? entry.label), [REMOVE, CANCEL], ctx.signal === undefined ? undefined : { signal: ctx.signal }));
+				const action = await userDialog(ctx, () =>
+					ctx.ui.select(
+						sanitizeForTerminal(entry.detail ?? entry.label),
+						[REMOVE, CANCEL],
+						ctx.signal === undefined ? undefined : { signal: ctx.signal },
+					),
+				);
 				if (action !== REMOVE) continue;
 				try {
 					entry.remove();
@@ -3298,14 +3802,18 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 	/** The usage text after the key: `<on|off>`, `<idle|always|badge>`, `<duration, e.g. 90s, 5m, 2m30s>`. */
 	function settingUsage(setting: FlowSetting): string {
-		return setting.kind === "duration" ? `<duration: ${formatDuration(setting.min)} to ${formatDuration(setting.max)}, e.g. 90s, 5m, 2m30s>` : `<${settingValues(setting).join("|")}>`;
+		return setting.kind === "duration"
+			? `<duration: ${formatDuration(setting.min)} to ${formatDuration(setting.max)}, e.g. 90s, 5m, 2m30s>`
+			: `<${settingValues(setting).join("|")}>`;
 	}
 
 	/** The mode flash's panel choices, and the one nearest to a value that was hand-edited into the file. */
 	const MODE_FLASH_CHOICES = ["off", "1s", "2s", "3s", "5s"] as const;
 	function modeFlashChoice(secs: number): string {
 		if (secs <= 0) return "off";
-		return MODE_FLASH_CHOICES.slice(1).reduce((best, choice) => (Math.abs(Number.parseFloat(choice) - secs) < Math.abs(Number.parseFloat(best) - secs) ? choice : best));
+		return MODE_FLASH_CHOICES.slice(1).reduce((best, choice) =>
+			Math.abs(Number.parseFloat(choice) - secs) < Math.abs(Number.parseFloat(best) - secs) ? choice : best,
+		);
 	}
 	function modeFlashNote(): string {
 		const secs = config.modeFlashSecs;
@@ -3325,7 +3833,10 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 
 	/** pi-cc-extensions: pi lists its `/ccstyle` command (the fact the status check trusts most). */
 	function ccExtensionsStatusNow(): CcExtensionsStatus {
-		return ccExtensionsStatus(getAgentDir(), pi.getCommands().some((command) => command.source === "extension" && command.name === "ccstyle"));
+		return ccExtensionsStatus(
+			getAgentDir(),
+			pi.getCommands().some((command) => command.source === "extension" && command.name === "ccstyle"),
+		);
 	}
 
 	/** Once per session: the id of the session the pi-cc-extensions dialog was offered in. */
@@ -3360,7 +3871,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			if (problem !== undefined) ctx.ui.notify(sanitizeForTerminal(problem), "error");
 			else ctx.ui.notify(`Added exit_plan_mode to excludeRenderers in ${path}. Run /reload (or restart pi) to apply it.`, "info");
 		} else if (picked === EDITOR) {
-			ctx.ui.setEditorText(`Add "exit_plan_mode" to the "excludeRenderers" list in ${path}, creating the list if it is missing and keeping every other setting unchanged. Then tell me to run /reload.`);
+			ctx.ui.setEditorText(
+				`Add "exit_plan_mode" to the "excludeRenderers" list in ${path}, creating the list if it is missing and keeping every other setting unchanged. Then tell me to run /reload.`,
+			);
 		} else if (picked === NEVER) {
 			const problem = saveConfig(getAgentDir(), { ccExtensionsPrompt: false });
 			if (problem !== undefined) ctx.ui.notify(sanitizeForTerminal(problem), "error");
@@ -3377,7 +3890,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.subagentsFollowAuto,
 				name: () => "Subagents follow auto mode",
 				label: () => `Subagents follow auto mode: ${config.subagentsFollowAuto ? "on" : "off"}`,
-				summary: "On (default): when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In plan mode subagents are always read-only.",
+				summary:
+					"On (default): when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In plan mode subagents are always read-only.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { subagentsFollowAuto: value });
 					if (problem !== undefined) return problem;
@@ -3392,7 +3906,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.projectExactCommands,
 				name: () => "Allow exact commands in project",
 				label: () => `Offer "always allow in this project" for exact commands: ${config.projectExactCommands ? "on" : "off"}`,
-				summary: "On: for a command no prefix can safely cover (an interpreter call such as `python3 x.py`), the dialog also offers \"always allow\" for that exact command, in the current project only, saved to .pi/settings.local.json. Off: such a command can be allowed for this session at most.",
+				summary:
+					'On: for a command no prefix can safely cover (an interpreter call such as `python3 x.py`), the dialog also offers "always allow" for that exact command, in the current project only, saved to .pi/settings.local.json. Off: such a command can be allowed for this session at most.',
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { projectExactCommands: value });
 					if (problem !== undefined) return problem;
@@ -3406,7 +3921,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.projectCommandApprovals,
 				name: () => "Allow commands in project",
 				label: () => `Offer "always allow in this project" for commands: ${config.projectCommandApprovals ? "on" : "off"}`,
-				summary: "On: the command dialog also offers \"always allow\" for the command's prefix (for example `npm test *`) and for fetch hosts, in the current project only. It is saved to this project's .pi/settings.local.json; other projects still ask. Off: command approvals last for one call or this session.",
+				summary:
+					"On: the command dialog also offers \"always allow\" for the command's prefix (for example `npm test *`) and for fetch hosts, in the current project only. It is saved to this project's .pi/settings.local.json; other projects still ask. Off: command approvals last for one call or this session.",
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { projectCommandApprovals: value });
 					if (problem !== undefined) return problem;
@@ -3420,7 +3936,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.projectReadApprovals,
 				name: () => "Allow read dirs in project",
 				label: () => `Offer "always allow in this project" for outside read directories: ${config.projectReadApprovals ? "on" : "off"}`,
-				summary: "Reads inside the current project never ask. On: when the agent reads a directory outside the project, the dialog also offers \"always allow reading from that directory while working in this project\", saved to this project's .pi/settings.local.json; other projects still ask, and secret files still ask. Off: an outside directory can be allowed once or for this session.",
+				summary:
+					'Reads inside the current project never ask. On: when the agent reads a directory outside the project, the dialog also offers "always allow reading from that directory while working in this project", saved to this project\'s .pi/settings.local.json; other projects still ask, and secret files still ask. Off: an outside directory can be allowed once or for this session.',
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { projectReadApprovals: value });
 					if (problem !== undefined) return problem;
@@ -3434,7 +3951,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.backgroundAsks,
 				name: () => "Background subagents can ask you",
 				label: () => `Background subagents can ask you: ${config.backgroundAsks ? "on" : "off"}`,
-				summary: "On: a background subagent's permission ask opens a dialog here. Off: its asks are denied, and \"Run auto when a background subagent can't ask\" sets its mode.",
+				summary:
+					"On: a background subagent's permission ask opens a dialog here. Off: its asks are denied, and \"Run auto when a background subagent can't ask\" sets its mode.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { backgroundAsks: value });
 					if (problem !== undefined) return problem;
@@ -3452,7 +3970,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.subagentThinking,
 				name: () => "Subagent thinking",
 				label: () => `Subagent thinking: ${config.subagentThinking}`,
-				summary: "follow: each subagent thinks at its own level or this session's, whichever is higher. role: it keeps the level from its agent file.",
+				summary:
+					"follow: each subagent thinks at its own level or this session's, whichever is higher. role: it keeps the level from its agent file.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { subagentThinking: value as SubagentThinkingMode });
 					if (problem !== undefined) return problem;
@@ -3469,7 +3988,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.backgroundAutoFallback,
 				name: () => "Auto when background can't ask",
 				label: () => `Run auto when a background subagent can't ask: ${config.backgroundAutoFallback ? "on" : "off"}`,
-				summary: "Only for a background subagent that can't ask you. On: it runs in auto; dangerous commands, secrets and protected paths are still denied. Off: it runs in default, so its asks are denied.",
+				summary:
+					"Only for a background subagent that can't ask you. On: it runs in auto; dangerous commands, secrets and protected paths are still denied. Off: it runs in default, so its asks are denied.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { backgroundAutoFallback: value });
 					if (problem !== undefined) return problem;
@@ -3486,7 +4006,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.backgroundAskPopup,
 				name: () => "When background asks pop up",
 				label: () => `When background asks pop up: ${config.backgroundAskPopup}`,
-				summary: "always (default): as soon as no other dialog is open. idle: when this session is idle; until then a badge shows and /approvals opens it. badge: only through /approvals.",
+				summary:
+					"always (default): as soon as no other dialog is open. idle: when this session is idle; until then a badge shows and /approvals opens it. badge: only through /approvals.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { backgroundAskPopup: value as BackgroundAskPopup });
 					if (problem !== undefined) return problem;
@@ -3521,7 +4042,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				unsaved: () => config.commandColors === undefined,
 				name: () => "Command colors",
 				label: () => `Command colors in the dialog: ${commandColorsNote()}`,
-				summary: "How the dialog colors long commands. shell-highlight colors command names and heredoc languages; it is the default when pi-shell-highlight is installed (pi install npm:pi-shell-highlight). builtin-syntax: pi's own highlighter. dim, muted, text: plain colors.",
+				summary:
+					"How the dialog colors long commands. shell-highlight colors command names and heredoc languages; it is the default when pi-shell-highlight is installed (pi install npm:pi-shell-highlight). builtin-syntax: pi's own highlighter. dim, muted, text: plain colors.",
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { commandColors: value as PreviewTextColor });
 					if (problem !== undefined) return problem;
@@ -3536,7 +4058,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.modeStatus,
 				name: () => "Mode in the footer",
 				label: () => `Mode in the footer: ${config.modeStatus ? "on" : "off"}`,
-				summary: "Shows the current mode (default, auto, plan) in the footer status line. Off hides it; the mode still applies, and the mode line after a switch and Alt+M work as before.",
+				summary:
+					"Shows the current mode (default, auto, plan) in the footer status line. Off hides it; the mode still applies, and the mode line after a switch and Alt+M work as before.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { modeStatus: value });
 					if (problem !== undefined) return problem;
@@ -3551,7 +4074,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => config.modeWorkingRow,
 				name: () => "Mode in the working row",
 				label: () => `Mode in the working row: ${config.modeWorkingRow ? "on" : "off"}`,
-				summary: "While the agent works in plan or auto mode, the working row reads \"\u00bb auto \u00b7 Working\" so the mode is in front of you. Off by default: the footer already shows the mode. Default mode keeps pi's own text.",
+				summary:
+					'While the agent works in plan or auto mode, the working row reads "\u00bb auto \u00b7 Working" so the mode is in front of you. Off by default: the footer already shows the mode. Default mode keeps pi\'s own text.',
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { modeWorkingRow: value });
 					if (problem !== undefined) return problem;
@@ -3567,7 +4091,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				value: () => modeFlashChoice(config.modeFlashSecs),
 				name: () => "Mode line after a switch",
 				label: () => `Mode line after a switch: ${modeFlashNote()}`,
-				summary: "Shows the mode, in its color: above the prompt for this long after a switch while idle (1s, 2s, 3s or 5s). For another length between 0.1 and 10 seconds, set modeFlashSecs in the file.",
+				summary:
+					"Shows the mode, in its color: above the prompt for this long after a switch while idle (1s, 2s, 3s or 5s). For another length between 0.1 and 10 seconds, set modeFlashSecs in the file.",
 				set(value, ctx) {
 					const secs = value === "off" ? 0 : Number.parseFloat(value);
 					const problem = saveConfig(getAgentDir(), { modeFlashSecs: secs });
@@ -3598,7 +4123,19 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			{
 				id: "subagents",
 				label: "Subagents",
-				groups: [{ label: "", keys: ["subagents-follow-auto", "background-asks", "background-auto-fallback", "subagent-thinking", "background-ask-popup", "background-ask-timeout"] }],
+				groups: [
+					{
+						label: "",
+						keys: [
+							"subagents-follow-auto",
+							"background-asks",
+							"background-auto-fallback",
+							"subagent-thinking",
+							"background-ask-popup",
+							"background-ask-timeout",
+						],
+					},
+				],
 			},
 		];
 	}
@@ -3617,7 +4154,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 						label: setting.name(),
 						// the colors row carries a note about the value in effect; the value column has room for the name only
 						description: setting.key === "command-colors" ? `${setting.summary} Now: ${commandColorsNote()}.` : setting.summary,
-						...(values === undefined ? { placeholder: `e.g. ${(setting as { presets: readonly string[] }).presets.slice(0, 3).join(", ")}` } : { values }),
+						...(values === undefined
+							? { placeholder: `e.g. ${(setting as { presets: readonly string[] }).presets.slice(0, 3).join(", ")}` }
+							: { values }),
 					},
 				];
 			});
@@ -3626,7 +4165,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			label: section.label,
 			items: section.groups.flatMap((group) => rows(group.keys)),
 			// a single unnamed group needs no heading
-			...(section.groups.length > 1 || section.groups.some((g) => g.label !== "") ? { groups: section.groups.map((g) => ({ label: g.label, items: rows(g.keys) })) } : {}),
+			...(section.groups.length > 1 || section.groups.some((g) => g.label !== "")
+				? { groups: section.groups.map((g) => ({ label: g.label, items: rows(g.keys) })) }
+				: {}),
 		}));
 	}
 
@@ -3643,7 +4184,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 	 * caller decides where (a notification, or the panel's footer).
 	 */
 	function applyFlowSetting(setting: FlowSetting, value: boolean | string | number, ctx: ExtensionContext): PanelResult {
-		if (value === setting.value() && (setting.kind !== "choice" || setting.unsaved?.() !== true)) return { message: `${setting.label()} (unchanged)` };
+		if (value === setting.value() && (setting.kind !== "choice" || setting.unsaved?.() !== true))
+			return { message: `${setting.label()} (unchanged)` };
 		const problem = (setting.set as (value: boolean | string | number, ctx: ExtensionContext) => string | undefined)(value, ctx);
 		if (problem !== undefined) return { message: `Could not save the setting: ${problem}`, error: true };
 		return { message: `${setting.label()} — saved to ${CONFIG_FILE}` };
@@ -3661,7 +4203,14 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const words = text.split(/\s+/);
 		const setting = flowSettings().find((s) => s.key === words[0]);
 		if (setting === undefined) {
-			ctx.ui.notify(sanitizeForTerminal(`Unknown setting: ${words[0]}. Valid: ${flowSettings().map((s) => s.key).join(", ")}`), "error");
+			ctx.ui.notify(
+				sanitizeForTerminal(
+					`Unknown setting: ${words[0]}. Valid: ${flowSettings()
+						.map((s) => s.key)
+						.join(", ")}`,
+				),
+				"error",
+			);
 			return;
 		}
 		const wanted = words[1];
@@ -3682,7 +4231,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				const ms = wanted === undefined ? undefined : parseDuration(wanted);
 				if (ms === undefined) return usage();
 				if (ms < setting.min || ms > setting.max) {
-					ctx.ui.notify(sanitizeForTerminal(`${setting.key} must be between ${formatDuration(setting.min)} and ${formatDuration(setting.max)}, not ${formatDuration(ms)}`), "error");
+					ctx.ui.notify(
+						sanitizeForTerminal(
+							`${setting.key} must be between ${formatDuration(setting.min)} and ${formatDuration(setting.max)}, not ${formatDuration(ms)}`,
+						),
+						"error",
+					);
 					return;
 				}
 				applyFlowSettingOutLoud(setting, ms, ctx);
@@ -3697,13 +4251,17 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const words = prefix.replace(/^\s+/, "").split(/\s+/);
 			const settings = flowSettings();
 			if (words.length === 1) {
-				const items = settings.filter((s) => s.key.startsWith(words[0])).map((s) => ({ value: `${s.key} `, label: s.key, description: s.label() }));
+				const items = settings
+					.filter((s) => s.key.startsWith(words[0]))
+					.map((s) => ({ value: `${s.key} `, label: s.key, description: s.label() }));
 				return items.length > 0 ? items : null;
 			}
 			if (words.length === 2) {
 				const setting = settings.find((s) => s.key === words[0]);
 				if (setting === undefined) return null;
-				const items = settingValues(setting).filter((v) => v.startsWith(words[1])).map((v) => ({ value: `${setting.key} ${v}`, label: v, description: setting.label() }));
+				const items = settingValues(setting)
+					.filter((v) => v.startsWith(words[1]))
+					.map((v) => ({ value: `${setting.key} ${v}`, label: v, description: setting.label() }));
 				return items.length > 0 ? items : null;
 			}
 			return null;
@@ -3714,7 +4272,11 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			const settings = flowSettings();
 			// without a UI: the settings as text
 			if (!ctx.hasUI) {
-				const lines = ["pi-keeper settings:", ...settings.map((s) => `  ${sanitizeForTerminal(s.label())} — ${s.summary}`), `Usage: /keeper <${settings.map((s) => `${s.key} ${settingUsage(s)}`).join(" | ")}>`];
+				const lines = [
+					"pi-keeper settings:",
+					...settings.map((s) => `  ${sanitizeForTerminal(s.label())} — ${s.summary}`),
+					`Usage: /keeper <${settings.map((s) => `${s.key} ${settingUsage(s)}`).join(" | ")}>`,
+				];
 				ctx.ui.notify(sanitizeForTerminal(lines.join("\n")), "info");
 				return;
 			}
@@ -3732,8 +4294,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 							if (setting === undefined) return { message: `Unknown setting: ${id}`, error: true };
 							if (setting.kind === "duration") {
 								const ms = parseDuration(value);
-								if (ms === undefined) return { message: `${setting.name()}: type a duration like ${setting.presets.slice(0, 3).join(", ")}`, error: true };
-								if (ms < setting.min || ms > setting.max) return { message: `${setting.name()} must be between ${formatDuration(setting.min)} and ${formatDuration(setting.max)}`, error: true };
+								if (ms === undefined)
+									return { message: `${setting.name()}: type a duration like ${setting.presets.slice(0, 3).join(", ")}`, error: true };
+								if (ms < setting.min || ms > setting.max)
+									return {
+										message: `${setting.name()} must be between ${formatDuration(setting.min)} and ${formatDuration(setting.max)}`,
+										error: true,
+									};
 								return applyFlowSetting(setting, ms, ctx);
 							}
 							return applyFlowSetting(setting, setting.kind === "toggle" ? value === "on" : value, ctx);
@@ -3745,7 +4312,9 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			for (;;) {
 				const labels = settings.map((s) => sanitizeForTerminal(s.label()));
 				const title = sanitizeForTerminal(`pi-keeper settings (${CONFIG_FILE})\nSelect a setting to change it, Esc to close`);
-				const picked = await userDialog(ctx, () => ctx.ui.select(title, labels, ctx.signal === undefined ? undefined : { signal: ctx.signal }));
+				const picked = await userDialog(ctx, () =>
+					ctx.ui.select(title, labels, ctx.signal === undefined ? undefined : { signal: ctx.signal }),
+				);
 				const setting = picked === undefined ? undefined : settings[labels.indexOf(picked)];
 				if (setting === undefined) return;
 				if (setting.kind === "toggle") {
@@ -3755,8 +4324,18 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 				// a choice or a duration: a second list of its values, the current one marked; Esc goes back
 				const values = setting.kind === "choice" ? setting.choices : setting.presets;
 				const current = setting.kind === "choice" ? setting.value() : formatDuration(setting.value());
-				const valueLabels = values.map((v) => sanitizeForTerminal(`${setting.kind === "choice" ? v : formatDuration(parseDuration(v) ?? 0)}${(setting.kind === "choice" ? v : formatDuration(parseDuration(v) ?? 0)) === current ? " (current)" : ""}`));
-				const chosen = await userDialog(ctx, () => ctx.ui.select(sanitizeForTerminal(`${setting.label()}\nSelect a value, Esc to go back`), valueLabels, ctx.signal === undefined ? undefined : { signal: ctx.signal }));
+				const valueLabels = values.map((v) =>
+					sanitizeForTerminal(
+						`${setting.kind === "choice" ? v : formatDuration(parseDuration(v) ?? 0)}${(setting.kind === "choice" ? v : formatDuration(parseDuration(v) ?? 0)) === current ? " (current)" : ""}`,
+					),
+				);
+				const chosen = await userDialog(ctx, () =>
+					ctx.ui.select(
+						sanitizeForTerminal(`${setting.label()}\nSelect a value, Esc to go back`),
+						valueLabels,
+						ctx.signal === undefined ? undefined : { signal: ctx.signal },
+					),
+				);
 				const value = chosen === undefined ? undefined : values[valueLabels.indexOf(chosen)];
 				if (value === undefined) continue;
 				if (applyFlowSettingOutLoud(setting, setting.kind === "choice" ? value : (parseDuration(value) ?? 0), ctx).error === true) return;
@@ -3874,7 +4453,12 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 			commandGrant = { name, rules };
 			if (ctx.hasUI) {
 				const shown = rules.map((r) => patternString(r.tokens, r.exact)).join(", ");
-				ctx.ui.notify(sanitizeForTerminal(`/${name} may run without asking during this run: ${shown}${currentMode === "default" ? "" : " (applies in default mode only)"}`), "info");
+				ctx.ui.notify(
+					sanitizeForTerminal(
+						`/${name} may run without asking during this run: ${shown}${currentMode === "default" ? "" : " (applies in default mode only)"}`,
+					),
+					"info",
+				);
 			}
 		} catch {
 			// unreadable template or skill: no grants
@@ -3914,7 +4498,13 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		const at = new Date().toISOString();
 		const entries: SessionBoundaryDraft[] = [
 			...event.entries,
-			{ type: "custom_message", customType: RULE_MESSAGE, content: correctionText(fired), display: false, details: { rules: fired.map(ruleKey) } },
+			{
+				type: "custom_message",
+				customType: RULE_MESSAGE,
+				content: correctionText(fired),
+				display: false,
+				details: { rules: fired.map(ruleKey) },
+			},
 		];
 		for (const rule of fired) {
 			// marking before the return keeps a retry of this turn from firing it twice
@@ -3961,7 +4551,8 @@ export default function keeperExtension(pi: ExtensionAPI, { childMode, askServer
 		scratchDir = undefined; // ...and with a fresh scratch dir (the old one is left on disk)
 		config = loadConfig(getAgentDir());
 		setPreviewTextColor(config.commandColors);
-		if (ctx.hasUI && config.warnings.length > 0) ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ${CONFIG_FILE}:\n${config.warnings.join("\n")}`), "warning");
+		if (ctx.hasUI && config.warnings.length > 0)
+			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ${CONFIG_FILE}:\n${config.warnings.join("\n")}`), "warning");
 		// scheduled, not awaited: session_start returns first, and the dialog opens once startup has settled
 		if (childMode === undefined && ctx.hasUI) setTimeout(() => void offerCcExtensionsFix(ctx).catch(() => undefined), 0);
 		// once per session, not per event: what a later comparison needs and what never changes mid-session

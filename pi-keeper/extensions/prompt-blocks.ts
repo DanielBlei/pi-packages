@@ -50,7 +50,8 @@ export const TODO_PATH =
 	"If you have a `todo` tool: for a task with more than one step, write the steps with it before you start, keep exactly one in progress, and mark each done as you finish it. That list is how the user follows you.\nA subagent builds its own list from its brief, not from its parent's.";
 
 /** One line instead of nothing, if prompts/contract.md cannot be read (an empty section is itself a prompt change). */
-export const CONTRACT_FALLBACK = "You work under pi-keeper, a permission layer around pi. The newest `pi-keeper` message in this conversation states your current mode and your user's rules.";
+export const CONTRACT_FALLBACK =
+	"You work under pi-keeper, a permission layer around pi. The newest `pi-keeper` message in this conversation states your current mode and your user's rules.";
 
 /** One line instead of nothing, if prompts/<mode>-mode.md cannot be read. */
 export function fallbackModeText(mode: ModeName): string {
@@ -156,7 +157,8 @@ export interface NextDeliveryInput {
 export function nextDelivery({ mode, rules, last }: NextDeliveryInput): Delivery | undefined {
 	if (last !== undefined && last.mode === mode && last.rules === rules) return undefined;
 	// a subagent child has no mode text of its own: anything it gets is the user's rules
-	if (mode === "") return rules === "" ? undefined : { customType: RULES_MESSAGE, content: rules, display: false, details: { mode, rules } };
+	if (mode === "")
+		return rules === "" ? undefined : { customType: RULES_MESSAGE, content: rules, display: false, details: { mode, rules } };
 	const content = [mode, rules].filter((part) => part !== "").join("\n\n");
 	if (content === "") return undefined;
 	return { customType: MODE_MESSAGE, content, display: false, details: { mode, rules } };

@@ -30,7 +30,21 @@
 
 import { HEARTBEAT_EVERY_MS, removeHeartbeat, writeHeartbeat } from "./ask-heartbeat.ts";
 import { countWork } from "./perf.ts";
-import { cleanup, ensureAskDir, pendingIds, readCancels, sweep, takeRequests, writeReply, type AskRequest, type ChildMode, type MailboxOptions, type ReplyDecision, type ReplyReason, type Taken } from "./ask-mailbox.ts";
+import {
+	cleanup,
+	ensureAskDir,
+	pendingIds,
+	readCancels,
+	sweep,
+	takeRequests,
+	writeReply,
+	type AskRequest,
+	type ChildMode,
+	type MailboxOptions,
+	type ReplyDecision,
+	type ReplyReason,
+	type Taken,
+} from "./ask-mailbox.ts";
 import type { BackgroundAskPopup } from "./config.ts";
 import type { ModeName } from "./modes.ts";
 import { isPidAlive } from "./secure-file.ts";
@@ -59,7 +73,10 @@ export const MAX_QUEUE = 100;
  * Plan stays plan. `backgroundAsks` is the effective flag (the setting and
  * the env kill switch).
  */
-export function backgroundChildMode(mode: ModeName, settings: { subagentsFollowAuto: boolean; backgroundAutoFallback: boolean; backgroundAsks: boolean }): ChildMode {
+export function backgroundChildMode(
+	mode: ModeName,
+	settings: { subagentsFollowAuto: boolean; backgroundAutoFallback: boolean; backgroundAsks: boolean },
+): ChildMode {
 	const registered = childModeFor(mode, settings.subagentsFollowAuto);
 	if (registered === "plan") return "plan";
 	return relaylessChildMode(registered, settings);
@@ -226,7 +243,12 @@ export function startAskServer(options: AskServerOptions): AskServer {
 
 	function emit(kind: EventKind, entry: Entry, verdict?: Verdict): void {
 		try {
-			options.onEvent({ kind, request: entry.request, ...(verdict !== undefined ? { verdict } : {}), waitMs: Math.max(0, now() - entry.receivedAt) });
+			options.onEvent({
+				kind,
+				request: entry.request,
+				...(verdict !== undefined ? { verdict } : {}),
+				waitMs: Math.max(0, now() - entry.receivedAt),
+			});
 		} catch {
 			// telemetry must not break the mailbox
 		}
@@ -295,7 +317,8 @@ export function startAskServer(options: AskServerOptions): AskServer {
 	function finish(entry: Entry, decision: "allow" | "deny"): void {
 		forget(entry);
 		if (entry.why !== undefined) settle(entry, entry.why);
-		else if (decision === "allow") reply(entry, "allow"); // the dialog logged the user's answer itself
+		else if (decision === "allow")
+			reply(entry, "allow"); // the dialog logged the user's answer itself
 		else reply(entry, "deny", "user");
 		pump();
 	}

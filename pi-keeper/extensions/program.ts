@@ -25,7 +25,26 @@ import { accessSync, constants, lstatSync, readdirSync, readFileSync, realpathSy
 import { basename, dirname, resolve } from "node:path";
 import { analyzePythonScript, hazardInterpreter, PYTHON_PROBLEMS, type PythonEffects } from "./python.ts";
 import { pythonHazards } from "./python-hazard.ts";
-import { escapedInDouble, gitRepoRootOf, hasSubstitution, isInsideScratch, isInTempDir, isKeeperTempPath, isReadOnlyCommand, isSharedScratchPath, isSecretCommand, launchedCommand, LITERAL_PATH_CHARS, maskScratchHeredocs, MAX_COMMAND_LENGTH, nestedScripts, tokenize, unitsWithDirs, unparseableReason, type Scratch } from "./utils.ts";
+import {
+	escapedInDouble,
+	gitRepoRootOf,
+	hasSubstitution,
+	isInsideScratch,
+	isInTempDir,
+	isKeeperTempPath,
+	isReadOnlyCommand,
+	isSharedScratchPath,
+	isSecretCommand,
+	launchedCommand,
+	LITERAL_PATH_CHARS,
+	maskScratchHeredocs,
+	MAX_COMMAND_LENGTH,
+	nestedScripts,
+	tokenize,
+	unitsWithDirs,
+	unparseableReason,
+	type Scratch,
+} from "./utils.ts";
 
 export interface ExpandOptions {
 	cwd: string;
@@ -74,14 +93,20 @@ function looseScripts(command: string): Array<{ script: string; start: number }>
 	const found: Array<{ script: string; start: number }> = [];
 	// the offset is the interpreter's own, so the `cd`s in front of it are all before it
 	const interpreterAt = (text: string): number => Math.max(new RegExp(LOOSE_PYTHON).exec(text)?.index ?? 0, 0);
-	const add = (m: RegExpMatchArray, start = (m.index ?? 0) + interpreterAt(m[0])): void => void found.push({ script: dequoted(m[1], m[2]), start });
+	const add = (m: RegExpMatchArray, start = (m.index ?? 0) + interpreterAt(m[0])): void =>
+		void found.push({ script: dequoted(m[1], m[2]), start });
 	const flags = String.raw`(?:\s+(?!-c\b)-[A-Za-z]+(?:\s+(?!-)[A-Za-z:._]+)?)*`;
 	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}${flags}\\s+-[A-Za-z]*c\\s*${QUOTED}`, "g"))) add(m);
 	for (const m of command.matchAll(new RegExp(`${LOOSE_HEAD}${LOOSE_PYTHON}[^\\n|;&<]*<<<\\s*${QUOTED}`, "g"))) add(m);
 	// here the script comes first: the pipeline starts at `echo`
-	for (const m of command.matchAll(new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*(?:env${ENV_WORDS}\\s+)?${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"))) add(m, m.index ?? 0);
+	for (const m of command.matchAll(
+		new RegExp(`\\b(?:echo|printf)\\s+${QUOTED}\\s*\\|\\s*(?:env${ENV_WORDS}\\s+)?${LOOSE_PYTHON}(?![^\\n;&|]*\\s-c)`, "g"),
+	))
+		add(m, m.index ?? 0);
 	const lines = command.split("\n");
-	const reads = new RegExp(`(?:${LOOSE_HEAD}${LOOSE_PYTHON}(?=[\\s<])[^\\n|]*<<-?|<<-?[^\\n]*\\|\\s*(?:env${ENV_WORDS}\\s+)?${LOOSE_PYTHON})`);
+	const reads = new RegExp(
+		`(?:${LOOSE_HEAD}${LOOSE_PYTHON}(?=[\\s<])[^\\n|]*<<-?|<<-?[^\\n]*\\|\\s*(?:env${ENV_WORDS}\\s+)?${LOOSE_PYTHON})`,
+	);
 	let offset = 0;
 	for (let k = 0; k < lines.length; k++) {
 		const line = lines[k] ?? "";
@@ -174,7 +199,9 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 		const dirs = moved === prefix && !ENV_CHDIR.test(command) ? [] : pythonDirs(units, script).filter((dir) => dir !== options.cwd);
 		return pythonHazards(script, interpreter, pathEnv).flatMap((line) => {
 			const there = moved !== prefix ? secretOnly(moved + line) : [];
-			const walked = dirs.flatMap((dir) => (dir === undefined ? [`cd "$PK_UNRESOLVED" && ${line}`] : [`cd '${dir.replace(/'/g, "'\\''")}' && ${line}`]));
+			const walked = dirs.flatMap((dir) =>
+				dir === undefined ? [`cd "$PK_UNRESOLVED" && ${line}`] : [`cd '${dir.replace(/'/g, "'\\''")}' && ${line}`],
+			);
 			return [prefix + line, ...there, ...walked];
 		});
 	});
@@ -196,7 +223,8 @@ function scriptFiles(command: string, cwd: string, segments: readonly PySegment[
 		const at = unit.findIndex((word) => PYTHON_WORD.test(word));
 		if (at < 0) continue;
 		let k = at + 1;
-		while (/^-(?:[XW]$|[A-Za-z]*$)/.test(unit[k] ?? "") && !/^-[A-Za-z]*[cm]$/.test(unit[k] ?? "")) k += /^-[XW]$/.test(unit[k] ?? "") ? 2 : 1;
+		while (/^-(?:[XW]$|[A-Za-z]*$)/.test(unit[k] ?? "") && !/^-[A-Za-z]*[cm]$/.test(unit[k] ?? ""))
+			k += /^-[XW]$/.test(unit[k] ?? "") ? 2 : 1;
 		const name = unit[k];
 		if (name === undefined || name.startsWith("-")) continue;
 		const file = resolve(dir, name);
@@ -302,13 +330,17 @@ export const PROBLEMS = {
 	pyXargs: "`xargs` would act on names that `python3` prints",
 	pyBusy: "another call that is still running may write what `python3` loads",
 	pyBackground: "`python3` followed by `&` is not analyzed",
-	pyHeredoc: "a python heredoc needs a quoted plain-word delimiter (`<<'EOF'`, `<< 'EOF'` or `<<\"EOF\"`) with no `-`, `\\` or characters glued to the closing quote",
-	pyHeredocWords: "after a python heredoc operator only `2>&1`, `2>/dev/null`, then `|`, `&&`, `||` or `;` and plain words (no quote, backslash, `#`, `$`, backtick or `<`) are analyzed",
+	pyHeredoc:
+		"a python heredoc needs a quoted plain-word delimiter (`<<'EOF'`, `<< 'EOF'` or `<<\"EOF\"`) with no `-`, `\\` or characters glued to the closing quote",
+	pyHeredocWords:
+		"after a python heredoc operator only `2>&1`, `2>/dev/null`, then `|`, `&&`, `||` or `;` and plain words (no quote, backslash, `#`, `$`, backtick or `<`) are analyzed",
 	pySegments: "the python segments overlap",
 	pyHeredocOpen: "the python heredoc has no closing delimiter line",
-	pyPipe: "`python3` after a pipe is analyzed only as `cat <<'EOF' | python3`, any other producer feeds it input that is not in the command",
+	pyPipe:
+		"`python3` after a pipe is analyzed only as `cat <<'EOF' | python3`, any other producer feeds it input that is not in the command",
 	pyDir: (word: string) => `\`${word}\` changes the directory, so the run directory of python3 may differ`,
-	pyHidden: (word: string) => `the command word \`${word}\` is a variable and may change the directory, so the run directory of python3 may differ`,
+	pyHidden: (word: string) =>
+		`the command word \`${word}\` is a variable and may change the directory, so the run directory of python3 may differ`,
 	pyPath: (path: string) => `the python path ${JSON.stringify(path)} cannot be written into the effect program`,
 	leftover: (name: string) => `\`$${name}\` is still used in the expanded command`,
 	tooLong: `the expanded command is longer than ${MAX_COMMAND_LENGTH} characters`,
@@ -573,7 +605,11 @@ function lex(text: string, strict: boolean): Lexed | null {
 				expect = null;
 			}
 			let opStart = i;
-			if (cur !== null && /^[0-9]$/.test((cur as { cooked: string }).cooked) && text.slice((cur as { start: number }).start, i).length === 1) {
+			if (
+				cur !== null &&
+				/^[0-9]$/.test((cur as { cooked: string }).cooked) &&
+				text.slice((cur as { start: number }).start, i).length === 1
+			) {
 				fail(PROBLEMS.inputForm);
 				opStart = (cur as { start: number }).start;
 				cur = null;
@@ -590,7 +626,11 @@ function lex(text: string, strict: boolean): Lexed | null {
 		}
 		if (ch === ">") {
 			let opStart = i;
-			if (cur !== null && /^[0-9]$/.test((cur as { cooked: string }).cooked) && text.slice((cur as { start: number }).start, i).length === 1) {
+			if (
+				cur !== null &&
+				/^[0-9]$/.test((cur as { cooked: string }).cooked) &&
+				text.slice((cur as { start: number }).start, i).length === 1
+			) {
 				opStart = (cur as { start: number }).start;
 				cur = null;
 			} else {
@@ -798,7 +838,8 @@ function renderSpan(c: Cx, from: number, to: number, sites: readonly Site[], bin
 		if (value === undefined) {
 			if (c.bound.has(site.name)) throw new Refusal(PROBLEMS.use(site.name));
 			// `$y$x` with `$y` left as it is: the value of `x` would become part of the name
-			if (c.text[site.end - 1] !== "}" && sites.some((s) => s.start === site.end && /^\w/.test(bindings.get(s.name) ?? ""))) throw new Refusal(PROBLEMS.joined(site.name));
+			if (c.text[site.end - 1] !== "}" && sites.some((s) => s.start === site.end && /^\w/.test(bindings.get(s.name) ?? "")))
+				throw new Refusal(PROBLEMS.joined(site.name));
 			continue;
 		}
 		if (site.start > 0 && c.text[site.start - 1] === "~") throw new Refusal(PROBLEMS.tilde(site.name));
@@ -1143,7 +1184,8 @@ function checkGlobContext(c: Cx, k: number, doneIdx: number, nested: boolean): v
 		if (text === null) continue;
 		const raws = u.words.map((w) => rawOf(c, w));
 		const root = u.words[leadingAssignments(raws)];
-		if (root !== undefined && (DIR_BUILTINS.has(root.cooked) || rawOf(c, root).includes("$"))) throw new Refusal(PROBLEMS.globCd(root.cooked));
+		if (root !== undefined && (DIR_BUILTINS.has(root.cooked) || rawOf(c, root).includes("$")))
+			throw new Refusal(PROBLEMS.globCd(root.cooked));
 		if (!isReadOnlyCommand(text, c.opts.cwd)) throw new Refusal(PROBLEMS.globWrite(text));
 	}
 }
@@ -1154,7 +1196,8 @@ function expandGlobWord(c: Cx, pattern: string, spaceOk: boolean): string[] {
 	const dir = pattern.slice(0, slash + 1);
 	const segment = pattern.slice(slash + 1);
 	const dirPath = resolve(c.opts.cwd, dir === "" ? "." : dir);
-	if ((c.opts.scratch !== undefined && isInsideScratch(dirPath, c.opts.scratch)) || isKeeperTempPath(dirPath)) throw new Refusal(PROBLEMS.globScratch);
+	if ((c.opts.scratch !== undefined && isInsideScratch(dirPath, c.opts.scratch)) || isKeeperTempPath(dirPath))
+		throw new Refusal(PROBLEMS.globScratch);
 	const regexp = segmentRegExp(segment);
 	if (regexp === null) throw new Refusal(PROBLEMS.globWord);
 	if (segment.startsWith(".") && (regexp.test(".") || regexp.test(".."))) throw new Refusal(PROBLEMS.globWord);
@@ -1226,7 +1269,10 @@ function isConstruct(c: { text: string }, u: Unit): boolean {
 /** `text` without its output redirects, for the tokenizer check of a hazard-only expansion. */
 function withoutRedirects(text: string, units: readonly Unit[]): string {
 	let out = text;
-	for (const redirect of units.flatMap((u) => u.redirs).filter((r) => r.kind === "out" && r.target !== undefined).sort((a, b) => b.start - a.start)) {
+	for (const redirect of units
+		.flatMap((u) => u.redirs)
+		.filter((r) => r.kind === "out" && r.target !== undefined)
+		.sort((a, b) => b.start - a.start)) {
 		out = out.slice(0, redirect.start) + out.slice(redirect.end);
 	}
 	return out;
@@ -1268,7 +1314,6 @@ function checkExpanded(c: Cx, expanded: string, scratch: Scratch | undefined): v
 		}
 	});
 }
-
 
 // ---------------------------------------------------------------------------
 // Static python
@@ -1502,7 +1547,12 @@ function pythonSegmentAt(text: string, i: number, word: string): PySegment | nul
 	const n = text.length;
 	const interpreter = word === "python3" ? {} : { interpreter: word };
 	const args = parsePyArgs(text, i + word.length);
-	const starts = pythonStartsUnit(text, i, "python", args.form === "c" && /^[ \t]+['"]/.test(text.slice(args.end)) && !text.slice(0, i).includes("<<"));
+	const starts = pythonStartsUnit(
+		text,
+		i,
+		"python",
+		args.form === "c" && /^[ \t]+['"]/.test(text.slice(args.end)) && !text.slice(0, i).includes("<<"),
+	);
 	if (starts === false) return null;
 	if (args.form === "c") {
 		const after = text.slice(args.end);
@@ -1522,10 +1572,26 @@ function pythonSegmentAt(text: string, i: number, word: string): PySegment | nul
 		const two = text.slice(k, k + 2);
 		if (next === "&" && two !== "&&") throw new Refusal(PROBLEMS.pyBackground);
 		// the arguments are read once loops and variables are expanded (placePython)
-		if (next === "<" || next === ">" || next === "#" || next === "(" || next === ")" || (next === ";" && ";&|".includes(text[k + 1] ?? " ")) || (next === "|" && text[k + 1] === "&")) throw new Refusal(PROBLEMS.pyArgv);
+		if (
+			next === "<" ||
+			next === ">" ||
+			next === "#" ||
+			next === "(" ||
+			next === ")" ||
+			(next === ";" && ";&|".includes(text[k + 1] ?? " ")) ||
+			(next === "|" && text[k + 1] === "&")
+		)
+			throw new Refusal(PROBLEMS.pyArgv);
 		if (k === close + 1 && next !== "" && !"\n;&|".includes(next)) throw new Refusal(PROBLEMS.pyArgv);
 		if (starts === "piped" && (!PY_PIPED_ON.test(text.slice(k)) || PY_CAPTURED.test(text))) throw new Refusal(PROBLEMS.pyPipe);
-		return { start: i, end: close + 1, script: text.slice(open + 1, close), tail: "", ...interpreter, ...(starts === "piped" ? { piped: true } : {}) };
+		return {
+			start: i,
+			end: close + 1,
+			script: text.slice(open + 1, close),
+			tail: "",
+			...interpreter,
+			...(starts === "piped" ? { piped: true } : {}),
+		};
 	}
 	let p = args.end;
 	while (p < n && (text[p] === " " || text[p] === "\t")) p++;
@@ -1644,12 +1710,19 @@ function effectProgram(effects: PythonEffects, cwd: string): string {
 		let names: string[];
 		let re: RegExp;
 		try {
-			re = new RegExp(`^${last.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}$`);
+			re = new RegExp(
+				`^${last
+					.replace(/[.+^${}()|\\]/g, "\\$&")
+					.replace(/\*/g, "[^/]*")
+					.replace(/\?/g, "[^/]")}$`,
+			);
 			names = readdirSync(resolve(cwd, dir));
 		} catch {
 			return [path];
 		}
-		return names.filter((name) => name.startsWith(".") && re.test(name)).map((name) => quote(slash < 0 ? name : `${path.slice(0, slash + 1)}${name}`));
+		return names
+			.filter((name) => name.startsWith(".") && re.test(name))
+			.map((name) => quote(slash < 0 ? name : `${path.slice(0, slash + 1)}${name}`));
 	};
 	const parts: string[] = [];
 	const cats = [...effects.reads.map(quote), ...(effects.patterns ?? []).flatMap(pattern)];
@@ -1658,7 +1731,8 @@ function effectProgram(effects: PythonEffects, cwd: string): string {
 	// names that reach a path outside a plain loop get the secret walk of a piped file list
 	for (const root of effects.walked ?? []) parts.push(`ls -- ${quote(root)} | xargs cat`);
 	// `find` takes no `--` before its roots: one that reads as an option or an expression gets `./`
-	if (effects.trees !== undefined) parts.push(`find ${effects.trees.map((root) => quote(/^[-!(),]/.test(root) ? `./${root}` : root)).join(" ")}`);
+	if (effects.trees !== undefined)
+		parts.push(`find ${effects.trees.map((root) => quote(/^[-!(),]/.test(root) ? `./${root}` : root)).join(" ")}`);
 	if (effects.writes.length > 0) parts.push(`touch -- ${effects.writes.map(quote).join(" ")}`);
 	return parts.length === 0 ? "true" : parts.join("; ");
 }
@@ -1697,7 +1771,9 @@ function pythonRunDir(prefix: string, options: ExpandOptions): string {
 	const units = lexed?.units ?? [];
 	const mover = units.flatMap((u) => u.words).find((w) => DIR_BUILTINS.has(w.cooked))?.cooked;
 	// a command word that is a variable may be a `cd`
-	const hidden = units.map((u) => u.words.find((w) => w.cooked !== "do" && !ASSIGN_WORD.test(w.cooked))?.cooked).find((word) => word?.includes("$") === true);
+	const hidden = units
+		.map((u) => u.words.find((w) => w.cooked !== "do" && !ASSIGN_WORD.test(w.cooked))?.cooked)
+		.find((word) => word?.includes("$") === true);
 	if (lexed !== null && mover === undefined && hidden === undefined) return options.cwd;
 	const refusal = new Refusal(hidden === undefined ? PROBLEMS.pyDir(mover ?? "cd") : PROBLEMS.pyHidden(hidden));
 	if (lexed === null || hidden !== undefined) throw refusal;
@@ -1711,7 +1787,11 @@ function pythonRunDir(prefix: string, options: ExpandOptions): string {
 		if (moves ? !isPlainCd(prefix, unit, options.env) : !isReadOnlyCommand(prefix.slice(unit.start, unit.end), options.cwd)) throw refusal;
 		if (moves && !certain && (movers.length > 1 || (k > 0 && (units[k - 1] as Unit).sepOp === "&&"))) throw refusal;
 	}
-	const dirs = new Set(unitsWithDirs(`${prefix}${HERE}`, { cwd: options.cwd }).filter(({ unit }) => unit[0] === HERE).map(({ dir }) => dir));
+	const dirs = new Set(
+		unitsWithDirs(`${prefix}${HERE}`, { cwd: options.cwd })
+			.filter(({ unit }) => unit[0] === HERE)
+			.map(({ dir }) => dir),
+	);
 	// the walker also lists the directory of a `cd` that failed; this one can't
 	if (!certain && dirs.size === 2) dirs.delete(options.cwd);
 	const [dir] = dirs;
@@ -1764,7 +1844,8 @@ function isProjectDir(dir: string, cwd: string): boolean {
 /** The effects of a script that runs in `dir`, as the shell in the session cwd would have to name them. */
 function effectsIn(effects: PythonEffects, dir: string): PythonEffects {
 	// `~` stays as written: the rules read it as home, the stricter reading
-	const place = (path: string): string => (path.startsWith("/") || path.startsWith("~") ? path : path === "." ? dir : `${dir}/${path.replace(/^(?:\.\/)+/, "")}`);
+	const place = (path: string): string =>
+		path.startsWith("/") || path.startsWith("~") ? path : path === "." ? dir : `${dir}/${path.replace(/^(?:\.\/)+/, "")}`;
 	return {
 		reads: effects.reads.map(place),
 		lists: effects.lists.map(place),
@@ -1851,7 +1932,14 @@ function placePython(text: string, segments: readonly PySegment[], options: Expa
 	const writes = units.map((u) => segmentOf(u, PLACE_WRITE) !== undefined);
 	if (!runs.includes(true) && !writes.includes(true)) return text;
 	/** Some other command of the line may put a file where python looks for modules. */
-	const othersWrite = units.some((u, k) => !runs[k] && !writes[k] && !DIR_BUILTINS.has(u.words[0]?.cooked ?? "") && !isReadOnlyCommand(text.slice(u.start, u.end), options.cwd)) || units.some((u) => u.sepOp === "&");
+	const othersWrite =
+		units.some(
+			(u, k) =>
+				!runs[k] &&
+				!writes[k] &&
+				!DIR_BUILTINS.has(u.words[0]?.cooked ?? "") &&
+				!isReadOnlyCommand(text.slice(u.start, u.end), options.cwd),
+		) || units.some((u) => u.sepOp === "&");
 	const created = new Map<string, string>();
 	let loose = 0;
 	let wrote = false;
@@ -1868,7 +1956,14 @@ function placePython(text: string, segments: readonly PySegment[], options: Expa
 		if (writes[k]) {
 			const redir = u.redirs[0];
 			const path = redir?.target === undefined ? undefined : literalWord(text, redir.target);
-			if (u.words.length !== 1 || u.redirs.length !== 1 || path === undefined || redir?.kind !== "out" || !/^>[^>&|]/.test(text.slice(redir.start))) throw new Refusal(PROBLEMS.pyHeredoc);
+			if (
+				u.words.length !== 1 ||
+				u.redirs.length !== 1 ||
+				path === undefined ||
+				redir?.kind !== "out" ||
+				!/^>[^>&|]/.test(text.slice(redir.start))
+			)
+				throw new Refusal(PROBLEMS.pyHeredoc);
 			created.set(resolve(dir, path), (segmentOf(u, PLACE_WRITE) as PySegment).script);
 			const target = resolve(dir, path);
 			if (!PY_PATH.test(target) || target.includes("'")) throw new Refusal(PROBLEMS.pyPath(target));
@@ -1883,7 +1978,8 @@ function placePython(text: string, segments: readonly PySegment[], options: Expa
 		if (u.redirs.some((r) => r.kind === "in" || (r.kind === "out" && r.target?.cooked !== "/dev/null"))) throw new Refusal(PROBLEMS.pyArgv);
 		if (u.sepOp === "&") throw new Refusal(PROBLEMS.pyBackground);
 		// what the script prints would name files nobody has judged
-		for (let j = k; units[j]?.sepOp === "|"; j++) if (units[j + 1]?.words.some((w) => basename(w.cooked) === "xargs")) throw new Refusal(PROBLEMS.pyXargs);
+		for (let j = k; units[j]?.sepOp === "|"; j++)
+			if (units[j + 1]?.words.some((w) => basename(w.cooked) === "xargs")) throw new Refusal(PROBLEMS.pyXargs);
 		const fed = k > 0 && (units[k - 1] as Unit).sepOp === "|";
 		if (fed && segment !== undefined && segment.piped !== true) throw new Refusal(PROBLEMS.pyPipe);
 		if (fed && segment === undefined && !PY_PIPED_ON.test(text.slice(u.end))) throw new Refusal(PROBLEMS.pyPipe);
@@ -1920,14 +2016,20 @@ function placePython(text: string, segments: readonly PySegment[], options: Expa
 			stdinData: fed,
 			...(interpreter === undefined || interpreter === "python3" ? {} : { python: interpreter }),
 		});
-		if (!verdict.ok) throw new Refusal(segment === undefined && verdict.problem !== PYTHON_PROBLEMS.whileNeedsGrant() ? PROBLEMS.pyFile(name, verdict.problem) : verdict.problem);
+		if (!verdict.ok)
+			throw new Refusal(
+				segment === undefined && verdict.problem !== PYTHON_PROBLEMS.whileNeedsGrant()
+					? PROBLEMS.pyFile(name, verdict.problem)
+					: verdict.problem,
+			);
 		if (strict) {
 			loose++;
 			modules.add(moduleDir);
 		}
 		wrote ||= verdict.effects.writes.length > 0;
 		// the script file is read too, so a secret or an outside one is judged
-		const effects = segment === undefined && made === undefined ? { ...verdict.effects, reads: [name, ...verdict.effects.reads] } : verdict.effects;
+		const effects =
+			segment === undefined && made === undefined ? { ...verdict.effects, reads: [name, ...verdict.effects.reads] } : verdict.effects;
 		const redirects = u.redirs.map((r) => ` ${text.slice(r.start, r.end)}`).join("");
 		out += effectProgram(dir === options.cwd ? effects : effectsIn(effects, dir), dir) + redirects;
 		before += "true";
@@ -1970,7 +2072,29 @@ function copyDestination(args: readonly string[]): string | undefined {
 const GIT_GLOBAL_VALUES = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
 
 /** `git clone` options that take the next word as their value. */
-const GIT_CLONE_VALUES = new Set(["--depth", "-b", "--branch", "-j", "--jobs", "--filter", "-o", "--origin", "-c", "--config", "--template", "-u", "--upload-pack", "--reference", "--reference-if-able", "--separate-git-dir", "--shallow-since", "--shallow-exclude", "--server-option", "--bundle-uri", "--ref-format"]);
+const GIT_CLONE_VALUES = new Set([
+	"--depth",
+	"-b",
+	"--branch",
+	"-j",
+	"--jobs",
+	"--filter",
+	"-o",
+	"--origin",
+	"-c",
+	"--config",
+	"--template",
+	"-u",
+	"--upload-pack",
+	"--reference",
+	"--reference-if-able",
+	"--separate-git-dir",
+	"--shallow-since",
+	"--shallow-exclude",
+	"--server-option",
+	"--bundle-uri",
+	"--ref-format",
+]);
 
 /** Where `git [-C dir] clone [options] <url> [dest]` writes, or undefined when it is not a clone. */
 function cloneDestination(args: readonly string[]): string | undefined {
@@ -2006,7 +2130,9 @@ function linkDestination(name: string, args: readonly string[]): string | undefi
 	if (name === "mv") return copyDestination(args);
 	if (name === "git") return cloneDestination(args);
 	if (name === "tar" || name === "bsdtar") {
-		const extracts = args.some((a, k) => a === "--extract" || a === "--get" || (!a.startsWith("--") && (k === 0 || a.startsWith("-")) && a.includes("x")));
+		const extracts = args.some(
+			(a, k) => a === "--extract" || a === "--get" || (!a.startsWith("--") && (k === 0 || a.startsWith("-")) && a.includes("x")),
+		);
 		return extracts ? (optionValue(args, "C", "--directory") ?? ".") : undefined;
 	}
 	if (name === "unzip") return optionValue(args, "d") ?? ".";
@@ -2014,8 +2140,10 @@ function linkDestination(name: string, args: readonly string[]): string | undefi
 	if (name === "cpio") return optionValue(args, "D", "--directory") ?? ".";
 	if (name === "7z" || name === "7za") return args[0] === "x" || args[0] === "e" ? (optionValue(args.slice(1), "o") ?? ".") : undefined;
 	if (name !== "cp") return undefined;
-	const has = (short: RegExp, long: readonly string[]): boolean => args.some((a) => (a.startsWith("--") ? long.includes(a) : a.startsWith("-") && short.test(a.slice(1))));
-	if (has(/L/, ["--dereference"]) || !has(/[adPrRsl]/, ["--archive", "--no-dereference", "--recursive", "--symbolic-link", "--link"])) return undefined;
+	const has = (short: RegExp, long: readonly string[]): boolean =>
+		args.some((a) => (a.startsWith("--") ? long.includes(a) : a.startsWith("-") && short.test(a.slice(1))));
+	if (has(/L/, ["--dereference"]) || !has(/[adPrRsl]/, ["--archive", "--no-dereference", "--recursive", "--symbolic-link", "--link"]))
+		return undefined;
 	return copyDestination(args);
 }
 

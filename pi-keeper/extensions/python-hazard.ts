@@ -524,7 +524,15 @@ function scan(script: string, interpreter: string, pathEnv: string): readonly st
 		return failed;
 	}
 	try {
-		const result = spawnSync(interpreter, ["-I", "-S", "-c", SOURCE], { input: script, timeout: TIMEOUT_MS, env: { PATH: pathEnv, LC_ALL: "C" }, cwd: neutral, stdio: ["pipe", "pipe", "pipe"], encoding: "utf8", maxBuffer: 1024 * 1024 });
+		const result = spawnSync(interpreter, ["-I", "-S", "-c", SOURCE], {
+			input: script,
+			timeout: TIMEOUT_MS,
+			env: { PATH: pathEnv, LC_ALL: "C" },
+			cwd: neutral,
+			stdio: ["pipe", "pipe", "pipe"],
+			encoding: "utf8",
+			maxBuffer: 1024 * 1024,
+		});
 		if (result.error !== undefined || result.status !== 0) return failed;
 		const parsed: unknown = JSON.parse(result.stdout);
 		return Array.isArray(parsed) && parsed.every((line) => typeof line === "string") ? parsed : failed;

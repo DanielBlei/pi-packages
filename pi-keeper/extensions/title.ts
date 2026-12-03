@@ -68,9 +68,7 @@ export function titleFromPlain(plain: string): DialogTitle {
  * such as `git *` is not one and leaves it out.
  */
 export function commandLines(label: string, command: string, lang?: string): TitleLine[] {
-	return command
-		.split("\n")
-		.map((part, i) => (i === 0 ? [seg(label, "muted"), seg(part, "command", lang)] : [seg(part, "command", lang)]));
+	return command.split("\n").map((part, i) => (i === 0 ? [seg(label, "muted"), seg(part, "command", lang)] : [seg(part, "command", lang)]));
 }
 
 /** `title` with `text` in front of its first line (bold), e.g. who is asking. `text` is sanitized like any segment. */

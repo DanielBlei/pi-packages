@@ -148,7 +148,17 @@ export interface ToolHints {
 }
 
 /** Tools that never count as read-only, whatever their annotations claim. */
-const NEVER_READ_ONLY_TOOLS = new Set(["bash", "powershell", "edit", "write", "exit_plan_mode", "mcp", "mcpScript", "subagent", SUBAGENT_LAUNCH_TOOL]);
+const NEVER_READ_ONLY_TOOLS = new Set([
+	"bash",
+	"powershell",
+	"edit",
+	"write",
+	"exit_plan_mode",
+	"mcp",
+	"mcpScript",
+	"subagent",
+	SUBAGENT_LAUNCH_TOOL,
+]);
 
 /** Tools that front other tools or launch agents: listing the name would allow whatever they are asked to run. */
 const NEVER_LISTED_TOOLS = new Set(["mcp", "mcpScript", "subagent", SUBAGENT_LAUNCH_TOOL]);
@@ -243,7 +253,9 @@ function readSpelling(call: ToolCall, cwd: string): ToolCall {
 	if (exists(path)) return call;
 	const nfd = path.normalize("NFD");
 	const curly = (value: string): string => value.replace(/'/g, "\u2019");
-	const found = [path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, curly(path), curly(nfd)].find((candidate) => candidate !== path && exists(candidate));
+	const found = [path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, curly(path), curly(nfd)].find(
+		(candidate) => candidate !== path && exists(candidate),
+	);
 	if (found === undefined) return call;
 	const input = { path: found };
 	AS_SPELLED.add(input);
@@ -254,7 +266,9 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 	switch (matcher) {
 		// Read-only analysis is bash syntax: powershell never matches it (fail closed)
 		case "readOnlyBash":
-			return call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos, ctx);
+			return (
+				call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos, ctx)
+			);
 		// Not read-only and not covered by "Yes, and always allow" prefixes. Excluding
 		// remembered commands here keeps a rememberedBash allow from being
 		// outranked by this ask (strictest wins).
@@ -262,7 +276,18 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 		case "unapprovedBash":
 			return call.toolName === "bash" && !body("readOnlyBash", call, ctx) && !body("rememberedBash", call, ctx);
 		case "rememberedBash":
-			return call.toolName === "bash" && isCoveredByPrefixes(commandOf(call.input), ctx.remembered, ctx.cwd, ctx.rememberedExact ?? [], scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
+			return (
+				call.toolName === "bash" &&
+				isCoveredByPrefixes(
+					commandOf(call.input),
+					ctx.remembered,
+					ctx.cwd,
+					ctx.rememberedExact ?? [],
+					scratchOf(ctx),
+					ctx.fetchHosts,
+					ctx.gitRepos,
+				)
+			);
 		// The whole command, character for character, was approved for the session (default mode only lists this matcher)
 		case "rememberedVerbatim":
 			return call.toolName === "bash" && ctx.rememberedVerbatim?.includes(verbatimKey(commandOf(call.input))) === true;
@@ -274,7 +299,15 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 			const prefixes = [...(allow?.prefixes ?? []), ...(grants?.prefixes ?? [])];
 			const exact = [...(allow?.exact ?? []), ...(grants?.exact ?? [])];
 			if (call.toolName !== "bash" || (prefixes.length === 0 && exact.length === 0)) return false;
-			return isCoveredByPrefixes(commandOf(call.input), [...ctx.remembered, ...prefixes], ctx.cwd, [...(ctx.rememberedExact ?? []), ...exact], scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos);
+			return isCoveredByPrefixes(
+				commandOf(call.input),
+				[...ctx.remembered, ...prefixes],
+				ctx.cwd,
+				[...(ctx.rememberedExact ?? []), ...exact],
+				scratchOf(ctx),
+				ctx.fetchHosts,
+				ctx.gitRepos,
+			);
 		}
 		// A tool that declares itself read-only and not destructive (MCP hints), or that the user listed in pi-keeper.json
 		case "readOnlyTool": {
@@ -319,9 +352,18 @@ function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 		case "planFile":
 			return ctx.planFile !== undefined && isSamePath(pathOf(call.input), ctx.planFile, ctx.cwd);
 		case "protectedPath":
-			return isProtectedPath(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx) && !(isInsideSubagentArtifactDir(pathOf(call.input), ctx) && isAutoWritable(pathOf(call.input), ctx));
+			return (
+				isProtectedPath(pathOf(call.input), ctx) &&
+				!isChildArtifactWrite(call, ctx) &&
+				!(isInsideSubagentArtifactDir(pathOf(call.input), ctx) && isAutoWritable(pathOf(call.input), ctx))
+			);
 		case "outsideCwd":
-			return isOutsideCwd(pathOf(call.input), ctx) && !isChildArtifactWrite(call, ctx) && !isAutoWritable(pathOf(call.input), ctx) && !isInWorkDir(pathOf(call.input), ctx);
+			return (
+				isOutsideCwd(pathOf(call.input), ctx) &&
+				!isChildArtifactWrite(call, ctx) &&
+				!isAutoWritable(pathOf(call.input), ctx) &&
+				!isInWorkDir(pathOf(call.input), ctx)
+			);
 		case "outsideCwdRead":
 			if (ctx.outsideReadsAllowed === true) return false;
 			if (call.toolName === "bash") return outsideCwdReadPaths(commandOf(call.input), ctx).length > 0;
@@ -412,11 +454,26 @@ const SECRET_SCANNERS: ReadonlySet<Matcher> = new Set<Matcher>(["secretBash", "s
 const JUDGED_EXPANDED: ReadonlySet<Matcher> = new Set<Matcher>(["dangerousBash", "outsideCwdDestructive", "secretSearch"]);
 
 /** What the expander needs from a context. */
-type ExpandContext = PathContext & { loopGlobs?: boolean; pythonWhile?: boolean; outsideReadsAllowed?: boolean; busyDirs?: readonly (string | undefined)[] };
+type ExpandContext = PathContext & {
+	loopGlobs?: boolean;
+	pythonWhile?: boolean;
+	outsideReadsAllowed?: boolean;
+	busyDirs?: readonly (string | undefined)[];
+};
 
 /** The expanded program `P` of a bash command in this context (never cached: `process.env` is read each time). */
 export function programOf(command: string, ctx: ExpandContext, hazard = false): Program {
-	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: scratchOf(ctx), env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true, readDirs: ctx.outsideReadDirs, allReads: ctx.outsideReadsAllowed === true, busyDirs: ctx.busyDirs, hazard };
+	const options: ExpandOptions & { globs?: boolean } = {
+		cwd: ctx.cwd,
+		scratch: scratchOf(ctx),
+		env: process.env,
+		globs: ctx.loopGlobs === true,
+		pythonWhile: ctx.pythonWhile === true,
+		readDirs: ctx.outsideReadDirs,
+		allReads: ctx.outsideReadsAllowed === true,
+		busyDirs: ctx.busyDirs,
+		hazard,
+	};
 	return expandCommand(command, options);
 }
 
@@ -428,7 +485,8 @@ function withoutLinkedScratch<C extends ExpandContext>(command: string, ctx: C):
 	const scratch = scratchOf(ctx);
 	if (scratch === undefined) return { ctx, linked: false };
 	const program = programOf(command, ctx);
-	const linked = writesThroughNewLink(command, ctx.cwd, scratch) || (program.changed && writesThroughNewLink(program.text, ctx.cwd, scratch));
+	const linked =
+		writesThroughNewLink(command, ctx.cwd, scratch) || (program.changed && writesThroughNewLink(program.text, ctx.cwd, scratch));
 	// without the allowance the command may expand differently, so the program is not carried over
 	return linked ? { ctx: { ...ctx, scratchDir: undefined, sharedScratch: false }, linked } : { ctx, linked, program };
 }
@@ -452,8 +510,15 @@ function asTypedOrExpanded(command: string, ctx: ExpandContext, holds: (text: st
 }
 
 /** `isCoveredByPrefixes` on the command as typed or as expanded (what `rememberedBash` means). */
-export function coversCommand(command: string, ctx: ExpandContext, prefixes: readonly (readonly string[])[], exact: readonly (readonly string[])[]): boolean {
-	return asTypedOrExpanded(command, ctx, (text) => isCoveredByPrefixes(text, prefixes, ctx.cwd, exact, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos));
+export function coversCommand(
+	command: string,
+	ctx: ExpandContext,
+	prefixes: readonly (readonly string[])[],
+	exact: readonly (readonly string[])[],
+): boolean {
+	return asTypedOrExpanded(command, ctx, (text) =>
+		isCoveredByPrefixes(text, prefixes, ctx.cwd, exact, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos),
+	);
 }
 
 /** The state `matches` shares within one `evaluate` call: `P` and `viaP`, each computed at most once. */
@@ -478,7 +543,13 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 	const seam: Seam = {
 		everywhere,
 		python() {
-			python ??= call.toolName === "bash" ? [...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }), ...scriptHazardLines(commandUnits(commandOf(call.input)), unitsWithDirs(commandOf(call.input), ctx), ctx.cwd)].map((command) => ({ toolName: "bash", input: { command } })) : [];
+			python ??=
+				call.toolName === "bash"
+					? [
+							...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }),
+							...scriptHazardLines(commandUnits(commandOf(call.input)), unitsWithDirs(commandOf(call.input), ctx), ctx.cwd),
+						].map((command) => ({ toolName: "bash", input: { command } }))
+					: [];
 			return python;
 		},
 		hazard() {
@@ -486,7 +557,11 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 			hazard = undefined;
 			if (call.toolName === "bash") {
 				const program = programOf(commandOf(call.input), ctx, true);
-				if (program.changed) hazard = { call: { toolName: call.toolName, input: { ...(call.input as object), command: program.text } }, plain: isPlainShell(commandOf(call.input)) };
+				if (program.changed)
+					hazard = {
+						call: { toolName: call.toolName, input: { ...(call.input as object), command: program.text } },
+						plain: isPlainShell(commandOf(call.input)),
+					};
 			}
 			return hazard;
 		},
@@ -536,7 +611,11 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 			if (p?.plain === true && JUDGED_EXPANDED.has(matcher)) return body(matcher, p.call, ctx);
 			if (body(matcher, call, ctx)) return true;
 			// secrets and project denies hold in every mode; the rest where the expansion is what would be allowed
-			return p !== undefined && (seam.everywhere || SECRET_SCANNERS.has(matcher) || matcher === "projectDeny" || seam.viaP()) && body(matcher, p.call, ctx);
+			return (
+				p !== undefined &&
+				(seam.everywhere || SECRET_SCANNERS.has(matcher) || matcher === "projectDeny" || seam.viaP()) &&
+				body(matcher, p.call, ctx)
+			);
 		}
 		case "verbatim":
 		case "blind":
@@ -593,7 +672,8 @@ export function evaluate(mode: ModeRules, globalRules: readonly Rule[], typed: T
 	// an answer from another kind of mode lifts the secret asks only; that mode's other checks never saw the call
 	const elsewhere = !here && MODE_FALLBACKS.some((fallback) => answered.includes(secretCallKey({ fallback }, typed, given.cwd)));
 	if (!here && !elsewhere) return decide(mode, globalRules, typed, given);
-	const skipped = (rule: Rule): boolean => rule.match !== undefined && (SECRET_ASKS.has(rule.match) || (here && rule.match === "unapprovedBash"));
+	const skipped = (rule: Rule): boolean =>
+		rule.match !== undefined && (SECRET_ASKS.has(rule.match) || (here && rule.match === "unapprovedBash"));
 	const rest = decide({ ...mode, rules: mode.rules.filter((rule) => !skipped(rule)) }, globalRules, typed, given);
 	// nothing else speaks against it (only the mode's fallback is left): the user approved exactly this call in this mode
 	return here && rest.rule === undefined ? { action: "allow" } : rest;
@@ -607,7 +687,8 @@ const MODE_FALLBACKS: readonly Action[] = ["ask", "allow", "deny"];
  * answered under a mode with this fallback. Serialized as a list, so no part can run into the next.
  */
 export function secretCallKey(mode: Pick<ModeRules, "fallback">, call: ToolCall, cwd: string): string {
-	const what = call.toolName === "bash" || call.toolName === "powershell" ? [cwd, commandOf(call.input)] : [resolvePath(pathOf(call.input), cwd)];
+	const what =
+		call.toolName === "bash" || call.toolName === "powershell" ? [cwd, commandOf(call.input)] : [resolvePath(pathOf(call.input), cwd)];
 	return JSON.stringify([mode.fallback, call.toolName, ...what]);
 }
 
@@ -622,7 +703,11 @@ function decide(mode: ModeRules, globalRules: readonly Rule[], typed: ToolCall, 
 	// auto (what no rule matches runs) has places it writes without asking; no other mode does
 	const auto = mode.fallback === "allow";
 	// "work in <dir>" is auto's grant; elsewhere the same directories are only read grants
-	const moded: EvalContext = { ...given, tempEntries: auto ? (given.tempEntries ?? []) : undefined, outsideRunDirs: auto ? given.outsideRunDirs : undefined };
+	const moded: EvalContext = {
+		...given,
+		tempEntries: auto ? (given.tempEntries ?? []) : undefined,
+		outsideRunDirs: auto ? given.outsideRunDirs : undefined,
+	};
 	const { ctx, program } = call.toolName === "bash" ? withoutLinkedTemp(commandOf(call.input), moded) : { ctx: moded, program: undefined };
 	let decision: Decision | undefined;
 	const applicable = [...globalRules, ...mode.rules].filter((rule) => rule.tools.includes(call.toolName) || rule.tools.includes(ANY_TOOL));
@@ -698,10 +783,18 @@ function commandHazards(entry: unknown, ctx: PathContext): string[] {
 	if (typeof item !== "object" || item === null || typeof item.command !== "string") return ["bash: a command this check cannot read"];
 	const hazards: string[] = [];
 	const shown = item.command.length > 120 ? `${item.command.slice(0, 120)}…` : item.command;
-	const names = typeof item.env === "object" && item.env !== null && !Array.isArray(item.env) ? Object.keys(item.env) : item.env === undefined ? [] : ["?"];
-	if (names.length > 0) hazards.push(`bash: ${shown} (sets ${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""} in its environment)`);
+	const names =
+		typeof item.env === "object" && item.env !== null && !Array.isArray(item.env)
+			? Object.keys(item.env)
+			: item.env === undefined
+				? []
+				: ["?"];
+	if (names.length > 0)
+		hazards.push(`bash: ${shown} (sets ${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""} in its environment)`);
 	if (item.cwd !== undefined && (typeof item.cwd !== "string" || isOutsideCwd(item.cwd, ctx))) {
-		hazards.push(`bash: ${shown} (runs in ${typeof item.cwd === "string" ? item.cwd : "a directory this check cannot read"}, outside this project)`);
+		hazards.push(
+			`bash: ${shown} (runs in ${typeof item.cwd === "string" ? item.cwd : "a directory this check cannot read"}, outside this project)`,
+		);
 	}
 	return hazards;
 }
@@ -744,7 +837,10 @@ function singleLaunch(call: ToolCall): SingleLaunch | undefined {
 /** The top level and `options` of a `subagent` call; a value that is not a plain object is read as empty (pi-subagents refuses that call). */
 function subagentFields(input: unknown): { top: Record<string, unknown>; options: Record<string, unknown> } {
 	const top = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
-	const options = (typeof top.options === "object" && top.options !== null && !Array.isArray(top.options) ? top.options : {}) as Record<string, unknown>;
+	const options = (typeof top.options === "object" && top.options !== null && !Array.isArray(top.options) ? top.options : {}) as Record<
+		string,
+		unknown
+	>;
 	return { top, options };
 }
 
@@ -765,8 +861,12 @@ function scheduleLaunch(call: ToolCall): SingleLaunch | undefined {
 	if (given(top.options) && (typeof top.options !== "object" || top.options === null || Array.isArray(top.options))) {
 		launch.hazards.push("schedule: launch parameters this check cannot read");
 	}
-	if ([top, options].some((source) => ["workflow", "workflowScript", "script"].some((key) => given(source[key]) && source[key] !== "false"))) {
-		launch.hazards.push("schedule: a workflow script that runs later, with no tool call behind its children, so their gates are not judged");
+	if (
+		[top, options].some((source) => ["workflow", "workflowScript", "script"].some((key) => given(source[key]) && source[key] !== "false"))
+	) {
+		launch.hazards.push(
+			"schedule: a workflow script that runs later, with no tool call behind its children, so their gates are not judged",
+		);
 	}
 	return launch;
 }
@@ -837,7 +937,8 @@ function acceptanceEntries(acceptance: unknown, cwd: unknown, hazards: string[])
  * otherwise lands in the run's artifacts directory, unless it climbs out of it.
  */
 function singleOutput(output: unknown, cwd: unknown, artifactsOff: boolean): { write?: string; hazard?: string } {
-	if (output === undefined || typeof output === "boolean" || output === "true" || output === "false" || output === "null" || output === "") return {};
+	if (output === undefined || typeof output === "boolean" || output === "true" || output === "false" || output === "null" || output === "")
+		return {};
 	if (typeof output !== "string") return { hazard: "write: an output path this check cannot read" };
 	if (isAbsolute(output)) return { write: output };
 	if (artifactsOff) return { write: join(typeof cwd === "string" ? cwd : ".", output) };
@@ -885,17 +986,42 @@ const MAX_EXPLAINED_PATTERNS = 40;
  * sources' patterns that still covers it (earlier sources are kept over later
  * ones). Empty when the command is not covered (e.g. it is read-only).
  */
-export function coveringPatterns(command: string, sources: readonly PatternSource[], cwd: string, scratch?: Scratch, fetchHosts?: readonly string[], gitRepos?: readonly string[], loopGlobs?: boolean): Array<{ label: string; tokens: readonly string[]; exact: boolean }> {
+export function coveringPatterns(
+	command: string,
+	sources: readonly PatternSource[],
+	cwd: string,
+	scratch?: Scratch,
+	fetchHosts?: readonly string[],
+	gitRepos?: readonly string[],
+	loopGlobs?: boolean,
+): Array<{ label: string; tokens: readonly string[]; exact: boolean }> {
 	let items = sources.flatMap((s) => [
 		...s.prefixes.map((tokens) => ({ label: s.label, tokens, exact: false })),
 		...s.exact.map((tokens) => ({ label: s.label, tokens, exact: true })),
 	]);
 	if (items.length === 0 || items.length > MAX_EXPLAINED_PATTERNS) return [];
 	// the same text(s) the rules read: as typed, or as expanded
-	const ctx: ExpandContext = { cwd, ...(typeof scratch === "object" ? { scratchDir: scratch.own, sharedScratch: true } : { scratchDir: scratch }), fetchHosts, gitRepos, loopGlobs };
+	const ctx: ExpandContext = {
+		cwd,
+		...(typeof scratch === "object" ? { scratchDir: scratch.own, sharedScratch: true } : { scratchDir: scratch }),
+		fetchHosts,
+		gitRepos,
+		loopGlobs,
+	};
 	const covers = (set: typeof items): boolean =>
 		asTypedOrExpanded(command, ctx, (text) =>
-			set.length === 0 ? isReadOnlyCommand(text, cwd, scratch, fetchHosts, gitRepos) : isCoveredByPrefixes(text, set.filter((i) => !i.exact).map((i) => i.tokens), cwd, set.filter((i) => i.exact).map((i) => i.tokens), scratch, fetchHosts, gitRepos));
+			set.length === 0
+				? isReadOnlyCommand(text, cwd, scratch, fetchHosts, gitRepos)
+				: isCoveredByPrefixes(
+						text,
+						set.filter((i) => !i.exact).map((i) => i.tokens),
+						cwd,
+						set.filter((i) => i.exact).map((i) => i.tokens),
+						scratch,
+						fetchHosts,
+						gitRepos,
+					),
+		);
 	if (!covers(items)) return [];
 	for (let k = items.length - 1; k >= 0; k--) {
 		const without = items.filter((_, j) => j !== k);
@@ -913,12 +1039,25 @@ export function coveringPatterns(command: string, sources: readonly PatternSourc
 export function bashWhy(command: string, given: ExpandContext, covered: readonly CoverSource[]): string[] {
 	const { ctx, linked } = withoutLinkedScratch(command, given);
 	const lines = whyLines(command, ctx, covered);
-	return linked ? ["Why: it may write through a link it makes in the scratch dir, so scratch writes are not allowed here.", ...lines.map((line) => (line.startsWith("Why: ") ? `Also: ${line.slice(5)}` : line))] : lines;
+	return linked
+		? [
+				"Why: it may write through a link it makes in the scratch dir, so scratch writes are not allowed here.",
+				...lines.map((line) => (line.startsWith("Why: ") ? `Also: ${line.slice(5)}` : line)),
+			]
+		: lines;
 }
 
 function whyLines(command: string, ctx: ExpandContext, covered: readonly CoverSource[]): string[] {
 	const program = programOf(command, ctx);
-	const breakdown = approvalBreakdown(program.changed ? program.text : command, ctx.cwd, covered, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos, ctx);
+	const breakdown = approvalBreakdown(
+		program.changed ? program.text : command,
+		ctx.cwd,
+		covered,
+		scratchOf(ctx),
+		ctx.fetchHosts,
+		ctx.gitRepos,
+		ctx,
+	);
 	if (program.problem === undefined) return program.changed ? formatGrouped(breakdown) : formatBreakdown(breakdown);
 	// one block: the problem first, then only the entries that say more than the problem and the generic loop/assignment blocker
 	const problem = `${program.problem}.`;
@@ -940,7 +1079,9 @@ function formatGrouped(breakdown: ApprovalBreakdown): string[] {
 	}
 	if (groups.length === 0) return [];
 	if (groups.length === 1 && breakdown.ok.length === 0) return [`Why: ${groups[0].reason}.`];
-	const needs = groups.map((g) => (g.segment === "" ? g.reason : `\`${g.segment}\`${g.more > 0 ? ` (+${g.more} more)` : ""} \u2014 ${g.reason}`));
+	const needs = groups.map((g) =>
+		g.segment === "" ? g.reason : `\`${g.segment}\`${g.more > 0 ? ` (+${g.more} more)` : ""} \u2014 ${g.reason}`,
+	);
 	const ok = formatBreakdown({ needs: breakdown.needs, ok: breakdown.ok }).slice(1);
 	return [`Needs approval: ${needs.join("; ")}`, ...ok];
 }

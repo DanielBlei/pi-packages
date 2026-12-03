@@ -111,7 +111,8 @@ async function editPreview(input: unknown, cwd: string): Promise<Preview | undef
 	const edits = editsOf(input);
 	if (path === "" || edits === undefined || edits.length === 0) return undefined;
 	const file = await readTextFile(resolve(cwd, expandHome(path)));
-	if (file.kind === "tooLarge") return fallbackPreview(edits, `file too large to diff (${formatBytes(file.bytes)}) — showing replacement text`);
+	if (file.kind === "tooLarge")
+		return fallbackPreview(edits, `file too large to diff (${formatBytes(file.bytes)}) — showing replacement text`);
 	if (file.kind === "missing") return fallbackPreview(edits, "file not found or unreadable — showing replacement text");
 	const original = file.text;
 

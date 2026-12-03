@@ -84,7 +84,10 @@ function assistantText(file: string): string {
 			continue;
 		}
 		if (entry.message?.role !== "assistant") continue;
-		const text = (entry.message.content ?? []).filter((block) => block?.type === "text").map((block) => block.text ?? "").join("\n");
+		const text = (entry.message.content ?? [])
+			.filter((block) => block?.type === "text")
+			.map((block) => block.text ?? "")
+			.join("\n");
 		if (text !== "") parts.push(text);
 	}
 	return parts.join("\n");
@@ -93,7 +96,9 @@ function assistantText(file: string): string {
 console.log(`rules: ${book.rules.map((rule) => rule.name).join(", ")}`);
 console.log(`corpus: ${sessionFiles} session files in ${projectDirs} project dirs (${sessionsDir})`);
 console.log("");
-console.log(`${"rule".padEnd(26)} ${"sessions".padStart(8)} ${"turns".padStart(6)}${withEvidence ? `  ${"evidence nearby".padStart(15)}` : ""}`);
+console.log(
+	`${"rule".padEnd(26)} ${"sessions".padStart(8)} ${"turns".padStart(6)}${withEvidence ? `  ${"evidence nearby".padStart(15)}` : ""}`,
+);
 for (const [name, stat] of stats) {
 	const share = stat.turns === 0 ? "" : `  ${`${Math.round((stat.backed / stat.turns) * 100)}%`.padStart(15)}`;
 	console.log(`${name.padEnd(26)} ${String(stat.sessions.size).padStart(8)} ${String(stat.turns).padStart(6)}${withEvidence ? share : ""}`);

@@ -17,7 +17,17 @@
  */
 
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, Input, Key, matchesKey, SettingsList, truncateToWidth, type Component, type SettingItem, type SettingsListTheme } from "@earendil-works/pi-tui";
+import {
+	getKeybindings,
+	Input,
+	Key,
+	matchesKey,
+	SettingsList,
+	truncateToWidth,
+	type Component,
+	type SettingItem,
+	type SettingsListTheme,
+} from "@earendil-works/pi-tui";
 
 export interface PanelItem {
 	readonly id: string;
@@ -80,7 +90,9 @@ function panelTheme(theme: Theme): SettingsListTheme {
 }
 
 function renderTabs(theme: Theme, sections: readonly PanelSection[], active: number, width: number): string {
-	const pieces = sections.map((section, i) => (i === active ? theme.bold(theme.fg("text", section.label)) : theme.fg("dim", section.label)));
+	const pieces = sections.map((section, i) =>
+		i === active ? theme.bold(theme.fg("text", section.label)) : theme.fg("dim", section.label),
+	);
 	return truncateToWidth(`  ${pieces.join(theme.fg("dim", " / "))}`, width);
 }
 
@@ -168,7 +180,8 @@ export async function settingsPanel(
 			const out: SettingItem[] = [];
 			for (const [index, group] of section.groups.entries()) {
 				if (index > 0) out.push({ id: `${SPACER_PREFIX}${index}`, label: "", currentValue: "" });
-				if (group.label !== "") out.push({ id: `${HEADING_PREFIX}${index}`, label: theme.bold(theme.fg("dim", group.label)), currentValue: "" });
+				if (group.label !== "")
+					out.push({ id: `${HEADING_PREFIX}${index}`, label: theme.bold(theme.fg("dim", group.label)), currentValue: "" });
 				out.push(...group.items.map(rowOf));
 			}
 			return out;
@@ -187,7 +200,16 @@ export async function settingsPanel(
 		const lists = shown.map(
 			(section, index) =>
 				// a grouped section shows every row, headings included: it never scrolls
-				new SettingsList(listItems[index] ?? [], section.groups === undefined ? Math.min(MAX_VISIBLE_ROWS, Math.max(section.items.length, 1)) : Math.max(1, listItems[index]?.length ?? 1), panelTheme(theme), onChange, close, { enableSearch: false }),
+				new SettingsList(
+					listItems[index] ?? [],
+					section.groups === undefined
+						? Math.min(MAX_VISIBLE_ROWS, Math.max(section.items.length, 1))
+						: Math.max(1, listItems[index]?.length ?? 1),
+					panelTheme(theme),
+					onChange,
+					close,
+					{ enableSearch: false },
+				),
 		);
 
 		// A grouped section's cursor is the panel's, so it can step over headings and blanks.
@@ -223,8 +245,20 @@ export async function settingsPanel(
 				const hint = body.findIndex((line) => line.includes("Esc to cancel"));
 				const rows = hint >= 0 ? body.slice(0, hint) : [...body];
 				while (rows.length > 0 && rows[rows.length - 1] === "") rows.pop();
-				const footer = notice === undefined ? theme.fg("dim", truncateToWidth(HINTS, w)) : truncateToWidth(`  ${notice.error === true ? theme.fg("error", notice.message) : theme.fg("success", notice.message)}`, w);
-				return [truncateToWidth(`  ${theme.bold(theme.fg("text", title))}`, w), rule, renderTabs(theme, shown, active, w), rule, ...rows, rule, footer, rule];
+				const footer =
+					notice === undefined
+						? theme.fg("dim", truncateToWidth(HINTS, w))
+						: truncateToWidth(`  ${notice.error === true ? theme.fg("error", notice.message) : theme.fg("success", notice.message)}`, w);
+				return [
+					truncateToWidth(`  ${theme.bold(theme.fg("text", title))}`, w),
+					rule,
+					renderTabs(theme, shown, active, w),
+					rule,
+					...rows,
+					rule,
+					footer,
+					rule,
+				];
 			},
 			invalidate(): void {
 				for (const list of lists) list.invalidate();

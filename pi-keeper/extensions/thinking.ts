@@ -56,7 +56,11 @@ export function maxThinking(a: ThinkingLevelName | undefined, b: ThinkingLevelNa
  * unset child takes the parent's level and a pinned child is only ever
  * raised.
  */
-export function childThinkingLevel(own: ThinkingLevelName | undefined, parent: ThinkingLevelName | undefined, mode: SubagentThinkingMode): ThinkingLevelName | undefined {
+export function childThinkingLevel(
+	own: ThinkingLevelName | undefined,
+	parent: ThinkingLevelName | undefined,
+	mode: SubagentThinkingMode,
+): ThinkingLevelName | undefined {
 	if (mode === "role") return undefined;
 	return maxThinking(own, parent);
 }

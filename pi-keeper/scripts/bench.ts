@@ -65,13 +65,20 @@ async function main(): Promise<void> {
 		const rulesSyncs = counter("projectSync");
 		const decisionFs = counter("fs");
 		table("one tool call that needs no dialog (read inside the project)");
-		row("decision cost", [["fsCalls", decisionFs], ["rulesSyncs", rulesSyncs], ["counted", decisionTotal]]);
+		row("decision cost", [
+			["fsCalls", decisionFs],
+			["rulesSyncs", rulesSyncs],
+			["counted", decisionTotal],
+		]);
 
 		resetCounters();
 		for (let i = 0; i < TICKS; i++) pi.pollAsks();
 		const tickTotal = counterTotal();
 		table(`idle mailbox polls (${TICKS})`);
-		row("per poll", [["fsCalls", (counter("fs") / TICKS).toFixed(1)], ["counted", (tickTotal / TICKS).toFixed(1)]]);
+		row("per poll", [
+			["fsCalls", (counter("fs") / TICKS).toFixed(1)],
+			["counted", (tickTotal / TICKS).toFixed(1)],
+		]);
 	} finally {
 		enablePerfCounting(false);
 		await pi.shutdown();

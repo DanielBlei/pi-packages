@@ -26,7 +26,10 @@ export default function childDefault(pi: ExtensionAPI): void {
 	let childMode: "default" | "auto" = "default";
 	if (findUiRelay() === undefined) {
 		const config = loadConfig(getAgentDir());
-		childMode = relaylessChildMode("default", { backgroundAsks: canAskParent(config, getAgentDir()), backgroundAutoFallback: config.backgroundAutoFallback });
+		childMode = relaylessChildMode("default", {
+			backgroundAsks: canAskParent(config, getAgentDir()),
+			backgroundAutoFallback: config.backgroundAutoFallback,
+		});
 	}
 	keeperExtension(pi, { childMode });
 }

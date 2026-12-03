@@ -64,7 +64,8 @@ function render(version: string, source: string, workdir: string, chrome: string
 		encoding: "utf8",
 		timeout: TIMEOUT_MS,
 	});
-	if (result.error !== undefined) return `${result.error.message}${result.signal === "SIGTERM" ? ` (timed out after ${TIMEOUT_MS / 1000}s)` : ""}`;
+	if (result.error !== undefined)
+		return `${result.error.message}${result.signal === "SIGTERM" ? ` (timed out after ${TIMEOUT_MS / 1000}s)` : ""}`;
 	if (result.status === 0 && existsSync(out)) return null;
 	// the head holds Mermaid's message; the rest is a puppeteer stack trace
 	const lines = `${result.stdout}${result.stderr}`.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("at "));
@@ -90,7 +91,13 @@ function parseArgs(argv: string[]): { files: string[]; latest: boolean; strict: 
 function main(): number {
 	const args = parseArgs(process.argv.slice(2));
 	const docs = join(PACKAGE_ROOT, "docs");
-	const files = args.files.length > 0 ? args.files : readdirSync(docs).filter((f) => f.endsWith(".md")).sort().map((f) => join(docs, f));
+	const files =
+		args.files.length > 0
+			? args.files
+			: readdirSync(docs)
+					.filter((f) => f.endsWith(".md"))
+					.sort()
+					.map((f) => join(docs, f));
 	const charts = files.flatMap((file) => chartsInFile(file).map((chart) => ({ file: relative(process.cwd(), file), ...chart })));
 	if (charts.length === 0) {
 		console.error("no mermaid blocks found");

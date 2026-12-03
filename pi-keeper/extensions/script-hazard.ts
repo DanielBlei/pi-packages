@@ -105,7 +105,9 @@ function argumentsAfter(rest: string, bare: boolean): string[] {
 	// a `]` inside a quoted element doesn't close the array; a shape ARRAY can't follow ends at the first `]`
 	const array = ARRAY.exec(rest) ?? /^\s*,\s*\[([^\]]*)\]/.exec(rest);
 	if (array !== null) {
-		return [...(array[1] ?? "").matchAll(new RegExp(String.raw`${COMMAND}|[^\s,][^,]*`, "g"))].map((a) => (a[1] === undefined ? UNKNOWN : argumentWord(a[1], a[2] ?? "")));
+		return [...(array[1] ?? "").matchAll(new RegExp(String.raw`${COMMAND}|[^\s,][^,]*`, "g"))].map((a) =>
+			a[1] === undefined ? UNKNOWN : argumentWord(a[1], a[2] ?? ""),
+		);
 	}
 	const args: string[] = [];
 	// an options object (`{ cwd: … }`, `chdir: …`) and a callback are not arguments
@@ -139,20 +141,26 @@ function effects(typed: string, interpreter: string): string[] {
 	const removed = calls(script, REMOVE);
 	for (const { first } of removed) lines.push(`rm -r -- ${first === undefined ? UNKNOWN : word(first)}`);
 	// a remover that is named but never called here (an alias, `const r = fs.rmSync`) has an unknown target
-	if (removed.length === 0 && /\b(rmSync|rmdirSync|unlinkSync|rmtree|rm_rf|remove_entry|Deno\.remove)\b/.test(script)) lines.push(`rm -r -- ${UNKNOWN}`);
-	for (const { first, second } of calls(script, MOVE)) lines.push(`mv -- ${first === undefined ? UNKNOWN : word(first)} ${second === undefined ? UNKNOWN : word(second)}`);
+	if (removed.length === 0 && /\b(rmSync|rmdirSync|unlinkSync|rmtree|rm_rf|remove_entry|Deno\.remove)\b/.test(script))
+		lines.push(`rm -r -- ${UNKNOWN}`);
+	for (const { first, second } of calls(script, MOVE))
+		lines.push(`mv -- ${first === undefined ? UNKNOWN : word(first)} ${second === undefined ? UNKNOWN : word(second)}`);
 	for (const { first } of calls(script, WRITE)) if (first !== undefined) lines.push(`touch -- ${word(first)}`);
 	for (const { second } of calls(script, COPY)) if (second !== undefined) lines.push(`touch -- ${word(second)}`);
 	for (const { first } of calls(script, MKDIR)) if (first !== undefined) lines.push(`mkdir -p -- ${word(first)}`);
 	for (const { first } of calls(script, READ)) if (first !== undefined) lines.push(`cat -- ${word(first)}`);
 	// `File.open(p, "w")`, perl `open(F, ">", p)` and `open(F, ">p")`
-	for (const m of script.matchAll(new RegExp(String.raw`File\.open\s*\(\s*${LITERAL}\s*,\s*["'][wa]`, "g"))) lines.push(`touch -- ${word(m[2] ?? "")}`);
-	for (const m of script.matchAll(/open\s*\(?[^,;]*,\s*["']>{1,2}["']\s*,\s*["']([^"'$]+)["']/g)) lines.push(`touch -- ${word(m[1] ?? "")}`);
+	for (const m of script.matchAll(new RegExp(String.raw`File\.open\s*\(\s*${LITERAL}\s*,\s*["'][wa]`, "g")))
+		lines.push(`touch -- ${word(m[2] ?? "")}`);
+	for (const m of script.matchAll(/open\s*\(?[^,;]*,\s*["']>{1,2}["']\s*,\s*["']([^"'$]+)["']/g))
+		lines.push(`touch -- ${word(m[1] ?? "")}`);
 	for (const m of script.matchAll(/open\s*\(?[^,;]*,\s*["']>{1,2}\s*([^"'$\s][^"'$]*)["']/g)) lines.push(`touch -- ${word(m[1] ?? "")}`);
 	const all = [...lines, ...commandLines(script, interpreter)];
 	// `process.chdir(d)`, `Dir.chdir`, perl `chdir` and a `cwd: d` option move where those effects land:
 	// each is also judged from there
-	const moves = [...script.matchAll(new RegExp(String.raw`(?:\bchdir\s*\(?|\bcwd\s*:|\bchdir\s*:)\s*(?:${LITERAL}|([^\s,;)}\]]+))`, "g"))].map((m) => (m[2] === undefined ? UNKNOWN : word(m[2])));
+	const moves = [
+		...script.matchAll(new RegExp(String.raw`(?:\bchdir\s*\(?|\bcwd\s*:|\bchdir\s*:)\s*(?:${LITERAL}|([^\s,;)}\]]+))`, "g")),
+	].map((m) => (m[2] === undefined ? UNKNOWN : word(m[2])));
 	return [...all, ...moves.flatMap((move) => all.map((line) => `cd ${move} && ${line}`))];
 }
 
@@ -180,7 +188,11 @@ function unitEffects(unit: readonly string[]): string[] {
  * quotes removed), behind the `cd` moves written in front of it. `placed` adds each one in the directory the
  * shared walker puts it (`env -C`, a subshell's `cd`); a one-liner the walker splits otherwise gets all of them.
  */
-export function scriptHazardLines(units: ReadonlyArray<readonly string[]>, placed: ReadonlyArray<{ unit: readonly string[]; dir: string | undefined }> = [], cwd?: string): string[] {
+export function scriptHazardLines(
+	units: ReadonlyArray<readonly string[]>,
+	placed: ReadonlyArray<{ unit: readonly string[]; dir: string | undefined }> = [],
+	cwd?: string,
+): string[] {
 	const lines: string[] = [];
 	const walked = new Map<string, Set<string>>();
 	const everywhere = new Set<string>();

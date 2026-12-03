@@ -21,7 +21,20 @@
  */
 
 import { heartbeatFresh } from "./ask-heartbeat.ts";
-import { askDirFor, cleanup, newAskId, newNonce, readReply, RequestTooLargeError, writeCancel, writeRequest, type AskRequest, type ChildMode, type ReplyDecision, type ReplyReason } from "./ask-mailbox.ts";
+import {
+	askDirFor,
+	cleanup,
+	newAskId,
+	newNonce,
+	readReply,
+	RequestTooLargeError,
+	writeCancel,
+	writeRequest,
+	type AskRequest,
+	type ChildMode,
+	type ReplyDecision,
+	type ReplyReason,
+} from "./ask-mailbox.ts";
 import { backgroundAsksEnabled, type KeeperConfig } from "./config.ts";
 import { PARENT_SESSION_ENV, readParentGrants, readParentPid } from "./session-grants.ts";
 
@@ -93,7 +106,16 @@ export async function askParent(call: AskRequest["call"], options: AskParentOpti
 	try {
 		if (aborted()) return { decision: "cancelled" };
 		const nonce = newNonce();
-		const request: AskRequest = { v: 1, id, nonce, childPid: process.pid, childLabel: sanitizeLabel(options.label, `subagent ${process.pid}`), childMode: options.childMode, cwd: options.cwd, call };
+		const request: AskRequest = {
+			v: 1,
+			id,
+			nonce,
+			childPid: process.pid,
+			childLabel: sanitizeLabel(options.label, `subagent ${process.pid}`),
+			childMode: options.childMode,
+			cwd: options.cwd,
+			call,
+		};
 		try {
 			writeRequest(dir, request);
 		} catch (error) {
@@ -105,7 +127,10 @@ export async function askParent(call: AskRequest["call"], options: AskParentOpti
 		const pollMs = options.pollMs ?? REPLY_POLL_MS;
 		for (;;) {
 			const reply = readReply(dir, id, nonce);
-			if (reply !== undefined) return reply.decision === "allow" ? { decision: "allow" } : { decision: reply.decision, ...(reply.decision === "deny" ? { reason: reply.reason ?? "rules" } : {}) };
+			if (reply !== undefined)
+				return reply.decision === "allow"
+					? { decision: "allow" }
+					: { decision: reply.decision, ...(reply.decision === "deny" ? { reason: reply.reason ?? "rules" } : {}) };
 			if (!options.parentAlive()) {
 				fileCancel = true; // a slow parent that is still there closes the dialog of a call nobody waits for
 				return { decision: "deny", reason: "parent-gone" };
@@ -158,7 +183,12 @@ export function parentListening(agentDir: string, env: NodeJS.ProcessEnv = proce
  * child names a child session, which publishes no snapshot, so it cannot.
  * Reads nothing but the config, the snapshot and the heartbeat; writes nothing.
  */
-export function canAskParent(config: Pick<KeeperConfig, "backgroundAsks">, agentDir: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()): boolean {
+export function canAskParent(
+	config: Pick<KeeperConfig, "backgroundAsks">,
+	agentDir: string,
+	env: NodeJS.ProcessEnv = process.env,
+	now: number = Date.now(),
+): boolean {
 	if (!backgroundAsksEnabled(config, env)) return false;
 	try {
 		return readParentGrants(agentDir, env) !== undefined && parentListening(agentDir, env, now);
