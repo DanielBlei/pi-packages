@@ -19,8 +19,8 @@ a child whose asks can reach the user.
 | **SUB-3** | With the `/keeper` setting "subagents follow auto" turned off, an auto session's children work like default | ask | ask | no run |
 | **SUB-4** | Secrets, outside reads and writes, and dangerous commands reach the user as for the session's own calls; privilege escalation is denied | per rule | per rule | per rule |
 | **SUB-5** | The child's own scratch dir and report folder are writable | run | run | run |
-| **SUB-6** | A child never switches modes, and never gets more than the session has | all | all | all |
-| **SUB-7** | Session grants apply to children, and an answer given for a child applies to the session | all | all | all |
+| **SUB-6** | A child never switches modes, and starts with no more than the session has (`background-auto-fallback` is the opt-in exception) | all | all | all |
+| **SUB-7** | Session grants apply to children, except exact-command and workflow grants, and an answer given for a child applies to the session | all | all | all |
 | **SUB-8** | Launching a subagent runs; the gate commands and output file it leaves behind are judged as the session's own | run | run | run |
 
 A child with no way to ask (`background asks` off, or a session without UI) has
@@ -39,7 +39,7 @@ so the session asks before deleting it; and see the report-folder gap below.
 
 ## Subagent relay trust model
 
-Children follow the parent's mode but never exceed it, and never switch modes themselves. Auto is granted only where the child's asks can reach a user (the parent's UI relay, or the mailbox for a background child; `child-auto.ts`): auto means "a trusted task someone is watching", and a child whose asks would be silently denied must not run with that little oversight. A child with no way to ask runs in default unless `background-auto-fallback` is on, because a default-mode child would deny every write and be useless; auto's fixed ask list still fails closed. Background children use the mailbox described in [Background asks](#background-asks).
+Children start in the parent's mode, or a stricter one, and never switch modes themselves: the mode is fixed at launch, and only a background child's asks are judged in the stricter of its mode and the session's current one. Auto is granted only where the child's asks can reach a user (the parent's UI relay, or the mailbox for a background child; `child-auto.ts`): auto means "a trusted task someone is watching", and a child whose asks would be silently denied must not run with that little oversight. A child with no way to ask runs in default unless `background-auto-fallback` is on, because a default-mode child would deny every write and be useless; auto's fixed ask list still fails closed. Background children use the mailbox described in [Background asks](#background-asks).
 
 The relay is trusted only because it is same-process code: the `Symbol.for` registries exist for foreground children in the parent process. A background child is a separate process and cannot reach them, so its input is untrusted. Everything fails closed: no relay or mailbox, a parent without a UI, a malformed registry or a failing relay denies the ask with a reason the agent can report, and the `subagent` tool is denied in every mode when registration failed.
 

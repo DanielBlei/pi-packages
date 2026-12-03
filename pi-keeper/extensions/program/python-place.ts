@@ -4,6 +4,8 @@ import { PYTHON_PROBLEMS, analyzePythonScript, hazardInterpreter, type PythonEff
 import { pythonHazards } from "../python-hazard.ts";
 import { gitRepoRootOf, isKeeperTempPath, isSharedScratchPath, realpathLoose } from "../bash/paths.ts";
 import { isInTempDir, unitsWithDirs } from "../bash/walk.ts";
+import { runsElsewhere } from "../modes/command-names.ts";
+import { stripPrefixes } from "../bash/prefix.ts";
 import { isReadOnlyCommand } from "../bash/verdict.ts";
 import { isSecretCommand } from "../bash/secrets.ts";
 import { PROBLEMS, Refusal, type ExpandOptions } from "./limits.ts";
@@ -44,13 +46,13 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 	};
 	// one entry per script and directory: the two finders usually see the same invocation
 	const runs = new Map<string, { script: string; prefix: string; moved: string }>();
-	for (const { script, start } of [...segments, ...looseScripts(command)]) {
+	for (const { script, start } of [...segments.filter((seg) => seg.writes !== true), ...looseScripts(command)]) {
 		const prefix = movesBefore(start);
 		const moved = allMoves(command.slice(0, start));
 		const key = `${prefix}\0${moved}\0${script.trim()}`;
 		if (!runs.has(key)) runs.set(key, { script, prefix, moved });
 	}
-	const files = [command, ...(expanded === undefined ? [] : [expanded])].flatMap((text) => scriptFiles(text, options.cwd, segments));
+	const files = [command, ...(expanded === undefined ? [] : [expanded])].flatMap((text) => scriptFiles(text, options.cwd));
 	if (runs.size === 0 && files.length === 0) return [];
 	const pathEnv = options.env.PATH ?? "";
 	const interpreter = hazardInterpreter(pathEnv, options.cwd);
@@ -62,7 +64,10 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 	const lines = [...runs.values()].flatMap(({ script, prefix, moved }) => {
 		// when `prefix` says all that moves the script, it is enough
 		const dirs = moved === prefix && !ENV_CHDIR.test(command) ? [] : pythonDirs(units, script).filter((dir) => dir !== options.cwd);
-		return pythonHazards(script, interpreter, pathEnv).flatMap((line) => {
+		// the words after the script, where the walker shows it whole
+		const unit = units.find((u) => u.unit.includes(script))?.unit;
+		const argv = unit === undefined ? [] : ["-c", ...unit.slice(unit.indexOf(script) + 1).map(argument)];
+		return pythonHazards(script, interpreter, pathEnv, argv).flatMap((line) => {
 			const there = moved !== prefix ? secretOnly(moved + line) : [];
 			const walked = dirs.flatMap((dir) =>
 				dir === undefined ? [`cd "$PK_UNRESOLVED" && ${line}`] : [`cd '${dir.replace(/'/g, "'\\''")}' && ${line}`],
@@ -70,45 +75,100 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 			return [prefix + line, ...there, ...walked];
 		});
 	});
-	for (const { script, dir, own } of files) {
+	for (const { script, dir, own, argv } of files) {
 		const there = dir === options.cwd ? "" : `cd '${dir.replace(/'/g, "'\\''")}' && `;
-		for (const line of pythonHazards(script, interpreter, pathEnv)) {
-			// a script of the project is handed over: only a danger it names counts, not a target it computes (RUN-2)
-			if (!own || !line.includes("$PK_UNRESOLVED")) lines.push(there + line);
-		}
+		for (const line of pythonHazards(script, interpreter, pathEnv, argv)) lines.push(there + (own ? asProjectTarget(line) : line));
 	}
 	return [...new Set(lines)];
 }
 
-/** Commands that take `python3 x.py` as words, and run nothing. */
-const PRINTS_WORDS = new Set(["echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "ls", "which", "type", "man"]);
+interface FileRun {
+	script: string;
+	dir: string;
+	/** A script of the project. */
+	own: boolean;
+	/** `sys.argv`, where its words are literal. */
+	argv: (string | null)[];
+}
 
-/** The python script files `command` runs, with the directories they run in. One that can't be read is left out (UNKNOWN-2). */
-function scriptFiles(command: string, cwd: string, segments: readonly PySegment[]): Array<{ script: string; dir: string; own: boolean }> {
-	if (!/python/.test(command)) return [];
-	const found: Array<{ script: string; dir: string; own: boolean }> = [];
-	for (const { unit, dir = cwd } of unitsWithDirs(command, { cwd })) {
-		const at = PRINTS_WORDS.has(basename(unit[0] ?? "")) ? -1 : unit.findIndex((word) => PYTHON_WORD.test(word));
-		if (at < 0) continue;
-		let k = at + 1;
-		while (/^-(?:[XW].*|[A-Za-z]+|-[a-z].*)$/.test(unit[k] ?? "") && !/^-[A-Za-z]*[cm]$/.test(unit[k] ?? ""))
-			k += /^-[A-Za-z]*[XW]$|^--check-hash-based-pycs$/.test(unit[k] ?? "") ? 2 : 1;
-		if (unit[k] === "--") k++;
-		const name = unit[k];
-		if (name === undefined || name.startsWith("-")) continue;
-		const file = resolve(dir, name);
-		// a file this line writes is read from the line
-		const made = segments.filter((seg) => seg.writes === true && seg.tail.includes(basename(name))).map((seg) => seg.script);
-		const scripts = [...made];
-		try {
-			scripts.push(readScript(realpathSync(file)));
-		} catch {
-			// not there yet, or not a script that can be read
+/** A word as python gets it; null when the shell may still change it. */
+const argument = (word: string): string | null => (/[$`*?[\]{}~]/.test(word) ? null : word);
+
+/**
+ * Files the heredocs of `command` write, read loosely: hazard checks only. `sure`: nothing in front can skip the write,
+ * so a file that was there before is not what runs.
+ */
+function heredocFiles(command: string): Array<{ target: string; script: string; sure: boolean }> {
+	const found: Array<{ target: string; script: string; sure: boolean }> = [];
+	for (const m of command.matchAll(/<<(-?)[ \t]*\\?(['"]?)([A-Za-z_][\w.-]*)\2/g)) {
+		const start = command.lastIndexOf("\n", m.index) + 1;
+		const eol = command.indexOf("\n", m.index);
+		if (eol < 0) continue;
+		const line = command.slice(start, eol);
+		const word = String.raw`('[^'\n]*'|"[^"\n]*"|[^\s;&|<>()'"]+)`;
+		const target = new RegExp(String.raw`(?:(?<![0-9&>])>\|?[ \t]*|\btee[ \t]+)${word}`).exec(line)?.[1]?.replace(/^(['"])(.*)\1$/, "$2");
+		if (target === undefined) continue;
+		const body: string[] = [];
+		for (const text of command.slice(eol + 1).split("\n")) {
+			if ((m[1] === "-" ? text.replace(/^\t+/, "") : text) === m[3]) break;
+			body.push(text);
 		}
-		for (const script of scripts) found.push({ script, dir, own: isProjectDir(dirname(file), cwd) });
+		const before = command.slice(0, start).trimEnd();
+		const sure =
+			/^cat[ \t]/.test(line) &&
+			!/(?:\\|&|\|)$/.test(before) &&
+			!/(?:^|[\n;&|])[ \t]*(?:if|for|while|until|case|\{|\()/.test(command.slice(0, start)) &&
+			!line.includes(">>");
+		found.push({ target, script: body.join("\n"), sure });
 	}
 	return found;
 }
+
+/** The python script files `command` runs, with the directories they run in. One that can't be read is left out (UNKNOWN-2). */
+function scriptFiles(command: string, cwd: string): FileRun[] {
+	if (!/python/.test(command)) return [];
+	const written = heredocFiles(command);
+	const found: FileRun[] = [];
+	const units = unitsWithDirs(command, { cwd });
+	// what another machine or a container is told to run; the walker lists it as a command of its own
+	const elsewhere = units
+		.filter(({ unit }) => unit[0] === "ssh" || runsElsewhere(basename(unit[0] ?? ""), unit.slice(1)))
+		.map(({ unit }) => unit.join("\0"));
+	for (const { unit, dir = cwd } of units) {
+		// a run stands where a command does: `grep python x.py` and `ssh host python3 x.py` run no file of this machine
+		const words = stripPrefixes(unit, [], false)?.argv ?? unit;
+		if (!PYTHON_WORD.test(words[0] ?? "")) continue;
+		const far = elsewhere.findIndex((words) => words.endsWith(`\0${unit.join("\0")}`));
+		if (far >= 0) {
+			elsewhere.splice(far, 1);
+			continue;
+		}
+		let k = 1;
+		while (/^-(?:[XW].*|[A-Za-z]+|-[a-z].*)$/.test(words[k] ?? "") && !/^-[A-Za-z]*[cm]$/.test(words[k] ?? ""))
+			k += /^-[A-Za-z]*[XW]$|^--check-hash-based-pycs$/.test(words[k] ?? "") ? 2 : 1;
+		if (words[k] === "--") k++;
+		const name = words[k];
+		if (name === undefined || name.startsWith("-")) continue;
+		const file = resolve(dir, name);
+		const made = written.filter(({ target }) => basename(target) === basename(name));
+		const scripts = made.map(({ script }) => script);
+		if (!made.some(({ target, sure }) => sure && resolve(dir, target) === file && surelyWritten(file)))
+			try {
+				scripts.push(readScript(realpathSync(file)));
+			} catch {
+				// not there yet, or not a script that can be read
+			}
+		const argv = words.slice(k).map(argument);
+		for (const script of scripts) found.push({ script, dir, own: isProjectDir(dirname(file), cwd), argv });
+	}
+	return found;
+}
+
+/**
+ * A line of a project script whose target the script computes: judged as if the target were a file of the project, so
+ * only a danger the line names counts (RUN-2).
+ */
+const asProjectTarget = (line: string): string => line.replace(/"\$PK_UNRESOLVED"|\$PK_UNRESOLVED/g, "pk-computed");
 
 /** A unit (also behind `do`) that runs a python script file. */
 export function isFileRun(text: string, u: Unit): boolean {
@@ -370,14 +430,24 @@ function writtenScript(text: string, u: Unit, dir: string): string {
 	return resolve(dir, path);
 }
 
-/** Options by which a command reads file names from its input. */
-const NAMES_FROM_INPUT = /^--?files0?(?:-f|=|$)|^--files?-from|^--stdin|^--batch|^--pathspec-from-file/;
+/** Long options by which a command reads file names from its input, which it also takes shortened. */
+const NAME_OPTIONS = ["--files0-from", "--files-from", "--stdin", "--batch", "--batch-check", "--batch-command", "--pathspec-from-file"];
+const NOT_READERS = new Set(["grep", "egrep", "fgrep", "rg"]);
+const LAUNCHERS = new Set(["rtk", "env", "command", "nice", "nohup", "busybox", "timeout", "stdbuf"]);
 
 /** True for a command that reads files named on its input, which python computed and nobody has judged. */
 function readsNames(u: Unit): boolean {
 	const words = u.words.map((w) => w.cooked);
-	if (words.some((word) => ["xargs", "parallel"].includes(basename(word)) || NAMES_FROM_INPUT.test(word))) return true;
-	return words.some((word) => basename(word) === "file") && words.some((word) => /^-[A-Za-z]*f/.test(word));
+	if (words.some((word) => ["xargs", "parallel"].includes(basename(word)))) return true;
+	const head = basename(words.find((word) => !LAUNCHERS.has(basename(word)) && !ASSIGN_WORD.test(word)) ?? "");
+	if (NOT_READERS.has(head)) return false;
+	if (head === "file" && words.some((word) => /^-[A-Za-z]*f/.test(word))) return true;
+	return words.some((word) => {
+		const name = word.split("=")[0] as string;
+		return (
+			/^-files0-from$/.test(name) || (name.length > 2 && name.startsWith("--") && NAME_OPTIONS.some((option) => option.startsWith(name)))
+		);
+	});
 }
 
 /**
@@ -550,6 +620,7 @@ function judgeRun(
 		sessionDir: options.cwd,
 		moduleDir,
 		// every part of every path: a link may lead it into the module directory
+		allModules: strict,
 		created: [...placed.created.keys()].flatMap((path) => path.split("/")).filter((part) => part !== ""),
 		argv: segment === undefined ? (argv as string[]) : [segment.argv0, ...(argv as string[])],
 		scratch: typeof options.scratch === "object" ? options.scratch.own : options.scratch,

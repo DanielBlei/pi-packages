@@ -7,6 +7,7 @@ import {
 	RTK_RUNNERS,
 	RUNNER_SUBCOMMANDS,
 	isInterpreterName,
+	runsElsewhere,
 } from "../modes/command-names.ts";
 import { MAX_COMMAND_LENGTH, canonicalize, gitRepoRootOf, isRemoval, scratchOf, type Scratch } from "./paths.ts";
 import { tokenize } from "./tokenizer.ts";
@@ -221,7 +222,7 @@ function prefixFor(command: string[]): string[] | undefined {
 	const [root, ...args] = argv;
 	if (root === undefined || isRemoval(argv)) return undefined;
 	const name = basename(root);
-	if (isInterpreterName(name) || isRunnerName(name) || PRIVILEGE_COMMANDS.has(name)) return undefined;
+	if (isInterpreterName(name) || isRunnerName(name) || runsElsewhere(name, args) || PRIVILEGE_COMMANDS.has(name)) return undefined;
 
 	if (name === "rtk") {
 		// not a 1:1 proxy: remember the rtk form (`rtk test cargo test`, `rtk read`)
@@ -265,7 +266,7 @@ export function isRememberablePrefix(typed: readonly string[]): boolean {
 	const [root, ...args] = tokens;
 	if (root === undefined || isRemoval([...tokens])) return false;
 	const name = basename(root);
-	if (isInterpreterName(name) || isRunnerName(name) || PRIVILEGE_COMMANDS.has(name)) return false;
+	if (isInterpreterName(name) || isRunnerName(name) || runsElsewhere(name, args) || PRIVILEGE_COMMANDS.has(name)) return false;
 	if (name === "rtk") {
 		const sub = args[0];
 		if (sub === undefined || sub.startsWith("-") || sub === "run") return false;

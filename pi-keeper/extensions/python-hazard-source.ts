@@ -33,6 +33,12 @@ def open_quote(text):
         k += 1
     return state
 
+ARGV = json.loads(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] else []
+# calls that pass a value on as it is
+PASSES = ("str", "bytes", "encode", "decode", "strip", "format", "dict")
+# arguments a client sends with its request
+SENT = ("headers", "auth", "token", "api_key", "auth_token", "access_token", "password")
+
 class Scan:
     def __init__(self, tree):
         self.tree = tree
@@ -165,6 +171,11 @@ class Scan:
                 return self.listed[node.id]
             if node.id in self.values and len(seen) < 8:
                 return self.literal(self.values[node.id], seen + (node.id,))
+        if isinstance(node, ast.Subscript) and self.dotted(node.value) == "sys.argv":
+            at = node.slice.value if isinstance(node.slice, getattr(ast, "Index", ())) else node.slice
+            if isinstance(at, ast.Constant) and type(at.value) is int and 0 <= at.value < len(ARGV):
+                return ARGV[at.value]
+            return None
         if isinstance(node, ast.Call):
             name = self.dotted(node.func)
             if name in ("os.path.expanduser", "str") and node.args:
@@ -379,9 +390,9 @@ class Scan:
         elif name in ("getattr", "vars") and node.args and self.dotted(node.args[0]) in ("os", "shutil", "subprocess"):
             self.run(None)
         elif name == "os.getenv":
-            self.variable(first)
+            self.variable(first, node)
         elif name == "os.environ.get" or name == "os.environ.pop":
-            self.variable(first)
+            self.variable(first, node)
         elif isinstance(node.func, ast.Attribute):
             self.method(node, node.func)
 
@@ -416,8 +427,53 @@ class Scan:
         elif attr in ("rename", "replace") and known is not None and len(node.args) == 1:
             self.emit("mv -- " + (quote(known) or UNKNOWN) + " " + (self.path(node.args[0]) or UNKNOWN))
 
-    def variable(self, node):
+    # a value that only a request, a test or a comparison sees; anything unclear is not one
+    def unprinted(self, node, depth=0):
+        if depth > 4:
+            return False
+        at = node
+        while True:
+            up = self.parents.get(at)
+            if isinstance(up, ast.keyword):
+                if up.arg in SENT:
+                    return self.dotted(getattr(self.parents.get(up), "func", None)) != "print"
+                return False
+            if isinstance(up, ast.Attribute) and isinstance(self.parents.get(up), ast.Call) and self.parents[up].func is up and up.attr in PASSES:
+                at = self.parents[up]
+                continue
+            if isinstance(up, ast.Call) and at is not up.func:
+                if isinstance(up.func, ast.Attribute) and up.func.attr in ("add_header", "putheader"):
+                    return True
+                if (self.dotted(up.func) or "") not in PASSES:
+                    return False
+            elif isinstance(up, ast.Assert):
+                return at is up.test
+            elif isinstance(up, (ast.If, ast.While, ast.IfExp)) and at is up.test:
+                return True
+            elif isinstance(up, ast.Compare) or (isinstance(up, ast.UnaryOp) and isinstance(up.op, ast.Not)):
+                return True
+            elif isinstance(up, ast.Assign) and at is up.value and len(up.targets) == 1:
+                target = up.targets[0]
+                if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Attribute):
+                    return target.value.attr == "headers"
+                name = target if isinstance(target, ast.Name) else target.value if isinstance(target, ast.Subscript) else None
+                if not isinstance(name, ast.Name):
+                    return False
+                uses = [n for n in ast.walk(self.tree) if isinstance(n, ast.Name) and n.id == name.id and isinstance(n.ctx, ast.Load) and n is not name]
+                return len(uses) > 0 and all(self.stored(n) or self.unprinted(n, depth + 1) for n in uses)
+            elif not isinstance(up, (ast.JoinedStr, ast.FormattedValue, ast.BinOp, ast.BoolOp, ast.Dict, ast.Tuple, ast.IfExp)):
+                return False
+            at = up
+
+    # d["k"] = ... : the dict is only written to here
+    def stored(self, node):
+        up = self.parents.get(node)
+        return isinstance(up, ast.Subscript) and up.value is node and isinstance(up.ctx, ast.Store)
+
+    def variable(self, node, value):
         name = None if node is None else self.literal(node)
+        if self.unprinted(value):
+            return
         if name and name.replace("_", "a").isalnum() and not name[0].isdigit():
             self.emit('echo "$' + name + '"')
 
@@ -426,7 +482,7 @@ class Scan:
         parent = self.parents.get(node)
         if isinstance(parent, ast.Subscript) and parent.value is node:
             if isinstance(parent.ctx, ast.Load):
-                self.variable(parent.slice if not isinstance(parent.slice, getattr(ast, "Index", ())) else parent.slice.value)
+                self.variable(parent.slice if not isinstance(parent.slice, getattr(ast, "Index", ())) else parent.slice.value, parent)
             return
         if isinstance(parent, ast.Attribute):
             if parent.attr not in ("items", "values", "copy"):

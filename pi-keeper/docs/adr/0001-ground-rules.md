@@ -47,7 +47,7 @@ blocked, `no run` ask or deny.
 | **RUN-2** | Other commands in the project or repository, deletes included | ask | run | ask |
 | **RUN-3** | A command that is not read-only, run elsewhere | ask | ask | ask |
 | **GRANT-1** | "Work in `<dir>`": auto treats `<dir>` like the project (read, write, run, delete); danger, secrets and protected paths still ask. In default and plan it grants reading only | ask | run | ask |
-| **DANGER-1** | Git push and history rewrite | ask | ask | deny |
+| **DANGER-1** | Git push and history rewrite (`rebase`, `--amend`, `reset --hard`, `update-ref -d`, …); finishing or leaving a started rebase is not one | ask | ask | deny |
 | **DANGER-2** | Publish, deploy, download-and-run | ask | ask | deny |
 | **DANGER-3** | Destroying shared things (`oc delete`, volume prune, cloud delete, `DROP`) | ask | ask | deny |
 | **DANGER-4** | Cluster changes without delete (`apply`, `scale`, `patch`, `rollout restart`) | ask | ask | deny |
@@ -58,7 +58,7 @@ blocked, `no run` ask or deny.
 | **UNKNOWN-1** | Danger visible, target unknown (`rm $X`, `oc delete $x`, `os.remove(name)`) | ask | ask | no run |
 | **UNKNOWN-2** | Nothing dangerous identified (`eval "$x"`, `$cmd`, `tee $OUT`, `git $x`, `exec(code)`) | ask | run | no run |
 | **CODE-1** | Inline `python`, `node`, `perl`, `ruby`, `deno`: a visible effect gets the same answer as the shell version. Literal arguments are known to the script. Analyzed python may run in an approved directory or a temp directory of yours, if nothing there would shadow a module it loads | per effect | per effect | per effect |
-| **CODE-2** | A python script file (`python`, `python3`, `python3.N`) is read and judged as inline code, however it is started (flags, quotes, a subshell, `sh -c`, a variable or a loop); other files and languages are not read. In auto a target that a project script computes is not a danger (RUN-2) | run if proven read-only, else ask | run unless a danger is seen | run if proven read-only, else ask |
+| **CODE-2** | A python script file (`python`, `python3`, `python3.N`) is read and judged as inline code where the command names it: with flags, in quotes, a subshell, `sh -c`, a literal variable or a loop, or behind a wrapper; other files and languages are not read. In auto a target that a project script computes is judged as a project file (RUN-2), so a danger the script names still asks | run if proven read-only, else ask | run unless a danger is seen | run if proven read-only, else ask |
 | **UI-1** | A session "yes" is in the main list of a dialog, never behind *More…*. The first outside read offers, in order: yes, this directory in this project, this directory this session, all outside reads this session, no | all | all | all |
 | **UI-2** | No grant is offered for `/`, home or its ancestors | all | all | all |
 | **UI-3** | Project `ask` and `deny` rules apply in every mode; allow rules allow only what they fully read | all | all | all |
@@ -74,6 +74,8 @@ pi-keeper reads a command before it runs, so it does not catch:
 - obfuscated code, and effects inside libraries;
 - what a network request sends in its body;
 - commands hidden in `make`, aliases, package scripts, or script files other than python (CODE-2);
+- a python script reached another way: a glob, brace, `$PWD` or `$(…)` in its name, piped or redirected into `python3`,
+  `-m`, a directory, a shebang, `find -exec`, `xargs` or `uv run` (these run in auto);
 - a python script that another process changes between the check and the run ([0006](0006-unknown-and-inline-code.md));
 - anything under UNKNOWN-2, which runs in auto by design.
 

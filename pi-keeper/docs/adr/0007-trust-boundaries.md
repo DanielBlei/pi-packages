@@ -9,7 +9,7 @@ Who is trusted, and what each input can do:
 
 - **You** (dialogs, `/permissions`, your hand edits): full authority.
 - **The model**: acts within the rules; it can edit files and run commands as
-  allowed, including (in auto mode) the project rules file. Its tool input is
+  allowed, except the project rules file, which asks (PROT-1). Its tool input is
   never trusted to be what it looks like (heredocs, wrappers, `$(...)`,
   `xargs`, variable-held `sudo`).
 - **A cloned repository**: may ship `.pi/settings.local.json`, prompt

@@ -10,7 +10,7 @@ import { delimiter, join } from "node:path";
  * rewrites bash commands and tells the model nothing, so this is the only signal.
  */
 export const RTK_SEARCH_HINT =
-	"Search and list with rtk in bash: `rtk grep <pattern> [path]`, `rtk find <path> -name <glob>`, `rtk ls <dir>`. They don't prompt inside the working directory, but a curl GET asks until your user allows its host (printed to stdout, `curl -s https://<host>/...`).\nrtk grep already recurses (leave out -r/-R: those also read hidden files such as .env) and trims indentation, so take the exact text for an edit from the `read` tool.";
+	"Search and list with rtk in bash: `rtk grep <pattern> [path]`, `rtk find <path> -name <glob>`, `rtk ls <dir>`. They don't prompt inside the working directory, but in default and plan mode a curl GET asks until your user allows its host (printed to stdout, `curl -s https://<host>/...`).\nrtk grep already recurses (leave out -r/-R: those also read hidden files such as .env) and trims indentation, so take the exact text for an edit from the `read` tool.";
 
 /**
  * The same nudge where rtk is not installed: the built-in search tools when they
@@ -19,7 +19,7 @@ export const RTK_SEARCH_HINT =
  * failed call, so the choice is made once, here (see `searchHint`).
  */
 export const BUILTIN_SEARCH_HINT =
-	"Search and list with the built-in `grep`, `find` and `ls` tools when they are active, else with plain `grep`, `find` and `ls` in bash (a bash search may prompt, and a curl GET asks until your user allows its host). Take the exact text for an edit from the `read` tool.";
+	"Search and list with the built-in `grep`, `find` and `ls` tools when they are active, else with plain `grep`, `find` and `ls` in bash (a bash search may prompt, and in default and plan mode a curl GET asks until your user allows its host). Take the exact text for an edit from the `read` tool.";
 
 /**
  * Is an `rtk` executable on PATH? `RTK_DISABLED=1` — rtk's own kill switch, the one

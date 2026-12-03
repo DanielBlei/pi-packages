@@ -91,7 +91,9 @@ export const INTERPRETERS = new Set([
 	"gdb",
 	"python",
 	"python3",
+	"pypy",
 	"node",
+	"nodejs",
 	"deno",
 	"bun",
 	"perl",
@@ -130,8 +132,18 @@ export const INTERPRETERS = new Set([
 ]);
 
 /** True for an interpreter, also under a versioned name (`python3.12`, `perl5.36`). */
+/** Container and pod subcommands that run any program somewhere else: never a remembered prefix (ADR 0004). */
+export function runsElsewhere(name: string, args: readonly string[]): boolean {
+	const [sub, next] = args;
+	if (name === "kubectl" || name === "oc") return ["exec", "run", "debug", "rsh"].includes(sub ?? "");
+	if (name === "docker-compose" || name === "podman-compose") return sub === "run" || sub === "exec";
+	if (!["docker", "podman", "nerdctl"].includes(name)) return false;
+	const verb = sub === "compose" || sub === "container" ? next : sub;
+	return verb === "run" || verb === "exec";
+}
+
 export function isInterpreterName(name: string): boolean {
-	return INTERPRETERS.has(name) || INTERPRETERS.has(name.replace(/-?[0-9][0-9.]*$/, ""));
+	return INTERPRETERS.has(name) || INTERPRETERS.has(name.replace(/-?[0-9][0-9.]*t?$/, ""));
 }
 
 /**

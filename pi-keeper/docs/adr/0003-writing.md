@@ -6,7 +6,7 @@
 ## Decision and why
 
 - **Project and repository.** Under version control, so auto writes and deletes
-  there (`rm -rf src` runs). The repository counts, not only the directory pi
+  there (`rm -rf src` runs). The repository counts (a recursive delete outside the current directory still asks), not only the directory pi
   started in: in a monorepo, root files are part of the same work.
 - **Scratch.** Each session gets a scratch dir, writable in every mode, so plan
   mode has room for notes and repros. Deleting inside it is free. It is never

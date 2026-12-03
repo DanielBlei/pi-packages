@@ -27,17 +27,23 @@ const TIMEOUT_MS = 2000;
  * The shell lines a script visibly amounts to, parsed by `interpreter` (already vetted by the caller).
  * A scan that fails to run reports one unresolved command, so it asks rather than passing.
  */
-export function pythonHazards(script: string, interpreter: string, pathEnv: string): readonly string[] {
-	const key = `${interpreter}\0${createHash("sha256").update(script).digest("hex")}`;
+export function pythonHazards(
+	script: string,
+	interpreter: string,
+	pathEnv: string,
+	argv: readonly (string | null)[] = [],
+): readonly string[] {
+	const args = JSON.stringify(argv);
+	const key = `${interpreter}\0${createHash("sha256").update(script).digest("hex")}\0${args}`;
 	const hit = cache.get(key);
 	if (hit !== undefined) return hit;
-	const lines = scan(script, interpreter, pathEnv);
+	const lines = scan(script, interpreter, pathEnv, args);
 	if (cache.size >= CACHE_LIMIT) cache.clear();
 	cache.set(key, lines);
 	return lines;
 }
 
-function scan(script: string, interpreter: string, pathEnv: string): readonly string[] {
+function scan(script: string, interpreter: string, pathEnv: string, args: string): readonly string[] {
 	// the script could not be looked at at all: ask, as for a delete whose target is unknown
 	const failed = ['rm -- "$PK_UNRESOLVED"'];
 	let neutral: string;
@@ -47,7 +53,7 @@ function scan(script: string, interpreter: string, pathEnv: string): readonly st
 		return failed;
 	}
 	try {
-		const result = spawnSync(interpreter, ["-I", "-S", "-c", SOURCE], {
+		const result = spawnSync(interpreter, ["-I", "-S", "-c", SOURCE, args], {
 			input: script,
 			timeout: TIMEOUT_MS,
 			env: { PATH: pathEnv, LC_ALL: "C" },

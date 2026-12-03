@@ -35,7 +35,9 @@ later request failed the same way and the session was unusable; on a gateway
 that rejects the beta there is no `models.json` setting that helps. Every
 other model pays a cache flush for the same change.
 
-So: freeze `system` and `tools`, and append what varies as messages. That is
+So: freeze `system` and `tools`, and append what varies as messages.
+Two exceptions: the setting `modeInstructions: "prompt"` puts the mode text in the system
+prompt, and a child whose parent leaves is told so, because a stale lane line would be wrong. That is
 also the discipline Anthropic's prompt-caching documentation describes. OpenCode,
 for one, injects plan rules as synthetic user messages "near the tail so the
 cached prefix stays warm". `prefix.test.ts` is what keeps us

@@ -13,7 +13,7 @@ text catalogue; this file is the operator's view.
 | Rules: parse, discover, match, render, records | `extensions/rulebook.ts` | pi-free, unit-tested; `parseRuleFile`, `loadRulebook`, `matchRules`, `correctionText`, `firedFromBranch` |
 | The correction text | `prompts/rule-warning.md` (`RULE_WARNING`) | one header, `{{rules}}` slot |
 | The fire path | `extensions/keeper/session-events.ts`, `pi.on("turn_end")` | one hidden `pi-keeper-rule` message + one `pi-keeper-rule-fired` entry per rule; `continue` only when the turn had no tool results, at most `RULES_PER_RUN_CAP` per run |
-| The card | same file, `pi.registerEntryRenderer` | `⚠ rule fired: <name> — <description>`; TUI only |
+| The card | `extensions/keeper/renderers.ts`, `pi.registerEntryRenderer` | `⚠ rule fired: <name> — <description>`; TUI only |
 | The view | `extensions/rules-view.ts` | `/rules` in theme colors, `Enter` for one rule; `rulesText` for no-TUI |
 | Trust gate for project files | `project-rules/` (`trustedHash`, `recordTrust`) + `reviewRules` in `keeper/rulebook-review.ts` | one review per changed file set |
 | Tools | `scripts/rulebook-check.ts`, `scripts/rulebook-fires.ts` | intent check and corpus estimate |
@@ -42,7 +42,7 @@ Work down this list; each step is one command or one look.
 | Right sentence, right place, no fire? | Was the turn `completed`? An aborted or errored turn fires nothing. An empty answer matches nothing. |
 | Already fired earlier? | `/rules` says `fired this session` (with the lifetime count). A resume or fork keeps it fired: the records are read from the branch. |
 | Is it a child session? | Rules apply to the **parent** only. A subagent's answer is not policed. |
-| Is the file new, mid-session? | Rules are re-read every turn, so no reload is needed. But `firedRules` is per session, and the trust gate is per content hash. |
+| Is the file new, mid-session? | Rules are re-read every turn, so no reload is needed. But `rulebookState.fired` is per session, and the trust gate is per content hash. |
 
 ## Rule design: blast radius, not bookkeeping
 

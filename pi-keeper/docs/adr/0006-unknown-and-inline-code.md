@@ -24,10 +24,15 @@
   searches (`echo`, `grep`, `cat` and the like). A `$(` in single quotes still asks.
 - **Python script files are read** as inline code. Allowed only for a regular file
   of yours, not a link, of bounded size and plain UTF-8, with literal arguments,
-  and no module in its directory that would shadow one it loads. A file written
+  and no module in its directory named like one of python's own, which it may load
+  later than at its start. A file written
   earlier in the same command by a quoted heredoc is judged by that text, if that
   write surely happens (nothing can skip it, and the file can be written); any other
   earlier write means it is not read. python2 is not analyzed.
+- **What a script visibly does counts in every mode** for dangers, privilege
+  escalation, secrets and project ask and deny rules, also when a rule allows the
+  command. A token that only reaches a request, a test or a comparison is not a
+  printed credential (SEC-1).
 - **A script that cannot be read hides nothing.** It stays in the expanded command as
   typed, so command rules and hazard checks still read the rest of the line.
 - **Names that python prints** are computed, so a pipe into a command that reads file
