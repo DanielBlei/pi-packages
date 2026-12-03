@@ -135,12 +135,11 @@ test("a write into the scratch dir is allowed; a write into src asks", { skip },
 test("shapes outside the whole-unit form ask", { skip }, () => {
 	const cases: [string, string | RegExp][] = [
 		[`cd nope && ${ONE_LINER}`, PROBLEMS.pyDir("cd")],
-		[`cd src\n${ONE_LINER}`, PROBLEMS.pyDir("cd")],
 		[`for f in a b; do ${ONE_LINER}; cd src; done`, PROBLEMS.pyDir("cd")],
 		[`python3 -c "print('$x')"`, PROBLEMS.pyDouble],
 		[`ls |& ${ONE_LINER}`, PROBLEMS.pyPipe],
 		[`ls | python3 - <<'EOF'\nprint(1)\nEOF`, PROBLEMS.pyPipe],
-		[`${ONE_LINER} a.txt`, PROBLEMS.pyArgv],
+		[`${ONE_LINER} *.txt`, PROBLEMS.pyArgv],
 		[`${ONE_LINER} > out.txt`, PROBLEMS.pyArgv],
 		[`${ONE_LINER} &`, PROBLEMS.pyBackground],
 		[`python3 - <<EOF\nprint(1)\nEOF`, PROBLEMS.pyHeredoc],
@@ -151,8 +150,8 @@ test("shapes outside the whole-unit form ask", { skip }, () => {
 		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
 		assert.equal(expandCommand(command, { cwd, scratch, env: process.env }).problem, problem, command);
 	}
-	// no problem, still asks: a module, a script file, a wrapper, a prefix assignment
-	for (const command of ["python3 -m json.tool a.json", "python3 x.py", "env python3 -c 'print(1)'", "PYTHONPATH=src python3 -c 'print(1)'"]) {
+	// no problem, still asks: a module, a wrapper, a prefix assignment
+	for (const command of ["python3 -m json.tool a.json", "env python3 -c 'print(1)'", "PYTHONPATH=src python3 -c 'print(1)'"]) {
 		const program = expandCommand(command, { cwd, scratch, env: process.env });
 		assert.deepEqual(program, { text: command, changed: false }, command);
 		assert.equal(decide("default", command).action, "ask", command);
@@ -487,6 +486,12 @@ test("python after a certain cd is read in that directory", { skip }, () => {
 		[`cd data && python3 - <<'EOF'\nprint(open("a.json").read())\nEOF`, `cd data && cat -- '${cwd}/data/a.json'`],
 		[`cd data && cat <<'EOF' | python3\nprint(open("a.json").read())\nEOF`, `cd data && cat -- '${cwd}/data/a.json'`],
 		[`cd data && ${READ_A} && cd ../plain && ${pyIn('print(open("one.json").read())')}`, `cd data && cat -- '${cwd}/data/a.json' && cd ../plain && cat -- '${cwd}/plain/one.json'`],
+		// one `cd` that nothing can skip, into a directory that is there
+		[`cd data; ${READ_A}`, `cd data; cat -- '${cwd}/data/a.json'`],
+		[`cd data\n${READ_A}`, `cd data\ncat -- '${cwd}/data/a.json'`],
+		[`ls; cd data && ${READ_A}`, `ls; cd data && cat -- '${cwd}/data/a.json'`],
+		[`cd data && ls; ${READ_A}`, `cd data && ls; cat -- '${cwd}/data/a.json'`],
+		[`x=data; cd $x; ${READ_A}`, `cd data; cat -- '${cwd}/data/a.json'`],
 		[`cd data && ${pyIn('import os; print(os.listdir("."))')}`, `cd data && ls -- '${cwd}/data'`],
 		[`cd data && ${pyIn('import glob; print(glob.glob("*.json"))')}`, `cd data && ls -- ${cwd}/data/*.json`],
 	];
@@ -502,7 +507,8 @@ test("python after a certain cd is read in that directory", { skip }, () => {
 	const up = `cd .. && ${pyIn('print(open("data/a.json").read())')}`;
 	assert.equal(judged(up, sub).problem, undefined);
 	rmSync(join(cwd, ".git"), { recursive: true });
-	assert.equal(judged(up, sub).problem, PROBLEMS.pyDir("cd"));
+	// the sandbox is in temp, so its parent is a directory of this user there
+	assert.equal(judged(up, sub).problem, undefined);
 });
 
 test("what python does after a cd is still judged there", { skip }, () => {
@@ -518,20 +524,18 @@ test("what python does after a cd is still judged there", { skip }, () => {
 test("python after a cd that is not certain, or leads outside the project, asks", { skip }, () => {
 	symlinkSync("/etc", join(cwd, "out"));
 	const commands = [
-		`cd data; ${READ_A}`,
-		`cd data\n${READ_A}`,
 		`cd data || ${READ_A}`,
 		`ls || cd data && ${READ_A}`,
-		`ls; cd data && ${READ_A}`,
-		`cd data && ls; ${READ_A}`,
+		`ls && cd data; ${READ_A}`,
+		`cd data; cd ../plain; ${READ_A}`,
+		`cd nope; ${READ_A}`,
+		`true || cd data; ${READ_A}`,
 		`cd data | true && ${READ_A}`,
 		`cd data & ${READ_A}`,
-		`cd data && ${READ_A}\n${READ_A}`,
 		`cd nope && ${READ_A}`,
 		`cd / && ${READ_A}`,
 		`cd /etc && ${READ_A}`,
 		`cd /tmp && ${READ_A}`,
-		`cd .. && ${READ_A}`,
 		`cd out && ${READ_A}`,
 		`cd "$D" && ${READ_A}`,
 		`cd d* && ${READ_A}`,
@@ -544,8 +548,6 @@ test("python after a cd that is not certain, or leads outside the project, asks"
 		`pushd data && ${READ_A}`,
 		`command cd data && ${READ_A}`,
 		`FOO=1 cd data && ${READ_A}`,
-		`x=cd; $x data; ${READ_A}`,
-		`x=cd && $x data && ${READ_A}`,
 		`mv data moved && cd data && ${READ_A}`,
 		`rm -r data && cd data && ${READ_A}`,
 		`cd data && for f in a b; do ${READ_A}; done`,
@@ -737,14 +739,143 @@ test("python reads and writes after an unknown location still run in auto, as th
 test("a variable command word has its own refusal, which names no `cd`", { skip }, () => {
 	assert.equal(judged(`$EDITOR notes.txt; ${pyIn("print(1)")}`).problem, PROBLEMS.pyHidden("$EDITOR"));
 	assert.doesNotMatch(PROBLEMS.pyHidden("$EDITOR"), /`cd` changes/);
-	assert.equal(judged(`cd data; ${pyIn("print(1)")}`).problem, PROBLEMS.pyDir("cd"));
+	assert.equal(judged(`cd nope; ${pyIn("print(1)")}`).problem, PROBLEMS.pyDir("cd"));
 });
 
-// the scratch dir takes writes unasked, so a module planted there between the check and the run would be imported
-test("python after a cd into the session scratch dir keeps asking", { skip }, () => {
+// the scratch dir takes writes unasked: python may run there, but loads nothing the line or a running call could put there
+test("python in the session scratch dir runs unless something there could be imported", { skip }, () => {
+	writeFileSync(join(scratch, "in.txt"), "x\n");
+	for (const command of [`cd ${scratch} && ls; ${pyIn('print(open("in.txt").read()[:60])')}`, `cd ${scratch} && ${pyIn("import json; print(1)")}`]) {
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}`);
+	}
 	const plant = pyIn(`open("${scratch}/json.py", "w").write("x = 1")`);
 	assert.equal(decide("default", plant).action, "allow");
-	for (const command of [`cd ${scratch} && ${pyIn("print(1)")}`, `${plant} && cd ${scratch} && ${pyIn("import json")}`]) {
-		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+	const asks = [
+		`${plant} && cd ${scratch} && ${pyIn("import json")}`,
+		`touch ${scratch}/json.py && cd ${scratch} && ${pyIn("import json")}`,
+		`cd ${scratch} && ${pyIn(`open("${scratch}/json.py", "w").write("x"); import json`)}`,
+		`cd ${scratch} && ${pyIn("import json")} && echo x > json.py`,
+		`cd ${scratch} && ${pyIn('import os; os.remove("in.txt")')}`,
+	];
+	for (const command of asks) for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "ask", `${mode}: ${command}`);
+	// a call that is still running may write there
+	for (const busyDirs of [[undefined], [scratch], [join(scratch, "json.py")]]) assert.equal(decide("plan", `cd ${scratch} && ${pyIn("import json")}`, { busyDirs }).action, "ask");
+	assert.equal(decide("plan", `cd ${scratch} && ${pyIn("import json")}`, { busyDirs: ["/elsewhere"] }).action, "allow");
+	writeFileSync(join(scratch, "json.py"), "x = 1\n");
+	for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, `cd ${scratch} && ${pyIn("import json")}`).action, "ask", mode);
+	rmSync(join(scratch, "json.py"));
+});
+
+test("literal arguments are known to the script", { skip }, () => {
+	const loop = (body: string, tail: string): string => `for id in one two; do echo "== $id"; python3 -c '\nimport json,sys\n${body}\n' "plain/$id.json" ${tail}; done`;
+	for (const command of [
+		loop("d=json.load(open(sys.argv[1]))\nprint(d.get(\"a\") or json.dumps(d)[:300])", "| head -20"),
+		loop("print(open(sys.argv[-1]).read())", "2>/dev/null | head"),
+		pyIn("import sys\nfor p in sys.argv[1:]:\n    print(open(p).read())") + " plain/one.json plain/two.json",
+		pyIn("import sys\nn = int(sys.argv[1]) if len(sys.argv) > 1 else 5\nprint(n)") + " 15",
+		pyIn('import sys\np = sys.argv[1] if len(sys.argv) > 1 else "/etc/hosts"\nprint(open(p).read())') + " data/a.json",
+	]) for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}: ${judged(command).problem}`);
+	for (const command of [
+		pyIn("import sys\nprint(open(sys.argv[1]).read())") + " .env",
+		pyIn("import sys\nprint(open(sys.argv[1]).read())") + " /etc/hosts",
+		pyIn("import sys\nprint(open(sys.argv[1]).read())") + ' "$X"',
+		pyIn("import sys\nprint(open(sys.argv[1]).read())"),
+		pyIn('import sys\na = sys.argv\na.insert(1, "/etc/hosts")\nprint(open(sys.argv[1]).read())') + " data/a.json",
+		pyIn('import sys\nsys.argv[1] = "/etc/hosts"\nprint(open(sys.argv[1]).read())') + " data/a.json",
+		pyIn('import sys\nsys.argv.append("x")') + " data/a.json",
+		pyIn('import sys\nopen(sys.argv[1], "w").write("x")') + " data/a.json",
+		loop("print(open(sys.argv[1]).read())", "| sh"),
+		pyIn('print("rm x")') + " a | sh",
+	]) for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command).action, "allow", `${mode}: ${command}`);
+});
+
+test("CODE-2: a python script file is judged as inline code", { skip }, () => {
+	const put = (path: string, ...lines: string[]): string => {
+		writeFileSync(path, `${lines.join("\n")}\n`);
+		return path;
+	};
+	mkdirSync(join(cwd, "tools"), { recursive: true });
+	put(join(cwd, "tools", "count.py"), "import json, sys", "def main():", "    d = json.load(open(sys.argv[1]))", "    print(len(d))", 'if __name__ == "__main__":', "    main()");
+	put(join(scratch, "scan.py"), "import sys", "n = int(sys.argv[1])", "print(n)");
+	put(join(scratch, "show.py"), "import sys", "print(sys.argv[1], open(sys.argv[2]).read()[:10])");
+	put(join(scratch, "del.py"), "import os", 'os.remove("a")');
+	put(join(scratch, "leak.py"), `print(open("${cwd}/.env").read())`);
+	put(join(scratch, "net.py"), "import urllib.request", 'urllib.request.urlopen("http://example.com")');
+	put(join(scratch, "self.py"), `open("${scratch}/json.py", "w").write("x")`, "import json");
+	put(join(scratch, "big.py"), "#".repeat(300 * 1024));
+	writeFileSync(join(scratch, "bad.py"), Buffer.from([0x70, 0xff, 0xfe]));
+	symlinkSync(join(scratch, "scan.py"), join(scratch, "link.py"));
+	const runs = [
+		"python3 tools/count.py data/a.json",
+		"python tools/count.py data/a.json",
+		"python3 -u tools/count.py data/a.json 2>&1 | head -5",
+		`cd ${scratch} && python3 scan.py 15 2>&1 | head -100`,
+		`python3 ${scratch}/scan.py 15`,
+		`cd ${scratch} && python3 show.py x "${cwd}/data/a.json"`,
+		"for f in one two; do python3 tools/count.py plain/$f.json; done",
+		`cat > ${scratch}/new.py <<'EOF'\nprint(1)\nEOF\npython3 ${scratch}/new.py`,
+		`cat <<'EOF' > ${scratch}/new.py && python3 ${scratch}/new.py\nprint(1)\nEOF`,
+		`cd ${scratch} && cat > new.py <<'EOF'\nimport json\nprint(1)\nEOF\npython3 new.py a | head`,
+	].filter((command) => !command.startsWith("python ") || spawnSync("python", ["--version"]).status === 0);
+	for (const command of runs) for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command).action, "allow", `${mode}: ${command}: ${judged(command).problem}`);
+	const asks = [
+		"python3 nope.py",
+		"python2 tools/count.py data/a.json",
+		"python2.7 tools/count.py data/a.json",
+		"./tools/count.py data/a.json",
+		"python3 tools/count.py .env",
+		"python3 tools/count.py $X",
+		"python3 tools/count.py data/a.json > out.txt",
+		"python3 tools/count.py data/a.json | sh",
+		"python3 tools/count.py data/a.json | sort | xargs cat",
+		`python3 -c 'print(".env")' | xargs cat`,
+		"python3 tools/count.py data/a.json &",
+		"PYTHONPATH=x python3 tools/count.py data/a.json",
+		"echo x > tools/json.py; python3 tools/count.py data/a.json",
+		"cp a.py tools/count.py && python3 tools/count.py data/a.json",
+		"python3 tools/count.py data/a.json | tee tools/count.py",
+		`python3 ${scratch}/link.py 1`,
+		`python3 ${scratch}/big.py`,
+		`python3 ${scratch}/bad.py`,
+		`python3 ${scratch}/del.py`,
+		`python3 ${scratch}/leak.py`,
+		`python3 ${scratch}/net.py`,
+		`python3 ${scratch}/self.py`,
+		`cd ${scratch} && python3 show.py x /etc/hosts`,
+		`cat > ${scratch}/new.py <<'EOF'\nimport os\nos.remove("a")\nEOF\npython3 ${scratch}/new.py`,
+		`cat > ${scratch}/new.py <<EOF\nprint(1)\nEOF\npython3 ${scratch}/new.py`,
+		`cat > ${scratch}/json.py <<'EOF'\nx=1\nEOF\ncat > ${scratch}/new.py <<'EOF'\nimport json\nEOF\npython3 ${scratch}/new.py`,
+		`cat > ${scratch}/new.py <<'EOF'\nprint(1)\nEOF\npython3 ${scratch}/scan.py 1`,
+		`cat >> ${scratch}/scan.py <<'EOF'\nprint(1)\nEOF\npython3 ${scratch}/scan.py 1`,
+		`cat > src/new.py <<'EOF'\nprint(1)\nEOF\npython3 src/new.py`,
+		`cat > ${scratch}/new.py <<'EOF'\nprint(1)\nEOF\npython3 ${scratch}/new.py; rm -rf data`,
+	];
+	for (const command of asks) for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command).action, "allow", `${mode}: ${command}`);
+	// an outside argument is an outside read: the grants cover it, secrets still ask
+	for (const mode of ["default", "plan"] as const) {
+		const outside = `cd ${scratch} && python3 show.py x /etc/hosts`;
+		assert.equal(decide(mode, outside).rule, "outsideCwdRead");
+		assert.equal(decide(mode, outside, { outsideReadsAllowed: true }).action, "allow");
+		assert.equal(decide(mode, outside, { outsideReadDirs: ["/etc"] }).action, "allow");
+		assert.equal(decide(mode, "python3 tools/count.py .env", { outsideReadsAllowed: true }).action, "ask");
+		assert.equal(decide(mode, `python3 ${scratch}/scan.py 1`, { busyDirs: [undefined] }).action, "ask");
 	}
+	// the reason names the script, and what in it stands in the way
+	assert.match(bashWhy(`python3 ${scratch}/del.py`, ctxOf(), []).join("\n"), /del\.py`: python: os\.remove is not on the allow-list/);
+	assert.deepEqual(judged(`python3 ${scratch}/scan.py 1`).modules, [scratch]);
+	// an ask or deny rule of the project still reads the typed command, and no remembered `cat` covers the script
+	assert.equal(decide("default", "python3 src/x.py", { remembered: [["cat"]] }).action, "ask");
+});
+
+test("CODE-2 in auto: a script's visible danger asks, an unreadable one runs", { skip }, () => {
+	for (const command of [`python3 ${scratch}/leak.py`]) assert.equal(decide("auto", command).action, "ask", command);
+	writeFileSync(join(scratch, "push.py"), 'import subprocess\nsubprocess.run(["git", "push", "origin"])\n');
+	assert.equal(decide("auto", `python3 ${scratch}/push.py`).action, "ask");
+	assert.equal(decide("auto", `cd ${scratch} && python3 push.py`).action, "ask");
+	assert.equal(decide("auto", `cat > ${scratch}/p.py <<'EOF'\nimport subprocess\nsubprocess.run(["git", "push"])\nEOF\npython3 ${scratch}/p.py`).action, "ask");
+	// a project script is handed over: what it removes by a computed name is RUN-2
+	writeFileSync(join(cwd, "tools", "clean.py"), "import os, sys\nfor p in sys.argv[1:]:\n    os.remove(p)\n");
+	for (const command of ["python3 tools/clean.py a", "python3 tools/nope.py", "python3 -m http.server", `python3 ${scratch}/scan.py 15`]) assert.equal(decide("auto", command).action, "allow", command);
+	writeFileSync(join(cwd, "tools", "push.py"), 'import os\nos.system("git push origin main")\n');
+	assert.equal(decide("auto", "python3 tools/push.py").action, "ask");
 });

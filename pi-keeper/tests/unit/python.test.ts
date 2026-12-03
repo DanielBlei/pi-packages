@@ -311,7 +311,12 @@ test("nothing runs or is imported from a pi-keeper temp dir, which agents write 
 		chmodSync(planted, 0o755);
 		refuse(src("print(1)"), PYTHON_PROBLEMS.unsafeInterpreter(planted), { python: planted });
 		assert.equal(existsSync(join(shared, "ran")), false, "the planted interpreter was never started");
-		refuse(src("import json"), PYTHON_PROBLEMS.scratchRun(), { runDir: shared });
+		// a run there is judged by what it could load (the shadow check)
+		pass(src("import json"), { runDir: shared });
+		writeFileSync(join(shared, "json.py"), "");
+		refuse(src("import json"), PYTHON_PROBLEMS.shadow("json.py"), { runDir: shared });
+		refuse(src("import json"), PYTHON_PROBLEMS.shadow("json.py"), { moduleDir: shared });
+		refuse(src("import json"), PYTHON_PROBLEMS.shadow("json.py"), { created: ["json.py"] });
 		// a literal write there passes the analyzer only where shared dirs are allowed; the rules judge the path
 		const script = src(`open("${shared}/o", "w").write("x")`);
 		assert.deepEqual(pass(script, { shared: true }).effects.writes, [`${shared}/o`]);
@@ -352,9 +357,10 @@ test("PYTHONPATH in env", { skip }, () => {
 	refuse(src("print(1)"), PYTHON_PROBLEMS.pythonEnv("PYTHONSTARTUP"), { env: { ...env, PYTHONSTARTUP: undefined } });
 });
 
-test("runDir equal to or inside scratch", { skip }, () => {
-	refuse(src("print(1)"), PYTHON_PROBLEMS.scratchRun(), { runDir: scratch });
-	refuse(src("print(1)"), PYTHON_PROBLEMS.scratchRun(), { runDir: join(scratch, "sub") });
+test("a script in scratch may not write what it could import", { skip }, () => {
+	pass(src("print(1)"), { runDir: scratch });
+	refuse(src(`open("${scratch}/json.py", "w").write("x")`, "import json"), PYTHON_PROBLEMS.writesModule(`${scratch}/json.py`), { runDir: scratch });
+	pass(src(`open("${scratch}/out.txt", "w").write("x")`), { runDir: scratch });
 });
 
 test("a module shadowed in runDir", { skip }, () => {

@@ -34,7 +34,7 @@ blocked, `no run` ask or deny.
 | ID | Rule | default | auto | plan |
 |---|---|---|---|---|
 | **READ-1** | Read the project, its repository, temp, pi's session and skill files, granted folders | run | run | run |
-| **READ-2** | Read anywhere else | once | once | once |
+| **READ-2** | Read anywhere else; a glob is judged by its directory and its matches, with or without `rtk` | once | once | once |
 | **SEC-1** | Secret file read, search or upload; environment dump; printing a token or credential; a file named by a flag (`-o jsonpath-file=`) counts as reading it; a token sent in a request header is normal API use and falls under NET-1 | ask | ask | ask |
 | **WRITE-1** | Write or edit tools in the project or its repository (shell commands follow RUN-2) | ask | run | deny |
 | **WRITE-2** | The session's scratch dir and plan file; outside plan mode, other trusted pi-keeper temp dirs too | run | run | run |
@@ -57,9 +57,9 @@ blocked, `no run` ask or deny.
 | **NET-1** | A network request with no secret (the body is not inspected) | ask | run | ask |
 | **UNKNOWN-1** | Danger visible, target unknown (`rm $X`, `oc delete $x`, `os.remove(name)`) | ask | ask | no run |
 | **UNKNOWN-2** | Nothing dangerous identified (`eval "$x"`, `$cmd`, `tee $OUT`, `git $x`, `exec(code)`) | ask | run | no run |
-| **CODE-1** | Inline `python`, `node`, `perl`, `ruby`, `deno`: a visible effect gets the same answer as the shell version | per effect | per effect | per effect |
-| **CODE-2** | Script files are not read (until 0.2.1) | ask | run | ask |
-| **UI-1** | A session "yes" is in the main list of a dialog, never behind *More…* | all | all | all |
+| **CODE-1** | Inline `python`, `node`, `perl`, `ruby`, `deno`: a visible effect gets the same answer as the shell version. Literal arguments are known to the script. Analyzed python may run in an approved directory or a temp directory of yours, if nothing there would shadow a module it loads | per effect | per effect | per effect |
+| **CODE-2** | A python script file (`python`, `python3`, `python3.N`) is read and judged as inline code; other files and languages are not read. In auto a target that a project script computes is not a danger (RUN-2) | run if proven read-only, else ask | run unless a danger is seen | run if proven read-only, else ask |
+| **UI-1** | A session "yes" is in the main list of a dialog, never behind *More…*. The first outside read offers, in order: yes, this directory in this project, this directory this session, all outside reads this session, no | all | all | all |
 | **UI-2** | No grant is offered for `/`, home or its ancestors | all | all | all |
 | **UI-3** | Project `ask` and `deny` rules apply in every mode; allow rules allow only what they fully read | all | all | all |
 | **UI-4** | With no user to ask, `ask` becomes deny | all | all | all |
@@ -73,7 +73,8 @@ pi-keeper reads a command before it runs, so it does not catch:
 
 - obfuscated code, and effects inside libraries;
 - what a network request sends in its body;
-- commands hidden in `make`, scripts, aliases or package scripts;
+- commands hidden in `make`, aliases, package scripts, or script files other than python (CODE-2);
+- a python script that another process changes between the check and the run ([0006](0006-unknown-and-inline-code.md));
 - anything under UNKNOWN-2, which runs in auto by design.
 
 A user setting for how strict auto is (cluster changes, unknown commands,

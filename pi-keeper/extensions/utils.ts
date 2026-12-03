@@ -35,7 +35,7 @@ import {
 	DANGEROUS_ROOT_PREFIXES,
 	FILE_WRITERS,
 	GLOB_SENSITIVE_COMMANDS,
-	INTERPRETERS,
+	isInterpreterName,
 	MULTI_COMMAND_TOOLS,
 	NEVER_REMEMBER,
 	OUTPUT_FLAGS,
@@ -92,11 +92,24 @@ export interface Segment {
 // ---------------------------------------------------------------------------
 
 /**
+ * True when the text holds a `$(` or backtick that is not escaped. A quoted one counts too: `sh -c`, `eval` and the
+ * like run it, and bash joins a continued line first (`$\⏎(`). After an odd number of backslashes it is text, whatever the quotes around it.
+ */
+export function hasSubstitution(text: string): boolean {
+	return [...text.matchAll(/(\\*)(?:\$(?:\\\n)*\(|`)/g)].some((m) => (m[1] as string).length % 2 === 0);
+}
+
+/** Inside double quotes a backslash escapes only these; before anything else bash keeps it. */
+export function escapedInDouble(next: string | undefined): boolean {
+	return next !== undefined && '$`"\\\n'.includes(next) && next !== "";
+}
+
+/**
  * Split a command into simple commands. Returns null when the command
  * cannot be parsed safely (see file header).
  */
 export function tokenize(command: string, scratch?: Scratch): Segment[] | null {
-	if (command.includes("$(") || command.includes("`")) return null;
+	if (hasSubstitution(command)) return null;
 
 	const segments: Segment[] = [];
 	let argv: string[] = [];
@@ -143,6 +156,11 @@ export function tokenize(command: string, scratch?: Scratch): Segment[] | null {
 				// backslash-newline is a line continuation: bash removes both
 				if (command[i + 1] === "\n") {
 					i += 2;
+					continue;
+				}
+				if (!escapedInDouble(command[i + 1])) {
+					word += ch;
+					i++;
 					continue;
 				}
 				word += command[i + 1] ?? "";
@@ -1480,19 +1498,6 @@ function globMayBecomeFlag(word: string): boolean {
 	return !GLOB_VALUE_OPTIONS.some((option) => prefix.startsWith(option));
 }
 
-/**
- * True when a glob operand may reach outside the project: a path that does not
- * exist yet is not seen as an outside read, so the directory part of the glob
- * is judged instead. `~`, a `..` segment anywhere, and an unknown cwd count as outside.
- */
-function globReachesOutside(word: string, cwd: string | undefined): boolean {
-	if (word.startsWith("-")) return false; // an option value (`--include=*.py`) is a filter, not a path
-	if (cwd === undefined || word.startsWith("~") || word.split("/").includes("..")) return true;
-	const first = word.search(/[*?[{]/);
-	const dir = word.slice(0, first).replace(/[^/]*$/, "");
-	return isOutsideCwd(dir === "" ? "." : dir, { cwd });
-}
-
 /** rtk subcommands that pass their args to a native command. */
 const RTK_NATIVE: Record<string, string> = { find: "find", rg: "rg", grep: "rg", tree: "tree" };
 
@@ -1513,8 +1518,6 @@ function rtkBlocker(args: string[], globs: boolean[], cwd: string | undefined, g
 	if (native !== undefined) {
 		const glob = rest.find((word, k) => restGlobs[k] && globMayBecomeFlag(word));
 		if (glob !== undefined) return execBlock(globReason(`rtk ${sub}`, glob));
-		const reach = rest.find((word, k) => restGlobs[k] && globReachesOutside(word, cwd));
-		if (reach !== undefined) return execBlock(`\`rtk ${sub}\` has an unquoted glob (\`${reach}\`) that may reach outside the project; quote the path or name the files`);
 		return flagBlocker(native, rest, `rtk ${sub}`);
 	}
 	return READ_ONLY_RTK_SUBCOMMANDS.includes(sub) ? undefined : plain(`\`rtk ${sub}\` isn't on the read-only rtk list`);
@@ -2812,7 +2815,7 @@ function rootOf(segment: Segment): string | undefined {
 
 /** Why the tokenizer rejected a command (see its header). */
 export function unparseableReason(command: string): string {
-	if (command.includes("$(") || command.includes("`")) return "uses command substitution (`$(…)`), which can't be checked";
+	if (hasSubstitution(command)) return "uses command substitution (`$(…)`), which can't be checked";
 	// quoted text can't trigger the remaining rejections
 	const unquoted = command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
 	if (unquoted.includes("<")) return "reads from a heredoc or input redirect";
@@ -2918,8 +2921,8 @@ const RTK_FILE_READERS = new Set(["ls", "tree", "read", "grep", "rg", "find", "w
 
 /**
  * True when every `cd` of the line surely lands in a directory this session may read, and every command after the
- * first one only reads. The line is `cd`s and commands joined by `&&` and `|`, with no `cd` in a pipe, so each
- * command runs in one known directory. What a command names there must be readable too, so a link or a
+ * first one only reads. The line is `cd`s and commands joined by `&&`, `|`, `;` and newlines, with no `cd` in a pipe
+ * and none that a failed command can skip before a `;`, so each command runs in one known directory. What a command names there must be readable too, so a link or a
  * `--flag=name` that leads elsewhere keeps asking. This only lifts the `cd` blocker of the read-only verdict:
  * rule coverage and the hazard checks never see it.
  */
@@ -2937,6 +2940,9 @@ function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: string }, s
 	let moved = false;
 	let argv: string[] = [];
 	let before = "";
+	/** A command that may fail stands before this point of the `&&` chain; a `cd` after one may be skipped. */
+	let mayStop = false;
+	let skippable = false;
 	for (const token of [...tokens, { op: "" }]) {
 		if ("redirect" in token) continue;
 		if ("word" in token) {
@@ -2949,7 +2955,7 @@ function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: string }, s
 			if (op === ";" || op === "") continue;
 			return false;
 		}
-		if (op !== "&&" && op !== "|" && op !== "" && !(op === ";" && tokens.at(-1) === token)) return false;
+		if (op !== "&&" && op !== "|" && op !== "" && op !== ";") return false;
 		if (argv[0] === "cd") {
 			const [, target = ""] = argv;
 			if (argv.length !== 2 || before === "|" || op === "|" || target === "" || target.startsWith("-") || otherUserTilde(target)) return false;
@@ -2958,7 +2964,15 @@ function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: string }, s
 			dir = resolve(dir, path);
 			if (!canEnter(dir) || !readable(dir)) return false;
 			moved = true;
-		} else if (moved && !readsOnlyThere(argv, dir, readable)) return false;
+			skippable ||= mayStop;
+		} else {
+			if (moved && !readsOnlyThere(argv, dir, readable)) return false;
+			mayStop = true;
+		}
+		if (op === ";") {
+			if (skippable && tokens.at(-1) !== token) return false;
+			mayStop = false;
+		}
 		argv = [];
 		before = op;
 	}
@@ -3741,7 +3755,7 @@ function flatUnit(unit: string[], cwd: Dir): WalkedUnit {
  * (`sh -c 'cd $(pwd)'`), which tokenize refuses: it is hidden while the words are split, then put back.
  */
 function stepWords(step: string): string[][] {
-	const hidden = step.replace(/\$\(/g, "\u0002(").replace(/`/g, "\u0003");
+	const hidden = step.replace(/(\\*)(\$\(|`)/g, (_, slashes: string, open: string) => slashes + (slashes.length % 2 === 1 ? open : open === "`" ? "\u0003" : "\u0002("));
 	const segments = tokenize(hidden);
 	if (segments === null) return looseUnits(step);
 	return segments.map((segment) => segment.argv.map((word) => word.replace(/\u0002/g, "$").replace(/\u0003/g, "`")));
@@ -4493,7 +4507,7 @@ export function outsideCwdReadPaths(command: string, ctx: PathContext): string[]
 }
 
 /** The directory above a glob word's first glob character (`/etc` for `/etc/pass*`, `.` for `*.py`). */
-function globDirectory(word: string): string | undefined {
+export function globDirectory(word: string): string | undefined {
 	const glob = word.search(/[*?[{]/);
 	if (glob === -1) return undefined;
 	const slash = word.lastIndexOf("/", glob);
@@ -6449,7 +6463,7 @@ function prefixFor(command: string[]): string[] | undefined {
 	const [root, ...args] = argv;
 	if (root === undefined || isRemoval(argv)) return undefined;
 	const name = basename(root);
-	if (INTERPRETERS.has(name) || isRunnerName(name) || PRIVILEGE_COMMANDS.has(name)) return undefined;
+	if (isInterpreterName(name) || isRunnerName(name) || PRIVILEGE_COMMANDS.has(name)) return undefined;
 
 	if (name === "rtk") {
 		// not a 1:1 proxy: remember the rtk form (`rtk test cargo test`, `rtk read`)
@@ -6477,7 +6491,7 @@ function prefixFor(command: string[]): string[] | undefined {
 	const prefix = argv.slice(0, arity);
 	if (prefix.slice(1).some((t) => t.startsWith("-"))) return undefined;
 	// `uv run python` would allow any program
-	if (prefix.length >= 3 && RUNNER_SUBCOMMANDS.has(prefix[1]) && INTERPRETERS.has(basename(prefix[2]))) return undefined;
+	if (prefix.length >= 3 && RUNNER_SUBCOMMANDS.has(prefix[1]) && isInterpreterName(basename(prefix[2]))) return undefined;
 	return prefix;
 }
 
@@ -6512,7 +6526,7 @@ export function isRememberablePrefix(typed: readonly string[]): boolean {
 	const [root, ...args] = tokens;
 	if (root === undefined || isRemoval([...tokens])) return false;
 	const name = basename(root);
-	if (INTERPRETERS.has(name) || isRunnerName(name) || PRIVILEGE_COMMANDS.has(name)) return false;
+	if (isInterpreterName(name) || isRunnerName(name) || PRIVILEGE_COMMANDS.has(name)) return false;
 	if (name === "rtk") {
 		const sub = args[0];
 		if (sub === undefined || sub.startsWith("-") || sub === "run") return false;
@@ -6520,7 +6534,7 @@ export function isRememberablePrefix(typed: readonly string[]): boolean {
 	}
 	if ((MULTI_COMMAND_TOOLS.has(name) || Object.hasOwn(COMMAND_ARITY, name)) && RUNNER_SUBCOMMANDS.has(args[0] ?? "")) {
 		const script = args[1];
-		return script !== undefined && !script.startsWith("-") && !INTERPRETERS.has(basename(script));
+		return script !== undefined && !script.startsWith("-") && !isInterpreterName(basename(script));
 	}
 	return true;
 }
@@ -6677,7 +6691,7 @@ export function crossesRepoBoundary(dir: string, cwd: string): boolean {
 }
 
 /** realpath, resolving the nearest existing ancestor when `path` doesn't exist. */
-function realpathLoose(path: string): string {
+export function realpathLoose(path: string): string {
 	try {
 		return realpathSync(path);
 	} catch {

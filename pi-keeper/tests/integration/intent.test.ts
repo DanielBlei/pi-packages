@@ -707,7 +707,7 @@ describe("Dangerous commands ask in default and auto and are never remembered", 
 	});
 });
 
-describe("The dialog is short: at most 5 primary options, the rest behind More…", () => {
+describe("The dialog is short: at most 5 primary options (6 for an outside read, UI-1), the rest behind More…", () => {
 	it("every kind of ask", async () => {
 		const sb = sandboxed();
 		write(sb, "src/a.ts");
@@ -738,7 +738,8 @@ describe("The dialog is short: at most 5 primary options, the rest behind More�
 		}
 		assert.equal(dialogs.length, asks.length);
 		for (const dialog of dialogs) {
-			assert.ok(dialog.options.length <= 5, `${dialog.options.length} options: ${JSON.stringify(dialog.options)}`);
+			const outsideRead = dialog.options.some((o) => o.startsWith("Yes, allow reads outside"));
+			assert.ok(dialog.options.length <= (outsideRead ? 6 : 5), `${dialog.options.length} options: ${JSON.stringify(dialog.options)}`);
 			assert.equal(dialog.options[0], "Yes");
 			if (dialog.options.includes(MORE)) assert.equal(dialog.options.at(-1), MORE, "More… closes the list");
 		}

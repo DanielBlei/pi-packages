@@ -226,7 +226,7 @@ export function parseConfig(text: string): KeeperConfig {
 		return fallbackValue;
 	};
 	const projectCommandApprovals = flag("projectCommandApprovals", true);
-	const projectReadApprovals = flag("projectReadApprovals", false);
+	const projectReadApprovals = flag("projectReadApprovals", true);
 	const ccExtensionsPrompt = flag("ccExtensionsPrompt", true);
 	const modeStatus = flag("modeStatus", true);
 	const modeWorkingRow = flag("modeWorkingRow", false);
@@ -265,7 +265,7 @@ export function parseConfig(text: string): KeeperConfig {
 
 /** The defaults. A file that is there but unusable may have turned auto subagents off, so they stay off. */
 function fallback(warnings: string[]): KeeperConfig {
-	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: warnings.length === 0, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: false, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
+	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: warnings.length === 0, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: warnings.length === 0, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
 }
 
 /** Background asks are on in this process: the setting, and the env kill switch not set to "0". */

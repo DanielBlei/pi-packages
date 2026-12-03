@@ -151,13 +151,13 @@ const CATALOGUE: Row[] = [
 		trigger: bash("cat /etc/hostname"),
 		expect: {
 			title: /Reads outside the working directory/,
-			options: ["Yes", "Yes, and allow reading from /etc/ this session", "Yes, allow reads outside the working directory for this session", REJECT, FEEDBACK],
+			options: ["Yes", "Yes, and always allow reading from /etc/ in this project", "Yes, and allow reading from /etc/ this session", "Yes, allow reads outside the working directory for this session", REJECT, FEEDBACK],
 		},
 	},
 	{
 		name: "9b. outside read through the read tool",
 		trigger: (h) => h.tool("read", { path: "/etc/hostname" }),
-		expect: { options: ["Yes", "Yes, and allow reading from /etc/ this session", "Yes, allow reads outside the working directory for this session", REJECT, FEEDBACK] },
+		expect: { options: ["Yes", "Yes, and always allow reading from /etc/ in this project", "Yes, and allow reading from /etc/ this session", "Yes, allow reads outside the working directory for this session", REJECT, FEEDBACK] },
 	},
 	{
 		name: "10. project ask rule match",

@@ -883,6 +883,11 @@ export const INTERPRETERS = new Set([
 	"screen",
 ]);
 
+/** True for an interpreter, also under a versioned name (`python3.12`, `perl5.36`). */
+export function isInterpreterName(name: string): boolean {
+	return INTERPRETERS.has(name) || INTERPRETERS.has(name.replace(/-?[0-9][0-9.]*$/, ""));
+}
+
 /**
  * Roots whose subcommands name what they do, so removal subcommands are
  * looked for after them (`git rm`, `docker rmi`). Roots listed in

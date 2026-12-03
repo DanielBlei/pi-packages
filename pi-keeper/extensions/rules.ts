@@ -107,6 +107,8 @@ export interface ModeRules {
 }
 
 export interface EvalContext extends PathContext {
+	/** Where calls that are still running may be writing (undefined: anywhere); analyzed python that loads from there asks. */
+	busyDirs?: readonly (string | undefined)[];
 	/** Prefixes remembered via "Yes, and always allow <command>". */
 	remembered: readonly (readonly string[])[];
 	/** Exact commands remembered for the session ("Allow a different command pattern…"). */
@@ -410,11 +412,11 @@ const SECRET_SCANNERS: ReadonlySet<Matcher> = new Set<Matcher>(["secretBash", "s
 const JUDGED_EXPANDED: ReadonlySet<Matcher> = new Set<Matcher>(["dangerousBash", "outsideCwdDestructive", "secretSearch"]);
 
 /** What the expander needs from a context. */
-type ExpandContext = PathContext & { loopGlobs?: boolean; pythonWhile?: boolean };
+type ExpandContext = PathContext & { loopGlobs?: boolean; pythonWhile?: boolean; outsideReadsAllowed?: boolean; busyDirs?: readonly (string | undefined)[] };
 
 /** The expanded program `P` of a bash command in this context (never cached: `process.env` is read each time). */
 export function programOf(command: string, ctx: ExpandContext, hazard = false): Program {
-	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: scratchOf(ctx), env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true, hazard };
+	const options: ExpandOptions & { globs?: boolean } = { cwd: ctx.cwd, scratch: scratchOf(ctx), env: process.env, globs: ctx.loopGlobs === true, pythonWhile: ctx.pythonWhile === true, readDirs: ctx.outsideReadDirs, allReads: ctx.outsideReadsAllowed === true, busyDirs: ctx.busyDirs, hazard };
 	return expandCommand(command, options);
 }
 

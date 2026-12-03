@@ -1,6 +1,6 @@
 # 0006. Unknown commands, expansion and inline code
 
-- **Status:** accepted, 0.2.0. Script files deferred to 0.2.1.
+- **Status:** accepted, 0.2.0. Python script files are read since the release after it.
 - **Rules:** UNKNOWN-1, UNKNOWN-2, CODE-1, CODE-2, UI-3 ([0001](0001-ground-rules.md))
 
 ## Decision and why
@@ -17,11 +17,24 @@
 - **Inline code is judged by its effects**, the same answer as the shell version,
   whatever the language. Python is parsed with its own `ast`, never run, in an
   isolated interpreter from outside the project.
-- **Script files are not read** until 0.2.1: a file can change between the check
-  and the run, and tying a scan to the file needs its own design. The first case
-  to cover is `python3 /tmp/x.py` the agent just wrote.
+- **Escapes are read as bash reads them.** In double quotes a backslash escapes
+  only `$`, a backtick, `"`, `\` and a newline; an escaped `$` or backtick is
+  text. A `$(` in single quotes still asks: `sh -c` and `eval` run that text.
+- **Python script files are read** as inline code. Allowed only for a regular file
+  of yours, not a link, of bounded size and plain UTF-8, with literal arguments,
+  and no module in its directory that would shadow one it loads. A file written
+  earlier in the same command by a quoted heredoc is judged by that text; any other
+  earlier write means it is not read. python2 is not analyzed.
+- **Check and run.** Calls of one session that run in parallel are checked before
+  any runs, so a scan is refused while another call may be writing in the script's
+  directory, and such a write asks while a scanned run is going. Limit: another
+  process (a child, an earlier background job, you) can still change the file or
+  add a module in between. That is outside an accident guard.
 
 ## Alternatives
+
+- **A model call that reads the script.** Its text can instruct the judge, the race
+  is longer, and the answer can't be tested. ADR 0001 rules a classifier out.
 
 - **Ask whenever something is unresolved.** Prompts on `eval "$(ssh-agent -s)"`
   and most data scripts, naming no harm.

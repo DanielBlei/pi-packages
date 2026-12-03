@@ -78,8 +78,23 @@ describe("projectCommandApprovals", () => {
 });
 
 describe("projectReadApprovals", () => {
-	it("off by default: outside reads offer once/session only", async () => {
-		const sandbox = sandboxed();
+	it("on by default, in every mode: the project option stands before the session one", async () => {
+		for (const mode of ["default", "plan", "auto"]) {
+			const sandbox = sandboxed();
+			const dir = outsideDir(sandbox);
+			const h = await parentOf(sandbox);
+			if (mode !== "default") await h.command("mode", mode);
+			h.answer(/Permission required/, "Yes");
+			await h.tool("read", { path: join(dir, "notes.md") });
+			const options = h.dialogs.at(-1)?.options ?? [];
+			assert.equal(options.findIndex((o) => READ_PROJECT.test(o)), 1, `${mode}: ${options.join(" | ")}`);
+			assert.match(options[2] ?? "", /this session$/);
+			assert.equal(options[3], "Yes, allow reads outside the working directory for this session");
+		}
+	});
+
+	it("off: outside reads offer once/session only", async () => {
+		const sandbox = sandboxed({ projectReadApprovals: false });
 		const dir = outsideDir(sandbox);
 		const h = await parentOf(sandbox);
 		h.answer(/Permission required/, "Yes");

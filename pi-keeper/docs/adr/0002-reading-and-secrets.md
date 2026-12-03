@@ -18,7 +18,9 @@
   directory, only. In another mode it lifts the secret warning alone: an answer
   given in default does not let plan mode run what it would otherwise refuse.
 - Outside reads can be granted per directory, never for `/` or a home ancestor:
-  one answer there would cover nearly everything.
+  one answer there would cover nearly everything. The project option (a reviewed
+  `Read(<dir>/**)` rule) is offered by default, in every mode: it grants reading
+  only, and secrets still ask.
 - A path is judged where it lands (`cd`, `pushd`, `-C`). A remembered or
   project command rule never covers a command run in an unknown or outside
   directory. An approval of the whole command text is not a command
