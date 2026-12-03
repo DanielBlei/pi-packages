@@ -38,8 +38,9 @@ typecheck: ## tsc --noEmit for every package
 	done
 
 .PHONY: lint
-lint: ## Lint every package that has a lint script
+lint: ## Lint and check the format of every package that has the scripts
 	@npm run lint --workspaces --if-present
+	@npm run format:check --workspaces --if-present
 
 ##@ Packaging
 
