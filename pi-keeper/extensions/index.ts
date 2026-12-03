@@ -176,7 +176,6 @@ import {
 	RULE_MESSAGE,
 	RULES_PER_RUN_CAP,
 	type LoadedRulebook,
-	type RulebookRule,
 	type RuleFireRecord,
 } from "./rulebook.ts";
 import { fireText, rulesPanel, rulesText } from "./rules-view.ts";
@@ -199,7 +198,7 @@ import { rulesLine } from "./rules-line.ts";
 import { PARENT_SESSION_ENV, publishGrants, readParentGrants, sweepStaleGrants, withdrawGrants, type SessionGitRules } from "./session-grants.ts";
 import { SessionGrants } from "./session-grant-store.ts";
 import { grantableTool, parseGrantKey, toolCallKey } from "./tool-grants.ts";
-import { findUiRelay, registerUiRelay, type UiRelay, type UiRelaySessionRules } from "./ui-relay.ts";
+import { findUiRelay, registerUiRelay, type UiRelay } from "./ui-relay.ts";
 import {
 	blankLine,
 	commandLines,

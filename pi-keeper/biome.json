@@ -1,0 +1,33 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+	"root": true,
+	"files": { "includes": ["extensions/**/*.ts", "scripts/**/*.ts"] },
+	"formatter": { "indentStyle": "tab", "lineWidth": 140 },
+	"javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
+	"assist": { "enabled": false },
+	"linter": {
+		"rules": {
+			"preset": "recommended",
+			"suspicious": {
+				"noImportCycles": "error",
+				"noControlCharactersInRegex": "off",
+				"noImplicitAnyLet": "off",
+				"noAssignInExpressions": "off",
+				"noShadowRestrictedNames": "off",
+				"useIterableCallbackReturn": "off",
+				"noPrototypeBuiltins": "off",
+				"noTemplateCurlyInString": "off",
+				"noExplicitAny": "off"
+			},
+			"style": { "useImportType": "error", "useTemplate": "off" },
+			"complexity": { "useOptionalChain": "off", "noUselessEscapeInRegex": "off" },
+			"correctness": {
+				"noUnusedImports": "error",
+				"noUnusedVariables": "off",
+				"noUnusedFunctionParameters": "off",
+				"noVoidTypeReturn": "off",
+				"noEmptyCharacterClassInRegex": "off"
+			}
+		}
+	}
+}

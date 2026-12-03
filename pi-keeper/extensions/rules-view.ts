@@ -12,7 +12,7 @@
  * (tests/unit/rules-view.test.ts). The component adds only key handling.
  */
 
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import { withDialogLock } from "./dialog-lock.ts";
 import type { RulebookRule } from "./rulebook.ts";
