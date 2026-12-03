@@ -4,10 +4,6 @@ import { lstatSync } from "node:fs";
 import { SHELLS } from "../modes/command-names.ts";
 import { isInsideScratch, type Scratch, type Segment } from "./paths.ts";
 
-// ---------------------------------------------------------------------------
-// Tokenizer
-// ---------------------------------------------------------------------------
-
 /**
  * True when the text holds a `$(` or backtick that is not escaped. A quoted one counts too: `sh -c`, `eval` and the
  * like run it, and bash joins a continued line first (`$\⏎(`). After an odd number of backslashes it is text, whatever the quotes around it.

@@ -74,10 +74,6 @@ export function extractStdinFeeds(command: string): { text: string; feeds: Stdin
 	return { text, feeds };
 }
 
-// ---------------------------------------------------------------------------
-// Prefix stripping (env assignments, wrappers)
-// ---------------------------------------------------------------------------
-
 export const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=/;
 
 /** Reserved words that can precede a command (stripped in loose mode). */

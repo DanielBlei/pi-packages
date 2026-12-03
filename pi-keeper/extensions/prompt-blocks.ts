@@ -35,8 +35,6 @@ import type { ModeName } from "./modes/table.ts";
 export function estimateTokens(text: string): number {
 	return Math.ceil(text.length / 4);
 }
-
-/** `customType` of the mode message. */
 export const MODE_MESSAGE = "pi-keeper-mode";
 /** `customType` of the user-rules message. */
 export const RULES_MESSAGE = "pi-keeper-rules";

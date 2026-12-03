@@ -3,7 +3,7 @@
 /** Tool name in a rule that matches every tool (only with a matcher that narrows it). */
 export const ANY_TOOL = "*";
 
-/** Tool that ends plan mode (registered in index.ts). */
+/** Tool that ends plan mode (registered in keeper/exit-plan-tool.ts). */
 export const EXIT_PLAN_TOOL = "exit_plan_mode";
 
 /**
@@ -27,7 +27,7 @@ export const SUBAGENT_TOOL = "subagent";
  *
  * Its input carries what the parent runs after the child stops: the child's
  * `gate` and `acceptance.verify` shell commands (`commands`) and the file the
- * child's `output` writes (`output`). The gate (index.ts, `decide`) judges
+ * child's `output` writes (`output`). The gate (keeper/subject.ts, `decide`) judges
  * each of them with the mode's own bash and write rules.
  */
 export const SUBAGENT_LAUNCH_TOOL = "subagent_launch";

@@ -30,7 +30,7 @@
  * child also deletes any stale reply before filing. That defeats blind
  * pre-creation and stale reuse. It is not a defence against an active
  * same-uid forger: that boundary is that `<agentDir>/**` is a protected path
- * for the child's tools (isProtectedPath in utils.ts), so a child's tool calls
+ * for the child's tools (isProtectedPath in bash/paths.ts), so a child's tool calls
  * cannot write here. The parent in turn trusts nothing in a request beyond
  * the tool call, which it re-judges with its own rules and grants.
  *
@@ -67,7 +67,6 @@ const REASONS: readonly string[] = ["parent-session-ended", "asks-turned-off", "
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOOL_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
-// eslint-disable-next-line no-control-regex
 // control characters plus line/paragraph separators, zero-width and bidi marks/overrides/isolates
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
 const NONCE = /^[0-9a-f]{32}$/;
@@ -103,7 +102,6 @@ export interface AskCancel {
 export interface TakenEntry {
 	/** The parent's own clock when it claimed the request; the TTL runs from here. */
 	receivedAt: number;
-	/** The request's nonce, echoed in the reply. */
 	nonce: string;
 	/** A reply was written (or the request was dropped); no longer pending. */
 	answered: boolean;

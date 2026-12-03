@@ -109,7 +109,6 @@ function paintCommand(theme: Pick<Theme, "fg">, preview: { text: string; lang?: 
 	const lang = preview.lang ?? "bash";
 	const color = resolvedCommandColors();
 	if (color === "shell-highlight") return paintShellLines(theme, preview.text, lang).join("\n");
-	// builtin-syntax keeps pi's highlighter alone
 	if (color === "builtin-syntax") return highlightCode(preview.text, lang).join("\n");
 	return theme.fg(color, preview.text);
 }

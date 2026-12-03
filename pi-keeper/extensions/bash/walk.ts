@@ -25,10 +25,6 @@ import { findRoots, lexLine } from "./lexer.ts";
 import { expandOldTar } from "./option-targets.ts";
 import { inGrantedRepo, projectFiles } from "./git-repos.ts";
 
-// ---------------------------------------------------------------------------
-// Where each command runs: the one directory model every check uses
-// ---------------------------------------------------------------------------
-
 /** A directory a command may run in; undefined when it can't be known. */
 export type Dir = string | undefined;
 

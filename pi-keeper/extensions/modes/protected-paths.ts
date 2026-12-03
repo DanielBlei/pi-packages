@@ -3,7 +3,7 @@
 /**
  * Protected paths (ask in auto). Directories match any path segment;
  * files match the basename. `~/.pi/agent` (pi's own settings, extensions,
- * sessions) is protected separately in utils.ts, except the plan file.
+ * sessions) is protected separately in bash/paths.ts, except the plan file.
  */
 export const PROTECTED_DIRS = new Set([".git", ".husky", ".vscode", ".idea", ".devcontainer", ".pi"]);
 

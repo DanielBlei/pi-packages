@@ -6,6 +6,9 @@
  * wins (deny > ask > allow), so an allow rule can never
  * override a dangerous-command ask or the global privilege deny. When no
  * rule matches, the mode's fallback applies.
+ *
+ * The code is in rules/. This file re-exports it: scripts/replay.ts loads this
+ * path from every tree it compares, older ones included.
  */
 
 export {

@@ -769,7 +769,6 @@ export function createAsk({
 		}
 		const remembered = commandAnswer(answer);
 		if (remembered !== undefined) return remembered.block;
-		// No, Esc, or aborted
 		report("reject");
 		// a background child's No ends that call only: it has no run of the parent's to stop
 		if (subject.remote === undefined) runState.rejectedThisRun = true;

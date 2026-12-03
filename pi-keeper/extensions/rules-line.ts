@@ -1,6 +1,6 @@
 /**
  * The rules line: the user's own rules in effect, appended to the parent's
- * and every child's prompt (index.ts, before_agent_start). The mode prompt
+ * and every child's prompt (keeper/session-events.ts, before_agent_start). The mode prompt
  * and the lane line describe the mode; this line names the user data on top
  * of it: the project's allow/ask/deny entries and `Read(<dir>/**)` dirs
  * (.pi/settings.local.json) and what the user granted this session.

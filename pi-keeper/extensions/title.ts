@@ -41,8 +41,6 @@ export interface DialogTitle {
 export function seg(text: string, style: TitleStyle = "text", lang?: string): TitleSegment {
 	return { text: sanitizeForTerminal(text), style, ...(lang === undefined ? {} : { lang }) };
 }
-
-/** A blank title line. */
 export function blankLine(): TitleLine {
 	return [];
 }

@@ -51,7 +51,6 @@ export interface Rule {
 }
 
 export interface ModeRules {
-	/** Action when no rule matches. */
 	fallback: Action;
 	rules: Rule[];
 }

@@ -42,7 +42,7 @@ export interface ParsedFetchHost {
 export interface ParsedVerbatim {
 	/** The entry as written, trimmed. */
 	text: string;
-	/** The command text (trimmed), compared as verbatimKey (rules.ts). */
+	/** The command text (trimmed), compared as verbatimKey (rules/calls.ts). */
 	command: string;
 }
 
@@ -72,7 +72,7 @@ export interface ParsedRules {
 	warnings: string[];
 }
 
-/** Rules in effect for decisions (see rules.ts). */
+/** Rules in effect for decisions (see rules/evaluate.ts). */
 export interface ProjectPermissions {
 	/** Trusted allow rules only: prefixes plus exact commands. */
 	/** `verbatim`: trusted BashExact command texts (absent in hand-built permissions: read as none). */
@@ -188,12 +188,6 @@ export function parseVerbatim(entry: string): ParsedVerbatim | { error: string }
 export function verbatimRuleFor(command: string): string {
 	return `BashExact(${command.trim()})`;
 }
-
-// ---------------------------------------------------------------------------
-// Parsing
-// ---------------------------------------------------------------------------
-
-/** Parse one rule entry, or return why it was rejected. */
 export function parseRule(entry: string, list: RuleList): ParsedRule | { error: string } {
 	const m = /^Bash\(([\s\S]*)\)$/.exec(entry.trim());
 	if (m === null) return { error: "not of the form Bash(<command>) or Bash(<command> *)" };
@@ -298,10 +292,6 @@ export function parseRules(json: unknown): ParsedRules {
 	return out;
 }
 
-// ---------------------------------------------------------------------------
-// Matching (ask / deny)
-// ---------------------------------------------------------------------------
-
 /**
  * A prefix rule matches a command's tokens from the start, skipping flags
  * and their values between the rule's tokens (`git -C x push` matches
@@ -349,10 +339,6 @@ export function compilePermissions(rules: ParsedRules, allowActive: boolean, bro
 		...(broken === undefined ? {} : { broken }),
 	};
 }
-
-// ---------------------------------------------------------------------------
-// Workflow commands (prompt templates)
-// ---------------------------------------------------------------------------
 
 /**
  * The `Bash(...)` grants of a prompt template's `allowed-tools` frontmatter:

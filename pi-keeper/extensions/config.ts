@@ -12,7 +12,7 @@
  * grant itself tools. Names are exact (no wildcards). The shell and file
  * writers, `exit_plan_mode`, and the two tools that front other tools (`mcp`
  * runs any MCP sub-tool, `subagent` launches agents) can never be listed:
- * they are rejected here with a warning, and rules.ts ignores them whatever
+ * they are rejected here with a warning, and the rules ignore them whatever
  * this says.
  *
  * `subagentsFollowAuto` (default true) runs subagents of an auto-mode parent in

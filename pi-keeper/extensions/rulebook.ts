@@ -4,7 +4,7 @@
  * A rule lives in a Markdown file with a small frontmatter block: a one-line
  * `description`, one regex `condition`, and a body that is the correction. The
  * body never enters the prompt, so a rule costs no context until it matches the
- * model's finished answer (`turn_end` in index.ts). This is the point of the
+ * model's finished answer (`turn_end` in keeper/session-events.ts). This is the point of the
  * module: the contract and the mode prompts are paid for on every request and
  * dilute as they grow; a rule is paid for once, on the turn it catches.
  *
@@ -15,7 +15,7 @@
  * deliver ONE hidden correction, record the fire, never interrupt the stream
  * and never touch a tool call.
  *
- * Deliberately free of pi types and of pi imports (like project-rules.ts), so
+ * Deliberately free of pi types and of pi imports (like project-rules/), so
  * every rule in it is unit-tested with plain strings and temp dirs. That is also
  * why the frontmatter is split by hand instead of with pi's YAML parser: v1
  * accepts one flat `key: value` per line and one condition per rule.
@@ -63,7 +63,7 @@ export const RULE_BODY_CAP = 1_200;
  */
 export const RULE_TEXT_CAP = 4_000;
 
-/** How many fires in one run may ask for a continuation (see index.ts turn_end). */
+/** How many fires in one run may ask for a continuation (see keeper/session-events.ts turn_end). */
 export const RULES_PER_RUN_CAP = 2;
 
 /** One parsed rule. */

@@ -48,8 +48,6 @@ export interface CoverSource {
 	prefixes: readonly (readonly string[])[];
 	exact: readonly (readonly string[])[];
 }
-
-/** What `approvalBreakdown` says about a command. */
 export interface ApprovalBreakdown {
 	/** Simple commands that still need approval, with why. `segment` is "" when the whole command is the problem (unparseable). */
 	needs: { segment: string; reason: string }[];
@@ -210,8 +208,6 @@ export function readOnlyBlockers(
 	if (changesDirWithGit) reasons.add(CD_GIT_REASON);
 	return [...reasons].slice(0, limit);
 }
-
-/** True when the command is read-only (see readOnlyBlockers). */
 export function isReadOnlyCommand(
 	command: string,
 	cwd?: string,

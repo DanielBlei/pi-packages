@@ -1,6 +1,6 @@
 /**
  * The lane line: a short, concrete statement of what THIS subagent child can
- * and cannot do, appended to the child prompt (index.ts, before_agent_start).
+ * and cannot do, appended to the child prompt (keeper/session-events.ts, before_agent_start).
  *
  * The split, locked by tests/unit/child-prompts.test.ts and
  * tests/integration/child-lanes.test.ts:

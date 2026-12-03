@@ -6,10 +6,6 @@ import { dirname, join, resolve, sep } from "node:path";
 import { countWork } from "../perf.ts";
 import { RULES_FILE } from "./parse.ts";
 
-// ---------------------------------------------------------------------------
-// Files
-// ---------------------------------------------------------------------------
-
 /** Nearest ancestor of `cwd` with a `.git` entry (file or directory), else `cwd`. */
 export function findProjectRoot(cwd: string): string {
 	let dir = resolve(cwd);

@@ -13,8 +13,8 @@
  *            the model calls exit_plan_mode to ask for approval
  *
  * Privilege escalation (sudo, su, doas, ...) is denied in every mode.
- * Rules and command lists live in modes.ts; evaluation in rules.ts;
- * command analysis in utils.ts.
+ * Rules and command lists live in modes/; evaluation in rules/;
+ * command analysis in bash/.
  *
  * The model is kept mode-aware by a hidden mode message in the conversation
  * (prompts/<mode>.md, the plan file line, the user's rules, the lane hint),

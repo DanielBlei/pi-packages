@@ -2,10 +2,6 @@
 
 import { CHECKSUM_COMMANDS, PROGRAM_FLAGS, WRITE_FLAGS, type FlagSpec } from "../modes/write-flags.ts";
 
-// ---------------------------------------------------------------------------
-// Read-only detection
-// ---------------------------------------------------------------------------
-
 /** The first arg that makes `root` write, execute, or hang (WRITE_FLAGS). */
 export function writeFlag(root: string, args: string[], table: Record<string, FlagSpec> = WRITE_FLAGS): string | undefined {
 	const spec = Object.hasOwn(table, root) ? table[root] : undefined;

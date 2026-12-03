@@ -24,10 +24,6 @@ export function nestedScripts(unit: readonly string[]): string[] {
 	return scripts;
 }
 
-// ---------------------------------------------------------------------------
-// Deny / ask detection
-// ---------------------------------------------------------------------------
-
 /**
  * Every simple command in `command`, prefix-stripped (loose), including
  * commands inside `sh -c '<script>'` and `eval ...`. Falls back to a loose

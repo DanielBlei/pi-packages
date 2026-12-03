@@ -95,8 +95,6 @@ export function createModes({
 			if (delivery !== undefined) pi.sendMessage(delivery, { deliverAs: "steer" });
 		}
 	}
-
-	/** The mode after the current one in the cycle. */
 	function nextMode(): ModeName {
 		return MODE_CYCLE[(MODE_CYCLE.indexOf(modeState.current) + 1) % MODE_CYCLE.length];
 	}

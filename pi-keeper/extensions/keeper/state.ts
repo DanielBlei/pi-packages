@@ -23,7 +23,7 @@ export interface CrossSessionState {
 	 * The system prompt of the current run, captured in `before_agent_start` (a
 	 * run can rebuild it). Its `<available_skills>` block names the skill files
 	 * the model was told to read, so those directories are readable
-	 * (`skillDirsFromPrompt`, `utils.ts`). Undefined outside a run: a read then
+	 * (`skillDirsFromPrompt`, `bash/outside-reads.ts`). Undefined outside a run: a read then
 	 * falls back to `ctx.getSystemPrompt()` once.
 	 */
 	runSystemPrompt: string | undefined;
@@ -120,8 +120,6 @@ export interface RunState {
 	/** `allowed-tools` grants of the workflow command (prompt template) now running; cleared at agent_end and on the next user input. */
 	commandGrant: { name: string; rules: ParsedRule[] } | undefined;
 }
-
-/** What the user granted for the session. */
 export interface GrantedState {
 	/** This session's command, read and fetch grants; see session-grant-store.ts. */
 	readonly grants: SessionGrants;
@@ -137,8 +135,6 @@ export interface PublicationState {
 	/** Parent only: this session's cwd, shared with children as their anchor (child-cwd.ts). */
 	cwd: string | undefined;
 }
-
-/** The scratch dir of the session. */
 export interface ScratchState {
 	/** This session's scratch dir, created on first need and kept after exit; a new session gets a new one. */
 	dir: string | undefined;
