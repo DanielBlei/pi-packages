@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { withDialogLock } from "./dialog-lock.ts";
 import { paintShellLines, styleTitleLine, wantsShellHighlight } from "./dialog.ts";
-import { MODES } from "./modes.ts";
+import { MODES } from "./modes/table.ts";
 import { sanitizeForTerminal } from "./preview.ts";
 import { blankLine, dialogTitle, seg, type TitleSegment } from "./title.ts";
 

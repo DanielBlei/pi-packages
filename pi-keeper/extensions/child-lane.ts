@@ -18,7 +18,7 @@
  * Free of pi types so it is testable (like config.ts).
  */
 
-import type { ChildMode } from "./modes.ts";
+import type { ChildMode } from "./modes/prompts.ts";
 
 /** Tools that change things; the lane line names the ones the child has. */
 const MUTATION_TOOLS = ["edit", "write", "bash", "powershell"] as const;

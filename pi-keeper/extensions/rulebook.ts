@@ -23,8 +23,8 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { RULE_WARNING } from "./modes.ts";
-import { findProjectRoot, sha256 } from "./project-rules.ts";
+import { RULE_WARNING } from "./modes/prompts.ts";
+import { findProjectRoot, sha256 } from "./project-rules/files.ts";
 
 /** `customType` of the hidden correction. Never shown in the transcript. */
 export const RULE_MESSAGE = "pi-keeper-rule";

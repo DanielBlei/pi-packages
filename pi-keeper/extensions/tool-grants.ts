@@ -21,7 +21,7 @@
  */
 
 import { UNLISTABLE_TOOLS } from "./config.ts";
-import { BUILTIN_SEARCH_TOOLS, CHILD_PROTOCOL_TOOLS, LAUNCH_TOOLS, READ_TOOLS } from "./modes.ts";
+import { BUILTIN_SEARCH_TOOLS, CHILD_PROTOCOL_TOOLS, LAUNCH_TOOLS, READ_TOOLS } from "./modes/tool-names.ts";
 
 /** The gateway tool's own name. */
 export const MCP_GATEWAY = "mcp";

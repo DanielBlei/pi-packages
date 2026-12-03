@@ -22,7 +22,9 @@
  * entry). index.ts compares against the branch to decide; nothing is persisted.
  */
 
-import { CONTRACT, RTK_INSTALLED, searchHint, type ModeName } from "./modes.ts";
+import { CONTRACT } from "./modes/prompts.ts";
+import { RTK_INSTALLED, searchHint } from "./modes/hints.ts";
+import type { ModeName } from "./modes/table.ts";
 
 /**
  * A rough token count for prompt text, for `scripts/prompt-weight.ts` and its cap

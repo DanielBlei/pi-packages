@@ -24,7 +24,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { findProjectRoot } from "./project-rules.ts";
+import { findProjectRoot } from "./project-rules/files.ts";
 
 function real(path: string): string {
 	try {

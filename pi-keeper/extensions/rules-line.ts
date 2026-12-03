@@ -13,8 +13,9 @@
  * Free of pi types so it is testable (like child-lane.ts).
  */
 
-import { GLOBAL_RULES, MODES, type ChildMode } from "./modes.ts";
-import type { ProjectPermissions } from "./project-rules.ts";
+import { GLOBAL_RULES, MODES } from "./modes/table.ts";
+import type { ChildMode } from "./modes/prompts.ts";
+import type { ProjectPermissions } from "./project-rules/parse.ts";
 import type { UiRelaySessionRules } from "./ui-relay.ts";
 
 /** Entries named before the rest is summed up as "+N more": keeps the prompt short. */
