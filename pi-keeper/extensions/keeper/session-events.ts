@@ -1,0 +1,387 @@
+/** Events of the session and its runs. */
+
+import {
+	type ExtensionContext,
+	parseFrontmatter,
+	type SessionBoundaryDraft,
+	getAgentDir,
+	type ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
+import { readFileSync } from "node:fs";
+import { CHILD_PROMPTS, type ChildMode } from "../modes/prompts.ts";
+import { isThinkingLevel } from "../thinking.ts";
+import { childTail, contractSection } from "../prompt-blocks.ts";
+import { patternString } from "../rules/why.ts";
+import { parseAllowedTools } from "../project-rules/parse.ts";
+import {
+	matchRules,
+	RULE_MESSAGE,
+	correctionText,
+	ruleKey,
+	type RuleFireRecord,
+	RULE_FIRED_ENTRY,
+	RULES_PER_RUN_CAP,
+	firedFromBranch,
+	ensureUserRuleDir,
+} from "../rulebook.ts";
+import { recordRuleFire } from "../rule-fires.ts";
+import { canAskParent } from "../remote-relay.ts";
+import { setPreviewTextColor } from "../dialog.ts";
+import { loadConfig, CONFIG_FILE } from "../config.ts";
+import { withdrawGrants, sweepStaleGrants } from "../session-grants.ts";
+import { findUiRelay } from "../ui-relay.ts";
+import { logSession } from "../telemetry.ts";
+import { sanitizeForTerminal } from "../preview.ts";
+import { assistantText } from "./shared.ts";
+import type {
+	CrossSessionState,
+	ModeState,
+	AsksState,
+	ProjectRulesState,
+	RulebookState,
+	ScratchState,
+	GrantedState,
+	PublicationState,
+	RunState,
+	CallsState,
+	SettingsState,
+} from "./state.ts";
+import type { LoadedRulebook } from "../rulebook.ts";
+import type { ThinkingLevelName } from "../thinking.ts";
+import type { Delivery } from "../prompt-blocks.ts";
+
+export interface SessionEventsDeps {
+	crossSession: Pick<CrossSessionState, "runSystemPrompt" | "parentThinking">;
+	PROMPT_VERSION: string;
+	pi: ExtensionAPI;
+	childMode: ChildMode | undefined;
+	modeState: Pick<ModeState, "current" | "note" | "workingMessageSet">;
+	asksState: AsksState;
+	projectRulesState: Pick<ProjectRulesState, "ignoredKey" | "approvedKey" | "warnedKey">;
+	rulebookState: RulebookState;
+	scratchState: ScratchState;
+	grantState: GrantedState;
+	publicationState: PublicationState;
+	runState: RunState;
+	callsState: Pick<CallsState, "callNotes">;
+	settingsState: Pick<SettingsState, "config" | "hintsCache">;
+	scratchLine: () => string;
+	laneLine: (ctx: ExtensionContext) => string;
+	reviewProject: (ctx: ExtensionContext) => Promise<void>;
+	syncRulebook: (ctx: { cwd: string }) => LoadedRulebook;
+	reviewRules: (ctx: ExtensionContext) => Promise<void>;
+	syncGrants: () => void;
+	currentThinkingLevel: (ctx: ExtensionContext) => ThinkingLevelName | undefined;
+	applyChildThinking: (ctx: ExtensionContext) => void;
+	syncRelay: (ctx: ExtensionContext) => void;
+	startAsks: (ctx: ExtensionContext) => void;
+	stopAsks: (reason?: "asks-turned-off") => void;
+	modeMessageText: () => string;
+	rulesMessageText: (ctx: ExtensionContext) => string;
+	currentDelivery: (ctx: ExtensionContext) => Delivery | undefined;
+	clearFlash: (ctx: ExtensionContext) => void;
+	restoreState: (ctx: ExtensionContext) => void;
+	offerCcExtensionsFix: (ctx: ExtensionContext) => Promise<void>;
+}
+
+export function registerSessionEvents({
+	crossSession,
+	PROMPT_VERSION,
+	pi,
+	childMode,
+	modeState,
+	asksState,
+	projectRulesState,
+	rulebookState,
+	scratchState,
+	grantState,
+	publicationState,
+	runState,
+	callsState,
+	settingsState,
+	scratchLine,
+	laneLine,
+	reviewProject,
+	syncRulebook,
+	reviewRules,
+	syncGrants,
+	currentThinkingLevel,
+	applyChildThinking,
+	syncRelay,
+	startAsks,
+	stopAsks,
+	modeMessageText,
+	rulesMessageText,
+	currentDelivery,
+	clearFlash,
+	restoreState,
+	offerCcExtensionsFix,
+}: SessionEventsDeps) {
+	// The system prompt gets one thing from us and it never changes: the mode-independent
+	// contract (prompts/contract.md). pi renders its prompt from named sections and appends a
+	// delta when a section differs, so a varying section would still be a prefix change — and
+	// a prefix change flushes the prompt cache and, behind some gateways, fails every
+	// later request of a session with signed thinking (docs/adr/0008). Everything that
+	// varies travels as a hidden message instead: the mode text (applyMode steers it
+	// mid-run), the user's rules, the plan file, the lane hint.
+	// pi fires this once per submitted prompt, not per turn and not after a compaction.
+	pi.on("before_agent_start", async (event, ctx) => {
+		// The rules file may have changed (the model can edit it): review again
+		await reviewProject(ctx);
+		// A new user prompt starts a new run: earlier rejections no longer apply
+		runState.rejectedThisRun = false;
+		rulebookState.runFires = 0;
+		// A project rulebook file needs the same one-time review as its permission rules
+		await reviewRules(ctx);
+		// The skills the prompt names (the parent's and a child's inherited catalog) are
+		// readable for this run, and for any child launched from it
+		crossSession.runSystemPrompt = event.systemPrompt;
+		if (childMode === undefined) {
+			// the level a child should follow can change between runs (model switch, Alt+T)
+			const level = currentThinkingLevel(ctx);
+			if (level !== undefined && level !== crossSession.parentThinking) {
+				crossSession.parentThinking = level;
+				syncGrants();
+			}
+		}
+		if (childMode !== undefined) {
+			// a parent that raised its level after this child started still reaches it (subagent-thinking)
+			applyChildThinking(ctx);
+			// A child's mode is fixed and its lane line says what a gated call ends in, so its text
+			// stays in the prompt and in front of the agent's own instructions (real runs read it
+			// there). A forced prompt replaces the whole prompt, so no section is set: only the
+			// rules — which move with the parent's grants — arrive as a message.
+			const prompt = [CHILD_PROMPTS[childMode], laneLine(ctx), scratchLine(), childTail()].filter((part) => part !== "").join("\n\n");
+			const delivery = currentDelivery(ctx);
+			return { systemPrompt: `${prompt}\n\n${event.systemPrompt}`, ...(delivery === undefined ? {} : { message: delivery }) };
+		}
+		if (settingsState.config.modeInstructions === "prompt") {
+			// Escape hatch (7-14B models follow rules better in the system prompt): the old
+			// placement, paid for with a prompt change on every switch. The text is composed
+			// fresh every time, not from the delivery tracking: a mid-run steer (applyMode)
+			// lands in the branch and would otherwise read as "already delivered".
+			event.systemPromptOptions.sections.pi_keeper = [contractSection("prompt"), modeMessageText(), rulesMessageText(ctx)]
+				.filter((part) => part !== "")
+				.join("\n\n");
+			return;
+		}
+		// The one constant thing we add to pi's prompt: the mode-independent contract. Everything
+		// that varies — the mode text, the plan file, the user's rules — is a message below.
+		event.systemPromptOptions.sections.pi_keeper = contractSection();
+		const delivery = currentDelivery(ctx);
+		return delivery === undefined ? undefined : { message: delivery };
+	});
+
+	// A compaction can summarize the mode message away (a custom message is a valid cut point;
+	// the system prompt is not — pi snapshots it into the compaction entry). While the agent runs
+	// we steer the text back so the retry sees it; an idle compaction is caught by the branch
+	// check on the next prompt.
+	pi.on("session_compact", async (_event, ctx) => {
+		// prompt placement: the text is in the system prompt, which a compaction keeps
+		if (childMode === undefined && settingsState.config.modeInstructions === "prompt") return;
+		const delivery = currentDelivery(ctx);
+		if (delivery !== undefined && !ctx.isIdle()) pi.sendMessage(delivery, { deliverAs: "steer" });
+	});
+
+	// A steer or follow-up from the user (also while streaming) ends the
+	// "rejected: wait for instructions" state. Input sent by extensions doesn't.
+	pi.on("input", async (event, ctx) => {
+		if (event.source !== "extension") {
+			runState.rejectedThisRun = false;
+			// Input queued while a run is active belongs to that run: it neither ends nor starts a grant
+			if (event.streamingBehavior === undefined) {
+				runState.commandGrant = undefined;
+				startWorkflowGrant(event.text, ctx);
+			}
+		}
+		return { action: "continue" as const };
+	});
+
+	/**
+	 * `/name args` where `name` is a prompt template, or `/skill:name args`
+	 * where the skill's `SKILL.md` has `allowed-tools` frontmatter: its Bash
+	 * grants cover the run that follows (default mode). Fail closed: any
+	 * problem reading the file means no grants.
+	 */
+	function startWorkflowGrant(text: string, ctx: ExtensionContext): void {
+		const name = /^\/(\S+)/.exec(text.trim())?.[1];
+		if (name === undefined) return;
+		const commands = pi.getCommands();
+		// an extension command of that name runs instead of the template or skill
+		if (commands.some((c) => c.name === name && c.source === "extension")) return;
+		const command = commands.find((c) => c.name === name && (c.source === "prompt" || c.source === "skill"));
+		if (command === undefined) return;
+		try {
+			const { frontmatter } = parseFrontmatter(readFileSync(command.sourceInfo.path, "utf8"));
+			const { rules, warnings } = parseAllowedTools(frontmatter["allowed-tools"]);
+			if (warnings.length > 0 && ctx.hasUI) ctx.ui.notify(sanitizeForTerminal(`/${name}: allowed-tools ${warnings.join("; ")}`), "warning");
+			if (rules.length === 0) return;
+			runState.commandGrant = { name, rules };
+			if (ctx.hasUI) {
+				const shown = rules.map((r) => patternString(r.tokens, r.exact)).join(", ");
+				ctx.ui.notify(
+					sanitizeForTerminal(
+						`/${name} may run without asking during this run: ${shown}${modeState.current === "default" ? "" : " (applies in default mode only)"}`,
+					),
+					"info",
+				);
+			}
+		} catch {
+			// unreadable template or skill: no grants
+		}
+	}
+
+	// The grants last for one run
+	pi.on("agent_end", async (_event, ctx) => {
+		runState.commandGrant = undefined;
+		// the run is over: background approvals that waited for it may open now
+		if (asksState.server !== undefined) {
+			asksState.ctx = ctx;
+			asksState.server.runEnded();
+		}
+	});
+
+	pi.on("mcp_servers_change", async () => {
+		settingsState.hintsCache = new Map();
+	});
+
+	// The rulebook (rulebook.ts). `turn_end` is the one hook that carries the model's
+	// finished answer for a turn and lets us append entries atomically: the hidden
+	// correction and the fired record land together, in order, and the model's next
+	// request sees the correction. Nothing is interrupted — the turn is already done,
+	// no tool call is touched — which is the warn-only promise.
+	//
+	// It terminates: the fired set only grows and a rule fires once per session, so
+	// each rule can ask for at most one continuation. The continuation is also
+	// skipped when the turn had tool results (the run goes on anyway, and the draft is
+	// already in the next request) and past RULES_PER_RUN_CAP fires in one run.
+	pi.on("turn_end", async (event, ctx) => {
+		if (childMode !== undefined || event.outcome !== "completed") return;
+		const text = assistantText(event.message);
+		if (text === "") return;
+		const book = syncRulebook(ctx);
+		const fired = matchRules(book.rules, text, rulebookState.fired);
+		if (fired.length === 0) return;
+		const at = new Date().toISOString();
+		const entries: SessionBoundaryDraft[] = [
+			...event.entries,
+			{
+				type: "custom_message",
+				customType: RULE_MESSAGE,
+				content: correctionText(fired),
+				display: false,
+				details: { rules: fired.map(ruleKey) },
+			},
+		];
+		for (const rule of fired) {
+			// marking before the return keeps a retry of this turn from firing it twice
+			rulebookState.fired.add(ruleKey(rule));
+			recordRuleFire(getAgentDir(), ctx.cwd, rule.kind, ruleKey(rule)); // the lifetime count; a failed save never fails the fire
+			const data: RuleFireRecord = { rule: ruleKey(rule), kind: rule.kind, description: rule.description, at };
+			entries.push({ type: "custom", customType: RULE_FIRED_ENTRY, data });
+		}
+		const cont = event.toolResults.length === 0 && rulebookState.runFires < RULES_PER_RUN_CAP;
+		if (cont) rulebookState.runFires++;
+		return { entries, continue: cont };
+	});
+
+	// A parent's level change reaches its children at their next run (subagent-thinking: follow):
+	// publishing it also refreshes the relay an in-process child reads live.
+	pi.on("thinking_level_select", async (event, ctx) => {
+		if (childMode !== undefined) return;
+		crossSession.parentThinking = isThinkingLevel(event.level) ? event.level : currentThinkingLevel(ctx);
+		syncGrants();
+	});
+
+	pi.on("session_start", async (_event, ctx) => {
+		grantState.edits = false; // /new and /resume start without it
+		runState.commandGrant = undefined;
+		modeState.note = ""; // a re-entry or plan-file note belongs to the session that switched
+		// rules already fired on this branch stay fired: a resume or a fork must not repeat a correction
+		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
+		rulebookState.runFires = 0;
+		rulebookState.reviewKey = undefined;
+		rulebookState.ignoredKey = undefined;
+		rulebookState.warnedKey = undefined;
+		rulebookState.approved.clear();
+		projectRulesState.ignoredKey = undefined;
+		projectRulesState.approvedKey = undefined;
+		projectRulesState.warnedKey = undefined;
+		if (childMode === undefined) {
+			ensureUserRuleDir(getAgentDir()); // an updated install gets the rules folder and the example too
+			// session grants end with the session. The guard is defensive: a child's grants come
+			// from the parent through the relay, and a child holds none of its own to clear
+			grantState.grants.reset();
+		}
+		settingsState.hintsCache = new Map();
+		callsState.callNotes.clear();
+		scratchState.dir = undefined; // ...and with a fresh scratch dir (the old one is left on disk)
+		settingsState.config = loadConfig(getAgentDir());
+		setPreviewTextColor(settingsState.config.commandColors);
+		if (ctx.hasUI && settingsState.config.warnings.length > 0)
+			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ${CONFIG_FILE}:\n${settingsState.config.warnings.join("\n")}`), "warning");
+		// scheduled, not awaited: session_start returns first, and the dialog opens once startup has settled
+		if (childMode === undefined && ctx.hasUI) setTimeout(() => void offerCcExtensionsFix(ctx).catch(() => undefined), 0);
+		// once per session, not per event: what a later comparison needs and what never changes mid-session
+		logSession(pi, { model: ctx.model === undefined ? null : `${ctx.model.provider}/${ctx.model.id}`, promptVersion: PROMPT_VERSION });
+		restoreState(ctx);
+		syncRelay(ctx);
+		startAsks(ctx);
+		// whether this child's asks go to its parent's mailbox: decided once, so the lane line below stays constant
+		asksState.parentAsks = childMode !== undefined && findUiRelay() === undefined && canAskParent(settingsState.config, getAgentDir());
+		if (childMode !== undefined) {
+			// Freeze a child's composed prompt before its first run: the lane line is derived from
+			// the relay and the live tool list, so a late answer would change its prompt between
+			// runs — a prefix change in the child's own session.
+			laneLine(ctx);
+			scratchLine();
+		}
+		if (childMode === undefined) {
+			// grants are per session: a switch withdraws the old session's snapshot
+			const id = ctx.sessionManager.getSessionId();
+			if (publicationState.sessionId !== undefined && publicationState.sessionId !== id)
+				withdrawGrants(getAgentDir(), publicationState.sessionId);
+			publicationState.sessionId = id;
+			publicationState.cwd = ctx.cwd;
+			publicationState.published = undefined;
+			crossSession.parentThinking = currentThinkingLevel(ctx);
+			sweepStaleGrants(getAgentDir());
+			syncGrants();
+		}
+		applyChildThinking(ctx);
+		await reviewProject(ctx);
+		await reviewRules(ctx);
+	});
+
+	pi.on("session_tree", async (_event, ctx) => {
+		modeState.note = ""; // a note from the branch we just left must not reach the next mode block
+		// the fired records of the branch we switched to, not the one we left
+		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
+		restoreState(ctx);
+		syncRelay(ctx);
+		if (asksState.server !== undefined) asksState.ctx = ctx; // pi's context goes stale after a switch
+		await reviewProject(ctx);
+		await reviewRules(ctx);
+	});
+
+	// Children of a session that is gone must not keep loading this extension
+	pi.on("session_shutdown", async (_event, ctx) => {
+		clearFlash(ctx);
+		if (modeState.workingMessageSet && ctx.hasUI) {
+			try {
+				ctx.ui.setWorkingMessage();
+			} catch {
+				// a stale context; the row is gone with it
+			}
+		}
+		modeState.workingMessageSet = false;
+		asksState.bridge?.dispose();
+		asksState.bridge = undefined;
+		asksState.relayReg?.dispose();
+		asksState.relayReg = undefined;
+		stopAsks();
+		if (publicationState.sessionId !== undefined) withdrawGrants(getAgentDir(), publicationState.sessionId);
+		publicationState.sessionId = undefined;
+		publicationState.published = undefined;
+	});
+}
