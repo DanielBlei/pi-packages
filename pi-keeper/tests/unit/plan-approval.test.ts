@@ -5,13 +5,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { asPlanDetails, PlanView, planHeaderText, selectPlanAction, type PlanChoice, type PlanDetails } from "../../extensions/plan-approval.ts";
+import {
+	asPlanDetails,
+	PlanView,
+	planHeaderText,
+	selectPlanAction,
+	type PlanChoice,
+	type PlanDetails,
+} from "../../extensions/plan-approval.ts";
 import { setPreviewTextColor } from "../../extensions/dialog.ts";
 import { HIGHLIGHTER_KEY } from "../../extensions/shell-highlight-bridge.ts";
 
 initTheme();
 
-const KEYS = { enter: "\r", escape: "\x1b", up: "\x1b[A", down: "\x1b[B", shiftTab: "\x1b[Z", ctrlG: "\x07", ctrlN: "\x0e", ctrlP: "\x10", altM: "\x1bm" };
+const KEYS = {
+	enter: "\r",
+	escape: "\x1b",
+	up: "\x1b[A",
+	down: "\x1b[B",
+	shiftTab: "\x1b[Z",
+	ctrlG: "\x07",
+	ctrlN: "\x0e",
+	ctrlP: "\x10",
+	altM: "\x1bm",
+};
 const OPTIONS = ["Yes, in auto mode", "Yes, approving each edit"];
 
 interface Component {
@@ -19,11 +36,27 @@ interface Component {
 	handleInput(data: string): void;
 }
 
-const strip = (s: string): string => s.replace(/\[\/?bg\]/g, "").replace(/\x1b\[[0-9;]*m/g, "").replace(/\x1b_[^\x07\x1b]*(\x07|\x1b\\)/g, "");
-const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text, bg: (_color: string, text: string) => `[bg]${text}[/bg]` };
+const strip = (s: string): string =>
+	s
+		.replace(/\[\/?bg\]/g, "")
+		.replace(/\x1b\[[0-9;]*m/g, "")
+		.replace(/\x1b_[^\x07\x1b]*(\x07|\x1b\\)/g, "");
+const theme = {
+	fg: (_color: string, text: string) => text,
+	bold: (text: string) => text,
+	bg: (_color: string, text: string) => `[bg]${text}[/bg]`,
+};
 
 /** Opens the selector in a fake TUI. */
-async function open(options: { signal?: AbortSignal; initialFeedback?: string; initialRow?: number; notice?: string; isModeShortcut?: (data: string) => boolean } = {}) {
+async function open(
+	options: {
+		signal?: AbortSignal;
+		initialFeedback?: string;
+		initialRow?: number;
+		notice?: string;
+		isModeShortcut?: (data: string) => boolean;
+	} = {},
+) {
 	let component: Component | undefined;
 	const ctx = {
 		mode: "tui",
@@ -49,8 +82,15 @@ async function state<T>(promise: Promise<T>): Promise<T | "pending"> {
 	return Promise.race([promise, new Promise<"pending">((r) => setImmediate(() => r("pending")))]);
 }
 
-const PLAN = "# Goal\n\n1. a long step that needs to wrap around the terminal because it is longer than the width we render at, ok\n   - nested item with its own words to wrap onto another line as well\n- [ ] first\n- [x] second\n";
-const details = (extra: Partial<PlanDetails> = {}): PlanDetails => ({ plan: PLAN, planFile: "/tmp/p.md", outcome: "pending", edited: false, ...extra });
+const PLAN =
+	"# Goal\n\n1. a long step that needs to wrap around the terminal because it is longer than the width we render at, ok\n   - nested item with its own words to wrap onto another line as well\n- [ ] first\n- [x] second\n";
+const details = (extra: Partial<PlanDetails> = {}): PlanDetails => ({
+	plan: PLAN,
+	planFile: "/tmp/p.md",
+	outcome: "pending",
+	edited: false,
+	...extra,
+});
 
 test("PlanView wraps long list items with a hanging indent at width 60", () => {
 	const lines = new PlanView(details(), theme).render(60).map(strip);
@@ -87,16 +127,33 @@ test("PlanView paints every line with the neutral background, padded to the widt
 
 test("PlanView header follows the outcome; the plan file is named; the body stays", () => {
 	const view = new PlanView(details(), theme);
-	const header = (): string => view.render(80).map((l) => strip(l).trimEnd()).find((l) => l.startsWith("●")) ?? "";
+	const header = (): string =>
+		view
+			.render(80)
+			.map((l) => strip(l).trimEnd())
+			.find((l) => l.startsWith("●")) ?? "";
 	assert.match(header(), /^● Plan ready for review$/);
-	assert.ok(view.render(80).map(strip).some((l) => l.includes("Plan file: /tmp/p.md")));
+	assert.ok(
+		view
+			.render(80)
+			.map(strip)
+			.some((l) => l.includes("Plan file: /tmp/p.md")),
+	);
 	view.update(details({ outcome: "approved", target: "auto", edited: true }), theme);
 	assert.match(header(), /^● Plan approved · auto mode · edited$/);
-	assert.equal(planHeaderText(details({ outcome: "approved", target: "default", feedback: "x" })), "● Plan approved · manual approval · + feedback");
+	assert.equal(
+		planHeaderText(details({ outcome: "approved", target: "default", feedback: "x" })),
+		"● Plan approved · manual approval · + feedback",
+	);
 	assert.equal(planHeaderText(details({ outcome: "kept-planning", feedback: "split\nstep 2" })), '● Kept planning: "split step 2"');
 	assert.equal(planHeaderText(details({ outcome: "aborted" })), "● Plan review interrupted");
 	assert.equal(planHeaderText(details({ outcome: "rejected" })), "● Plan declined");
-	assert.ok(view.render(80).map(strip).some((l) => l.includes("Goal")));
+	assert.ok(
+		view
+			.render(80)
+			.map(strip)
+			.some((l) => l.includes("Goal")),
+	);
 });
 
 test("asPlanDetails: only a well-formed snapshot passes", () => {
@@ -133,7 +190,7 @@ test("PlanView colors a shell fenced block with the shell highlighter when the c
 
 		// a fence in another language is not a shell run
 		setPreviewTextColor("shell-highlight");
-		assert.ok(!new PlanView(details({ plan: "```json\n{\"a\":1}\n```\n" }), theme).render(80).join("\n").includes("⟦shell⟧"));
+		assert.ok(!new PlanView(details({ plan: '```json\n{"a":1}\n```\n' }), theme).render(80).join("\n").includes("⟦shell⟧"));
 		assert.equal(asked.length, 1, "json stays with pi's highlighter");
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];
@@ -180,7 +237,10 @@ test("an empty Enter on the field does nothing; typed feedback is sent; Esc reje
 test("on the field, j/k and digits type into it instead of moving", async () => {
 	const { component, result, rows, type } = await open({ initialRow: 2 });
 	type("jk12");
-	assert.ok(rows().some((l) => l.includes("> 3. No, keep planning") && l.includes("jk12")), "typed into the field");
+	assert.ok(
+		rows().some((l) => l.includes("> 3. No, keep planning") && l.includes("jk12")),
+		"typed into the field",
+	);
 	component.handleInput(KEYS.enter);
 	assert.deepEqual(await result, { kind: "feedback", text: "jk12" });
 });
@@ -193,9 +253,15 @@ test("the focused field row shows the placeholder and always the shift+tab hint;
 
 	const { component, rows, type } = await open({ initialRow: 2 });
 	assert.ok(rows().some((l) => l.includes("Tell pi what to change")));
-	assert.ok(rows().some((l) => l.includes("shift+tab approves (approving each edit) with it")), "hint before typing");
+	assert.ok(
+		rows().some((l) => l.includes("shift+tab approves (approving each edit) with it")),
+		"hint before typing",
+	);
 	type("x");
-	assert.ok(rows().some((l) => l.includes("shift+tab: approve (approving each edit) with this note")), "hint with a note");
+	assert.ok(
+		rows().some((l) => l.includes("shift+tab: approve (approving each edit) with this note")),
+		"hint with a note",
+	);
 	component.handleInput(KEYS.escape);
 });
 
@@ -230,7 +296,13 @@ test("ctrl+c cancels the review (abort), and an unfocused draft shows without a 
 	const { component, result, rows } = await open({ initialFeedback: "draft", initialRow: 0 });
 	const field = rows().find((l) => l.includes("No, keep planning")) ?? "";
 	assert.ok(field.includes("draft"));
-	assert.ok(!component.render(80).find((l) => l.includes("draft"))?.includes("\x1b[7m"), "no reverse-video cursor block");
+	assert.ok(
+		!component
+			.render(80)
+			.find((l) => l.includes("draft"))
+			?.includes("\x1b[7m"),
+		"no reverse-video cursor block",
+	);
 	component.handleInput("\x03");
 	assert.deepEqual(await result, { kind: "abort" });
 });
@@ -289,7 +361,10 @@ test("outside the TUI: a select, then an input for the feedback", async () => {
 			},
 		}) as unknown as ExtensionContext;
 	assert.deepEqual(await selectPlanAction(make(OPTIONS[0], undefined), { options: OPTIONS }), { kind: "approve", row: 0 });
-	assert.deepEqual(await selectPlanAction(make("No, keep planning", "more tests"), { options: OPTIONS }), { kind: "feedback", text: "more tests" });
+	assert.deepEqual(await selectPlanAction(make("No, keep planning", "more tests"), { options: OPTIONS }), {
+		kind: "feedback",
+		text: "more tests",
+	});
 	assert.deepEqual(await selectPlanAction(make("No, keep planning", ""), { options: OPTIONS }), { kind: "reject" });
 	assert.deepEqual(await selectPlanAction(make(undefined, undefined), { options: OPTIONS }), { kind: "reject" });
 	assert.deepEqual(calls, ["select 3", "select 3", "input", "select 3", "input", "select 3"]);

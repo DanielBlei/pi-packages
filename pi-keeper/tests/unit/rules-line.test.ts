@@ -15,7 +15,13 @@ const project: ProjectPermissions = {
 	readDirs: ["/srv/data"],
 	fetchHosts: ["docs.example.com"],
 };
-const session: UiRelaySessionRules = { prefixes: [["cargo", "build"]], exact: [], edits: true, outsideReads: false, outsideReadDirs: ["/opt/ref"] };
+const session: UiRelaySessionRules = {
+	prefixes: [["cargo", "build"]],
+	exact: [],
+	edits: true,
+	outsideReads: false,
+	outsideReadDirs: ["/opt/ref"],
+};
 
 test("no rules, no line", () => {
 	for (const mode of ["default", "plan", "auto"] as const) {
@@ -25,7 +31,16 @@ test("no rules, no line", () => {
 
 test("default mode: every kind of rule is named", () => {
 	const line = rulesLine({ mode: "default", project, session });
-	for (const part of ["deny: `rm …`", "ask before: `git push …`", "`npm test …`", "`make check`", "`cargo build …`", "/srv/data/", "/opt/ref/", "All file edits"]) {
+	for (const part of [
+		"deny: `rm …`",
+		"ask before: `git push …`",
+		"`npm test …`",
+		"`make check`",
+		"`cargo build …`",
+		"/srv/data/",
+		"/opt/ref/",
+		"All file edits",
+	]) {
 		assert.ok(line.includes(part), `missing ${part}: ${line}`);
 	}
 });
@@ -34,7 +49,8 @@ test("plan mode: project allow rules and session edits are not promised (plan ig
 	const line = rulesLine({ mode: "plan", project, session });
 	assert.doesNotMatch(line, /npm test|make check|All file edits/);
 	// session prefixes, reads and ask/deny still apply in plan mode
-	for (const part of ["`cargo build …`", "/srv/data/", "`git push …`", "`rm …`"]) assert.ok(line.includes(part), `missing ${part}: ${line}`);
+	for (const part of ["`cargo build …`", "/srv/data/", "`git push …`", "`rm …`"])
+		assert.ok(line.includes(part), `missing ${part}: ${line}`);
 });
 
 test("auto mode: no allow list (everything else already runs), ask/deny and reads named", () => {

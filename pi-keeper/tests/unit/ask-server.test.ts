@@ -10,14 +10,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { HEARTBEAT_EVERY_MS, HEARTBEAT_STALE_MS, heartbeatFresh } from "../../extensions/ask-heartbeat.ts";
-import { askDirFor, newAskId, newNonce, readReply, writeCancel, writeRequest, type AskReply, type AskRequest } from "../../extensions/ask-mailbox.ts";
+import {
+	askDirFor,
+	newAskId,
+	newNonce,
+	readReply,
+	writeCancel,
+	writeRequest,
+	type AskReply,
+	type AskRequest,
+} from "../../extensions/ask-mailbox.ts";
 import { childModeFor, relaylessChildMode } from "../../extensions/subagents-bridge.ts";
-import { ASK_TTL_MS, askTtlMs, backgroundChildMode, badgeText, MAX_QUEUE, mayPopUp, startAskServer, stricterMode, type AskServer, type AskServerOptions, type PopupState, type ServerEvent, type Verdict } from "../../extensions/ask-server.ts";
+import {
+	ASK_TTL_MS,
+	askTtlMs,
+	backgroundChildMode,
+	badgeText,
+	MAX_QUEUE,
+	mayPopUp,
+	startAskServer,
+	stricterMode,
+	type AskServer,
+	type AskServerOptions,
+	type PopupState,
+	type ServerEvent,
+	type Verdict,
+} from "../../extensions/ask-server.ts";
 
 describe("backgroundChildMode: the mode this parent gives a background child", () => {
 	// every combination: 3 parent modes x subagentsFollowAuto x backgroundAutoFallback x asks (a parent whose server runs has asks on, but the formula is shared with the child)
 	// with asks reachable the child follows its parent like a foreground one (backgroundAutoFallback is moot); otherwise backgroundAutoFallback decides
-	const expectedFor = (parent: "default" | "auto" | "plan", subagentsFollowAuto: boolean, backgroundAutoFallback: boolean, asks: boolean): string => {
+	const expectedFor = (
+		parent: "default" | "auto" | "plan",
+		subagentsFollowAuto: boolean,
+		backgroundAutoFallback: boolean,
+		asks: boolean,
+	): string => {
 		if (parent === "plan") return "plan";
 		const registered = parent === "auto" && subagentsFollowAuto ? "auto" : "default";
 		if (asks) return registered;
@@ -48,7 +76,8 @@ describe("backgroundChildMode: the mode this parent gives a background child", (
 describe("stricterMode", () => {
 	it("ranks plan > default > auto, whatever the order", () => {
 		const modes = ["auto", "default", "plan"] as const;
-		for (const [i, a] of modes.entries()) for (const [j, b] of modes.entries()) assert.equal(stricterMode(a, b), modes[Math.max(i, j)], `${a} vs ${b}`);
+		for (const [i, a] of modes.entries())
+			for (const [j, b] of modes.entries()) assert.equal(stricterMode(a, b), modes[Math.max(i, j)], `${a} vs ${b}`);
 	});
 });
 
@@ -74,7 +103,8 @@ describe("mayPopUp", () => {
 		assert.equal(mayPopUp({ ...base, policy: "badge", idle: true }), false);
 	});
 	it("/approvals (forced) overrides every policy", () => {
-		for (const policy of ["idle", "always", "badge"] as const) assert.equal(mayPopUp({ ...base, policy, forced: true, editorEmpty: false }), true);
+		for (const policy of ["idle", "always", "badge"] as const)
+			assert.equal(mayPopUp({ ...base, policy, forced: true, editorEmpty: false }), true);
 	});
 });
 
@@ -122,11 +152,12 @@ describe("the ask server", () => {
 		server = startAskServer({
 			dir,
 			judge: (request) => verdicts.get(request.id) ?? ask,
-			ask: (request, signal) => new Promise((resolve) => {
-				const entry = { request, signal, settle: resolve };
-				dialogs.push(entry);
-				signal.addEventListener("abort", () => resolve("deny"), { once: true });
-			}),
+			ask: (request, signal) =>
+				new Promise((resolve) => {
+					const entry = { request, signal, settle: resolve };
+					dialogs.push(entry);
+					signal.addEventListener("abort", () => resolve("deny"), { once: true });
+				}),
 			hasUI: () => ui.hasUI,
 			isIdle: () => ui.idle,
 			editorEmpty: () => ui.editorEmpty,
@@ -146,7 +177,17 @@ describe("the ask server", () => {
 	}
 
 	function file(over: Partial<AskRequest> = {}): AskRequest {
-		const request: AskRequest = { v: 1, id: newAskId(), nonce: newNonce(), childPid: process.pid, childLabel: "scout", childMode: "default", cwd: "/work", call: { toolName: "bash", input: { command: "npm test" } }, ...over };
+		const request: AskRequest = {
+			v: 1,
+			id: newAskId(),
+			nonce: newNonce(),
+			childPid: process.pid,
+			childLabel: "scout",
+			childMode: "default",
+			cwd: "/work",
+			call: { toolName: "bash", input: { command: "npm test" } },
+			...over,
+		};
 		writeRequest(dir, request);
 		return request;
 	}
@@ -419,7 +460,11 @@ describe("the ask server", () => {
 	});
 
 	it("a judge that throws denies (fail closed); more than MAX_QUEUE queued requests are denied unseen", () => {
-		start({ judge: () => { throw new Error("boom"); } });
+		start({
+			judge: () => {
+				throw new Error("boom");
+			},
+		});
 		const a = file();
 		poll();
 		assert.deepEqual([replyOf(a)?.decision, replyOf(a)?.reason], ["deny", "rules"]);
@@ -445,7 +490,19 @@ describe("the ask server", () => {
 	});
 
 	it("the default timer ticks on its own and is stopped by stop()", async () => {
-		const real = startAskServer({ dir, judge: () => allow, ask: async () => "deny", hasUI: () => true, isIdle: () => true, editorEmpty: () => true, dialogBusy: () => false, popup: () => "idle", attention() {}, badge() {}, onEvent() {} });
+		const real = startAskServer({
+			dir,
+			judge: () => allow,
+			ask: async () => "deny",
+			hasUI: () => true,
+			isIdle: () => true,
+			editorEmpty: () => true,
+			dialogBusy: () => false,
+			popup: () => "idle",
+			attention() {},
+			badge() {},
+			onEvent() {},
+		});
 		const a = file();
 		await new Promise((resolve) => setTimeout(resolve, 700));
 		assert.equal(replyOf(a)?.decision, "allow");

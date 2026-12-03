@@ -155,13 +155,33 @@ describe("the published snapshot", () => {
 		parent.assertNoPendingAnswers();
 		const file = grantsFile(sandbox.agentDir, parent.sessionId);
 		const keys = Object.keys(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>).sort();
-		const required = ["edits", "exact", "fetchHosts", "gitRepos", "loopGlobs", "outsideReadDirs", "outsideReads", "pid", "prefixes", "pythonWhile", "runDirs", "secretCalls", "sessionId", "tempEntries", "tools", "version"];
+		const required = [
+			"edits",
+			"exact",
+			"fetchHosts",
+			"gitRepos",
+			"loopGlobs",
+			"outsideReadDirs",
+			"outsideReads",
+			"pid",
+			"prefixes",
+			"pythonWhile",
+			"runDirs",
+			"secretCalls",
+			"sessionId",
+			"tempEntries",
+			"tools",
+			"version",
+		];
 		const optional = ["cwd", "thinking"];
 		assert.deepEqual(
 			keys.filter((k) => !optional.includes(k)),
 			required,
 		);
-		assert.ok(keys.every((k) => required.includes(k) || optional.includes(k)), `unexpected keys: ${keys.join(",")}`);
+		assert.ok(
+			keys.every((k) => required.includes(k) || optional.includes(k)),
+			`unexpected keys: ${keys.join(",")}`,
+		);
 		assert.ok(!keys.some((k) => /verbatim/i.test(k)));
 		assert.doesNotMatch(readFileSync(file, "utf8"), /python3/, "the verbatim command text is not published");
 		assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -176,7 +196,16 @@ describe("the snapshot reader", () => {
 		mkdirSync(join(file, ".."), { recursive: true });
 		writeFileSync(file, "{not json");
 		assert.equal(readParentGrants(sandbox.agentDir, env), undefined);
-		const snapshot = { version: 1, sessionId: "s1", pid: 2 ** 22 + 12345, prefixes: [["npm", "test"]], exact: [], edits: true, outsideReads: false, outsideReadDirs: [] };
+		const snapshot = {
+			version: 1,
+			sessionId: "s1",
+			pid: 2 ** 22 + 12345,
+			prefixes: [["npm", "test"]],
+			exact: [],
+			edits: true,
+			outsideReads: false,
+			outsideReadDirs: [],
+		};
 		writeFileSync(file, JSON.stringify(snapshot));
 		assert.equal(readParentGrants(sandbox.agentDir, env), undefined, "dead pid");
 		writeFileSync(file, JSON.stringify({ ...snapshot, pid: process.pid, sessionId: "s2" }));
@@ -192,7 +221,16 @@ describe("the snapshot reader", () => {
 		const env = { [PARENT_SESSION_ENV]: "s1" };
 		const file = grantsFile(sandbox.agentDir, "s1");
 		mkdirSync(join(file, ".."), { recursive: true });
-		const snapshot = { version: 1, sessionId: "s1", pid: process.pid, prefixes: [["npm", "test"]], exact: [], edits: true, outsideReads: false, outsideReadDirs: [] };
+		const snapshot = {
+			version: 1,
+			sessionId: "s1",
+			pid: process.pid,
+			prefixes: [["npm", "test"]],
+			exact: [],
+			edits: true,
+			outsideReads: false,
+			outsideReadDirs: [],
+		};
 		const real = join(sandbox.agentDir, "real-snapshot.json");
 		writeFileSync(real, JSON.stringify(snapshot));
 		symlinkSync(real, file);

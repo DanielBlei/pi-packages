@@ -17,12 +17,23 @@ interface Component {
 const strip = (text: string): string => text.replace(/\x1b\[[0-9;]*m/g, "").replace(/⟦[a-z]+⟧/g, "");
 
 /** A panel over a fake settings store, opened through a fake TUI host. */
-async function open(options: { sections?: PanelSection[]; mode?: string; values?: Record<string, string>; apply?: (id: string, value: string) => PanelResult } = {}) {
+async function open(
+	options: {
+		sections?: PanelSection[];
+		mode?: string;
+		values?: Record<string, string>;
+		apply?: (id: string, value: string) => PanelResult;
+	} = {},
+) {
 	const values: Record<string, string> = options.values ?? { alpha: "on", beta: "idle", gamma: "2 min" };
 	const applied: Array<[string, string]> = [];
 	let component: Component | undefined;
 	let finishes = 0;
-	const theme = { fg: (color: string, text: string) => `⟦${color}⟧${text}`, bold: (text: string) => `⟦bold⟧${text}`, italic: (text: string) => text };
+	const theme = {
+		fg: (color: string, text: string) => `⟦${color}⟧${text}`,
+		bold: (text: string) => `⟦bold⟧${text}`,
+		italic: (text: string) => text,
+	};
 	const ctx = {
 		mode: options.mode ?? "tui",
 		ui: {
@@ -88,7 +99,13 @@ test("Enter on a row cycles its value; the row shows the new value", async () =>
 	const { component, applied, done } = await open();
 	component.handleInput(KEYS.enter);
 	assert.deepEqual(applied, [["alpha", "off"]]);
-	assert.match(component.render(70).map(strip).find((line) => line.includes("Alpha toggle")) ?? "", /off/);
+	assert.match(
+		component
+			.render(70)
+			.map(strip)
+			.find((line) => line.includes("Alpha toggle")) ?? "",
+		/off/,
+	);
 	component.handleInput(KEYS.escape);
 	await done;
 });
@@ -103,9 +120,19 @@ test("Tab and Shift+Tab switch sections and wrap around", async () => {
 	assert.match(second[2] ?? "", /One \/ Two/);
 	// Shift+Tab goes back, and once more wraps to the last section
 	component.handleInput(KEYS.shiftTab);
-	assert.ok(component.render(70).map(strip).some((line) => line.includes("Alpha toggle")));
+	assert.ok(
+		component
+			.render(70)
+			.map(strip)
+			.some((line) => line.includes("Alpha toggle")),
+	);
 	component.handleInput(KEYS.shiftTab);
-	assert.ok(component.render(70).map(strip).some((line) => line.includes("Gamma duration")));
+	assert.ok(
+		component
+			.render(70)
+			.map(strip)
+			.some((line) => line.includes("Gamma duration")),
+	);
 	component.handleInput(KEYS.escape);
 	await done;
 });
@@ -116,7 +143,10 @@ test("a rejected value snaps back and the reason shows in the footer", async () 
 	});
 	component.handleInput(KEYS.enter);
 	const lines = component.render(70).map(strip);
-	assert.ok(lines.some((line) => line.includes("must be between 10 s and 30 min")), "the error is in the footer");
+	assert.ok(
+		lines.some((line) => line.includes("must be between 10 s and 30 min")),
+		"the error is in the footer",
+	);
 	assert.match(lines.find((line) => line.includes("Alpha toggle")) ?? "", /on$/, "the row keeps the saved value");
 	// the footer hint is replaced by the message until the next change
 	assert.ok(!lines.some((line) => line.includes("Enter/Space change")));
@@ -132,7 +162,13 @@ test("a row without values opens a one-line input: Enter applies the typed text"
 	for (const char of "5m") component.handleInput(char);
 	component.handleInput(KEYS.enter);
 	assert.deepEqual(applied, [["gamma", "5m"]]);
-	assert.ok(component.render(70).map(strip).some((line) => line.includes("Gamma duration")), "back to the list");
+	assert.ok(
+		component
+			.render(70)
+			.map(strip)
+			.some((line) => line.includes("Gamma duration")),
+		"back to the list",
+	);
 	component.handleInput(KEYS.escape);
 	await done;
 });
@@ -192,7 +228,11 @@ test("a grouped section shows headings with a blank line between the groups", as
 	const second = rows.findIndex((line) => line.includes("Second group"));
 	assert.ok(first >= 0 && second > first);
 	assert.equal(rows[second - 1]?.trim(), "", "a blank line before the second heading");
-	assert.match(rows[first + 1] ?? "", /^> Row a +on/, `the cursor starts on the first row, not on a heading: ${JSON.stringify(rows[first + 1])}`);
+	assert.match(
+		rows[first + 1] ?? "",
+		/^> Row a +on/,
+		`the cursor starts on the first row, not on a heading: ${JSON.stringify(rows[first + 1])}`,
+	);
 	assert.ok(rows.every((line) => line.length <= 150));
 	component.handleInput(KEYS.escape);
 	await done;
@@ -200,7 +240,13 @@ test("a grouped section shows headings with a blank line between the groups", as
 
 test("the cursor steps over headings and the blank row, and wraps", async () => {
 	const { component, applied, done } = await open({ sections: grouped, values: { a: "on", b: "on", c: "on" } });
-	const selected = (): string => (component.render(150).map(strip).find((line) => line.startsWith("> ")) ?? "").trim();
+	const selected = (): string =>
+		(
+			component
+				.render(150)
+				.map(strip)
+				.find((line) => line.startsWith("> ")) ?? ""
+		).trim();
 	component.handleInput(KEYS.down);
 	assert.match(selected(), /^> Row b/);
 	component.handleInput(KEYS.down);

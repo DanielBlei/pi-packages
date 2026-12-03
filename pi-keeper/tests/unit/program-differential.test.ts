@@ -49,8 +49,27 @@ function walk(dir: string, prefix: string, out: string[]): void {
 
 /** Files of every fresh `proj/`: input redirects need their file, glob loops need something to match. */
 const FIXTURES = [
-	"a", "b", "c.txt", "d-e", "a.b", "1", "p/q", "k", "x.txt",
-	"m1.log", "m2.log", "m3.log", ".hid.log", "notes.md", "sub/s1.md", "sub/s2.md", "sub/.h.md", "B.txt", "Z.txt", "_x.txt", "s p.dat",
+	"a",
+	"b",
+	"c.txt",
+	"d-e",
+	"a.b",
+	"1",
+	"p/q",
+	"k",
+	"x.txt",
+	"m1.log",
+	"m2.log",
+	"m3.log",
+	".hid.log",
+	"notes.md",
+	"sub/s1.md",
+	"sub/s2.md",
+	"sub/.h.md",
+	"B.txt",
+	"Z.txt",
+	"_x.txt",
+	"s p.dat",
 ];
 
 /** A fresh `proj/` (cwd) with the fixtures, next to a fresh `scratch/`. */
@@ -81,7 +100,9 @@ function run(command: string): Outcome {
 	const paths: string[] = [];
 	walk(root, "", paths);
 	const outcome: Outcome = {
-		records: readFileSync(logFile, "utf8").split("\n").filter((line) => line !== ""),
+		records: readFileSync(logFile, "utf8")
+			.split("\n")
+			.filter((line) => line !== ""),
 		paths: paths.sort(),
 		status: result.status,
 	};
@@ -143,7 +164,11 @@ function agree(original: string, expanded: string, cats: readonly string[] | "de
 			const extra = without(b.records, a.records);
 			const nl = b.records.filter((r) => r === "nl" || r.startsWith(`nl${US}`)).length;
 			const shaped = extra.every((r) => r.startsWith(`cat${US}`) && FIXTURE_SET.has(r.slice(4).replace(/^\.\//, "")));
-			if (!shaped || extra.length !== nl) return { ok: false, detail: `extra records ${JSON.stringify(extra)} for ${nl} nl records\noriginal ${JSON.stringify(a.records)}\nexpanded ${JSON.stringify(b.records)}` };
+			if (!shaped || extra.length !== nl)
+				return {
+					ok: false,
+					detail: `extra records ${JSON.stringify(extra)} for ${nl} nl records\noriginal ${JSON.stringify(a.records)}\nexpanded ${JSON.stringify(b.records)}`,
+				};
 			expectedA = [...a.records, ...extra];
 		}
 	} else {
@@ -156,7 +181,10 @@ function agree(original: string, expanded: string, cats: readonly string[] | "de
 	const ok = conditional
 		? contained([...a.records].sort(), [...recB].sort()) && contained(a.paths, b.paths)
 		: JSON.stringify(recA) === JSON.stringify(recB) && JSON.stringify(a.paths) === JSON.stringify(b.paths);
-	return { ok, detail: `original ${JSON.stringify(recA)} ${JSON.stringify(a.paths)}\nexpanded ${JSON.stringify(recB)} ${JSON.stringify(b.paths)}` };
+	return {
+		ok,
+		detail: `original ${JSON.stringify(recA)} ${JSON.stringify(a.paths)}\nexpanded ${JSON.stringify(recB)} ${JSON.stringify(b.paths)}`,
+	};
 }
 
 function expand(command: string): { text: string; problem?: string; changed: boolean } {
@@ -183,7 +211,7 @@ maybe("positive controls: hand cases agree with their expansion", () => {
 		"for f in a b; do cat $f | grep x; done",
 		"true && for f in a b; do wc -l $f; done; echo end",
 		"for f in a b; do wc -l $f; done && echo ok || echo bad",
-		"x=a; y=b; echo $x$y \"$x $y\" ${x}$y",
+		'x=a; y=b; echo $x$y "$x $y" ${x}$y',
 		"echo start # c\nx=a\ncat $x",
 		"for f in a b; do cat $f # note\ndone",
 	];
@@ -377,7 +405,8 @@ function generate(rand: () => number): string {
 			: body.map((b) => b).join(pick(["; ", "; ", " && "]) === " && " ? "; " : "; ");
 		const header = `for ${v} in ${words.join(" ")}`;
 		let text = newline ? `${header}\ndo\n${bodyText}\ndone` : `${header}; do ${bodyText}; done`;
-		if (chance(0.3)) text += ` ${pick([`> ${scratch}/o`, `>> ${scratch}/o`, "2>&1", "| sort", "| head -n 1", "> src/o", `> ${scratch}/$${v}`])}`;
+		if (chance(0.3))
+			text += ` ${pick([`> ${scratch}/o`, `>> ${scratch}/o`, "2>&1", "| sort", "| head -n 1", "> src/o", `> ${scratch}/$${v}`])}`;
 		return text;
 	};
 
@@ -388,7 +417,13 @@ function generate(rand: () => number): string {
 		if (roll < 0.28) {
 			const v = pick(VARS);
 			const value = pick(VALUES);
-			const form = pick([`${v}=${value}`, `${v}='${value}'`, `${v}="${value}"`, `${v}=${value}`, chance(0.1) ? `${v}=$${pick(VARS)}` : `${v}=${value}`]);
+			const form = pick([
+				`${v}=${value}`,
+				`${v}='${value}'`,
+				`${v}="${value}"`,
+				`${v}=${value}`,
+				chance(0.1) ? `${v}=$${pick(VARS)}` : `${v}=${value}`,
+			]);
 			items.push(form);
 			if (!scope.includes(v)) scope.push(v);
 		} else if (roll < 0.62) {
@@ -441,7 +476,9 @@ maybe("fuzz: every expansion that is accepted behaves like the original", (t) =>
 		const verdict = agree(command, p.text, "derive");
 		assert.ok(verdict.ok, `case ${n}: ${JSON.stringify(command)} -> ${JSON.stringify(p.text)}\n${verdict.detail}`);
 	}
-	t.diagnostic(`fuzz: ${total} cases, ${expanded} expanded, ${refused} refused, ${plain} untouched, ${globLoops} with a glob loop, ${redirects} with an input redirect`);
+	t.diagnostic(
+		`fuzz: ${total} cases, ${expanded} expanded, ${refused} refused, ${plain} untouched, ${globLoops} with a glob loop, ${redirects} with an input redirect`,
+	);
 	for (const [problem, count] of [...problems].sort((a, b) => b[1] - a[1]).slice(0, 12)) t.diagnostic(`  ${count} x ${problem}`);
 	assert.ok(expanded >= total * 0.3, `only ${expanded} of ${total} fuzz cases expanded`);
 });
@@ -462,7 +499,30 @@ maybe("escapes: the expansion and the tokenizer read what bash reads", async () 
 	// a fixed sequence, so a failure repeats
 	let seed = 7;
 	const pick = <T>(list: readonly T[]): T => list[(seed = (seed * 1103515245 + 12345) & 0x7fffffff) % list.length] as T;
-	const atoms = ["\\", "\\", "$x", "${x}", "\\$x", "\\\\", '"', "'", "\\`", "\\\"", ".", "a", "|", "\\|", " ", "\\ ", "\\(", "\;", "2", "\\n", "\\\n", ">/dev/null"];
+	const atoms = [
+		"\\",
+		"\\",
+		"$x",
+		"${x}",
+		"\\$x",
+		"\\\\",
+		'"',
+		"'",
+		"\\`",
+		'\\"',
+		".",
+		"a",
+		"|",
+		"\\|",
+		" ",
+		"\\ ",
+		"\\(",
+		"\;",
+		"2",
+		"\\n",
+		"\\\n",
+		">/dev/null",
+	];
 	let expanded = 0;
 	let split = 0;
 	for (let n = 0; n < 1500; n++) {

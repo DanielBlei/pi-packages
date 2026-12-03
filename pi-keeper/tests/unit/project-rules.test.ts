@@ -47,19 +47,48 @@ test("parsing: prefix vs exact, rtk forms, malformed entries", () => {
 	assert.deepEqual((parseRule("Bash(rtk git add *)", "allow") as { tokens: string[] }).tokens, ["git", "add"]);
 	assert.deepEqual((parseRule("Bash(rtk read *)", "ask") as { tokens: string[] }).tokens, ["rtk", "read"]);
 
-	for (const bad of ["git commit *", "Bash(git commit", "Bash()", "Bash(*)", "Bash(git commit * && rm x)", 'Bash(git "commit" *)', "Bash(git *commit)", "Read(x)"]) {
+	for (const bad of [
+		"git commit *",
+		"Bash(git commit",
+		"Bash()",
+		"Bash(*)",
+		"Bash(git commit * && rm x)",
+		'Bash(git "commit" *)',
+		"Bash(git *commit)",
+		"Read(x)",
+	]) {
 		assert.ok("error" in parseRule(bad, "ask"), bad);
 	}
 	// allow rules obey the "Always allow" limits
-	for (const bad of ["Bash(bash *)", "Bash(python3 *)", "Bash(sudo *)", "Bash(rm *)", "Bash(git rm *)", "Bash(npm run *)", "Bash(rtk run *)", "Bash(find *)", "Bash(awk *)", "Bash(gawk *)", "Bash(vim *)", "Bash(less *)", "Bash(busybox awk *)"]) {
+	for (const bad of [
+		"Bash(bash *)",
+		"Bash(python3 *)",
+		"Bash(sudo *)",
+		"Bash(rm *)",
+		"Bash(git rm *)",
+		"Bash(npm run *)",
+		"Bash(rtk run *)",
+		"Bash(find *)",
+		"Bash(awk *)",
+		"Bash(gawk *)",
+		"Bash(vim *)",
+		"Bash(less *)",
+		"Bash(busybox awk *)",
+	]) {
 		assert.ok("error" in parseRule(bad, "allow"), `allow: ${bad}`);
 	}
 	assert.ok(!("error" in parseRule("Bash(rm *)", "deny")));
 	assert.ok(!("error" in parseRule("Bash(sudo *)", "ask")));
 
 	const parsed = rules({ allow: ["Bash(git commit *)", 5, "Bash(bash *)"], ask: "nope", deny: ["Bash(terraform destroy *)", "garbage"] });
-	assert.deepEqual(parsed.allow.map((r) => r.text), ["Bash(git commit *)"]);
-	assert.deepEqual(parsed.deny.map((r) => r.text), ["Bash(terraform destroy *)"]);
+	assert.deepEqual(
+		parsed.allow.map((r) => r.text),
+		["Bash(git commit *)"],
+	);
+	assert.deepEqual(
+		parsed.deny.map((r) => r.text),
+		["Bash(terraform destroy *)"],
+	);
 	assert.equal(parsed.warnings.length, 4);
 	assert.match(parsed.warnings.join("\n"), /allow: ignored `5` \(not a string\)/);
 	assert.match(parsed.warnings.join("\n"), /allow: ignored `Bash\(bash \*\)`/);
@@ -98,7 +127,8 @@ test("evaluation: deny > ask > allow in every mode", () => {
 
 	// deny applies everywhere, beating a session prefix too
 	const deny = project({ deny: ["Bash(git commit *)"] });
-	for (const mode of ["default", "auto", "plan"] as const) assert.equal(decide(mode, "git commit -m x", deny, [["git", "commit"]]), "deny", mode);
+	for (const mode of ["default", "auto", "plan"] as const)
+		assert.equal(decide(mode, "git commit -m x", deny, [["git", "commit"]]), "deny", mode);
 	assert.equal(decide("default", "git status", deny), "allow");
 	assert.equal(decide("default", "git add . && git commit -m x", deny), "deny");
 
@@ -131,7 +161,14 @@ test("evaluation: deny > ask > allow in every mode", () => {
 	const both = project({ allow: ["Bash(make deploy *)"], ask: ["Bash(make deploy *)"] });
 	assert.equal(decide("default", "make deploy x", both), "ask");
 	// deny beats ask and allow
-	assert.equal(decide("default", "make deploy x", project({ allow: ["Bash(make deploy *)"], ask: ["Bash(make deploy *)"], deny: ["Bash(make deploy *)"] })), "deny");
+	assert.equal(
+		decide(
+			"default",
+			"make deploy x",
+			project({ allow: ["Bash(make deploy *)"], ask: ["Bash(make deploy *)"], deny: ["Bash(make deploy *)"] }),
+		),
+		"deny",
+	);
 
 	// a user allow never covers dangerous, privileged, removal or write-flag commands
 	const risky = project({ allow: ["Bash(git push *)", "Bash(git log *)", "Bash(git *)"] });
@@ -174,7 +211,11 @@ test("trust gate: recorded hashes load allow rules, edits and unknown files do n
 	try {
 		const file = join(t.project, FILE);
 		mkdirSync(join(t.project, ".pi"));
-		const content = JSON.stringify({ "pi-keeper": { permissions: { allow: ["Bash(git commit *)"], ask: ["Bash(git push *)"], deny: ["Bash(terraform destroy *)"] } } }, null, 2);
+		const content = JSON.stringify(
+			{ "pi-keeper": { permissions: { allow: ["Bash(git commit *)"], ask: ["Bash(git push *)"], deny: ["Bash(terraform destroy *)"] } } },
+			null,
+			2,
+		);
 		writeFileSync(file, content);
 
 		// no hash recorded: untrusted, but deny/ask are parsed and load
@@ -228,7 +269,11 @@ test("saving: merges, dedupes, keeps foreign keys, atomic, excludes once", () =>
 		mkdirSync(join(t.project, ".pi"));
 		writeFileSync(
 			file,
-			JSON.stringify({ theme: "dark", other: { a: [1, 2] }, "pi-keeper": { keep: true, permissions: { deny: ["Bash(x *)"], allow: ["Bash(npm test)"] } } }),
+			JSON.stringify({
+				theme: "dark",
+				other: { a: [1, 2] },
+				"pi-keeper": { keep: true, permissions: { deny: ["Bash(x *)"], allow: ["Bash(npm test)"] } },
+			}),
 		);
 		// an existing, unreviewed file is not blessed by our write
 		let result = saveAllowRules(t.project, t.agent, [["git", "commit"]]);
@@ -252,7 +297,10 @@ test("saving: merges, dedupes, keeps foreign keys, atomic, excludes once", () =>
 		assert.ok(readFileSync(file, "utf8").includes('\n  "theme"')); // 2-space indent
 
 		// dedupe: nothing changes, nothing rewritten
-		result = saveAllowRules(t.project, t.agent, [["git", "add"], ["git", "commit"]]);
+		result = saveAllowRules(t.project, t.agent, [
+			["git", "add"],
+			["git", "commit"],
+		]);
 		assert.deepEqual(result.added, []);
 		assert.equal(JSON.parse(readFileSync(file, "utf8"))["pi-keeper"].permissions.allow.length, 3);
 
@@ -262,9 +310,19 @@ test("saving: merges, dedupes, keeps foreign keys, atomic, excludes once", () =>
 
 		// exclude line added once (and a fresh file is trusted)
 		const exclude = join(t.project, ".git", "info", "exclude");
-		assert.equal(readFileSync(exclude, "utf8").split("\n").filter((l) => l === ".pi/settings.local.json").length, 1);
+		assert.equal(
+			readFileSync(exclude, "utf8")
+				.split("\n")
+				.filter((l) => l === ".pi/settings.local.json").length,
+			1,
+		);
 		saveAllowRules(t.project, t.agent, [["make", "build"]], undefined);
-		assert.equal(readFileSync(exclude, "utf8").split("\n").filter((l) => l === ".pi/settings.local.json").length, 1);
+		assert.equal(
+			readFileSync(exclude, "utf8")
+				.split("\n")
+				.filter((l) => l === ".pi/settings.local.json").length,
+			1,
+		);
 		loaded = loadProjectRules(t.project, t.agent);
 		assert.equal(loaded.rules.allow.length, 4);
 	} finally {
@@ -370,10 +428,13 @@ test("saveRules: ask and deny lists, validation, dedupe, trust", () => {
 
 		// exact entries are kept as written
 		saveRules(t.project, t.agent, "allow", ["Bash(npm test --coverage)"]);
-		assert.deepEqual(loadProjectRules(t.project, t.agent).rules.allow.map((r) => [r.tokens.join(" "), r.exact]), [["npm test --coverage", true]]);
+		assert.deepEqual(
+			loadProjectRules(t.project, t.agent).rules.allow.map((r) => [r.tokens.join(" "), r.exact]),
+			[["npm test --coverage", true]],
+		);
 
 		// an edited (unreviewed) file is not blessed
-		writeFileSync(file, before.replace("git push *", "git push *\", \"Bash(make deploy *)"));
+		writeFileSync(file, before.replace("git push *", 'git push *", "Bash(make deploy *)'));
 		result = saveRules(t.project, t.agent, "deny", ["Bash(terraform destroy *)"]);
 		assert.equal(result.trusted, false);
 		assert.equal(loadProjectRules(t.project, t.agent).trusted, false);
@@ -387,7 +448,10 @@ test("removeRule: removes one entry, keeps foreign keys, same trust semantics as
 	try {
 		const file = join(t.project, FILE);
 		mkdirSync(join(t.project, ".pi"));
-		const doc = { theme: "dark", "pi-keeper": { keep: true, permissions: { allow: ["Bash(git add *)", "Bash(npm test)"], deny: ["Bash(git push *)"] } } };
+		const doc = {
+			theme: "dark",
+			"pi-keeper": { keep: true, permissions: { allow: ["Bash(git add *)", "Bash(npm test)"], deny: ["Bash(git push *)"] } },
+		};
 		writeFileSync(file, JSON.stringify(doc));
 
 		// unreviewed content: removal works but doesn't bless the rest
@@ -434,7 +498,11 @@ test("removeRule: removes one entry, keeps foreign keys, same trust semantics as
 
 test("parseAllowedTools: string, list and legacy forms; non-Bash entries ignored", () => {
 	const texts = (value: unknown) => parseAllowedTools(value).rules.map((r) => r.text);
-	assert.deepEqual(texts("Bash(git add *) Bash(git commit *) Bash(git status)"), ["Bash(git add *)", "Bash(git commit *)", "Bash(git status)"]);
+	assert.deepEqual(texts("Bash(git add *) Bash(git commit *) Bash(git status)"), [
+		"Bash(git add *)",
+		"Bash(git commit *)",
+		"Bash(git status)",
+	]);
 	assert.deepEqual(texts(["Bash(git diff *)", "Read", "Bash(npm test)"]), ["Bash(git diff *)", "Bash(npm test)"]);
 	assert.deepEqual(texts("Bash(git commit:*), Read, Edit"), ["Bash(git commit *)"]);
 	assert.deepEqual(texts("Bash(git add *) Bash(git add *)"), ["Bash(git add *)"]);
@@ -446,14 +514,22 @@ test("parseAllowedTools: string, list and legacy forms; non-Bash entries ignored
 
 test("parseAllowedTools: grants that can't be remembered are rejected with a warning", () => {
 	const { rules, warnings } = parseAllowedTools("Bash(rm *) Bash(python *) Bash(git add *) Bash(git add && rm x)");
-	assert.deepEqual(rules.map((r) => r.text), ["Bash(git add *)"]);
+	assert.deepEqual(
+		rules.map((r) => r.text),
+		["Bash(git add *)"],
+	);
 	assert.equal(warnings.length, 3);
 });
 
 test("control characters in a rule are rejected, so they can't fake lines in the review dialog", () => {
 	const crafted = "Read(/tmp/a\n  Fetch(github.com)\n  Read(/tmp/b/**)";
-	const rules = parseRules({ "pi-keeper": { permissions: { allow: [crafted + "/**)", "Read(/tmp/a\u001b[2K/**)", "Bash(make\u001b[2K x)", "Read(/tmp/ok/**)"] } } });
-	assert.deepEqual(rules.readDirs.map((r) => r.dir), ["/tmp/ok"]);
+	const rules = parseRules({
+		"pi-keeper": { permissions: { allow: [crafted + "/**)", "Read(/tmp/a\u001b[2K/**)", "Bash(make\u001b[2K x)", "Read(/tmp/ok/**)"] } },
+	});
+	assert.deepEqual(
+		rules.readDirs.map((r) => r.dir),
+		["/tmp/ok"],
+	);
 	assert.equal(rules.allow.length, 0);
 	assert.equal(rules.fetchHosts.length, 0);
 	assert.equal(rules.warnings.filter((w) => w.includes("control characters")).length, 3, rules.warnings.join("\n"));
@@ -539,8 +615,14 @@ test("recordTrust refuses to rewrite a malformed trust store; reads treat it as 
 test("BashExact(<command>) in allow is an exact command text: the body runs to the last parenthesis and is trimmed", () => {
 	const loaded = rules({ allow: ['BashExact(for f in a b; do echo "$f"; done)', "BashExact(  echo $(date)  )"] });
 	assert.deepEqual(loaded.warnings, []);
-	assert.deepEqual(loaded.allowVerbatim.map((r) => r.command), ['for f in a b; do echo "$f"; done', "echo $(date)"]);
-	assert.deepEqual(loaded.allowVerbatim.map((r) => r.text), ['BashExact(for f in a b; do echo "$f"; done)', "BashExact(  echo $(date)  )"]);
+	assert.deepEqual(
+		loaded.allowVerbatim.map((r) => r.command),
+		['for f in a b; do echo "$f"; done', "echo $(date)"],
+	);
+	assert.deepEqual(
+		loaded.allowVerbatim.map((r) => r.text),
+		['BashExact(for f in a b; do echo "$f"; done)', "BashExact(  echo $(date)  )"],
+	);
 	assert.deepEqual(loaded.allow, []);
 });
 
@@ -587,10 +669,18 @@ test("saveRules writes a BashExact entry to allow, and refuses one in ask", () =
 });
 
 test("BashExact with a removal or a privilege command is rejected in allow, with the token-rule wording", () => {
-	const loaded = rules({ allow: ['BashExact(for f in a; do rm -rf "$f"; done)', "BashExact(sudo make install)", "BashExact(python3 x.py)"] });
-	assert.deepEqual(loaded.allowVerbatim.map((r) => r.command), ["python3 x.py"]);
+	const loaded = rules({
+		allow: ['BashExact(for f in a; do rm -rf "$f"; done)', "BashExact(sudo make install)", "BashExact(python3 x.py)"],
+	});
+	assert.deepEqual(
+		loaded.allowVerbatim.map((r) => r.command),
+		["python3 x.py"],
+	);
 	assert.equal(loaded.warnings.length, 2);
-	assert.equal(loaded.warnings[0], 'allow: ignored `BashExact(for f in a; do rm -rf "$f"; done)` (can\'t be allowed (removal or privilege command))');
+	assert.equal(
+		loaded.warnings[0],
+		'allow: ignored `BashExact(for f in a; do rm -rf "$f"; done)` (can\'t be allowed (removal or privilege command))',
+	);
 	assert.equal(loaded.warnings[1], "allow: ignored `BashExact(sudo make install)` (can't be allowed (removal or privilege command))");
 });
 
@@ -598,7 +688,10 @@ test("WebFetch(domain:<host>) is accepted in allow only; in ask or deny it is ig
 	// guide: "`WebFetch(domain:<host>)` ... is accepted as the same rule, in `allow` lists only (anywhere else it is ignored with a warning)."
 	const allowed = rules({ allow: ["WebFetch(domain:github.com)"] });
 	assert.deepEqual(allowed.warnings, []);
-	assert.deepEqual(allowed.fetchHosts.map((h) => h.host), ["github.com"]);
+	assert.deepEqual(
+		allowed.fetchHosts.map((h) => h.host),
+		["github.com"],
+	);
 	const elsewhere = rules({ ask: ["WebFetch(domain:example.org)"], deny: ["WebFetch(domain:evil.test)"] });
 	assert.deepEqual(elsewhere.warnings, [
 		"ask: ignored `WebFetch(domain:example.org)` (Fetch(...) entries belong in allow)",

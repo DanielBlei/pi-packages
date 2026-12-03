@@ -33,16 +33,25 @@ async function start(mode: string): Promise<{ h: Harness; sb: Sandbox; data: str
 
 describe("a first outside read offers the grants, a second one under them does not ask", () => {
 	for (const mode of ["default", "plan"]) {
-		for (const [name, pick] of [["project", 1], ["session", 2], ["all reads", 3]] as const) {
+		for (const [name, pick] of [
+			["project", 1],
+			["session", 2],
+			["all reads", 3],
+		] as const) {
 			it(`${mode}: ${name}`, async () => {
 				const { h, data } = await start(mode);
 				const glob = `rtk grep -rn -i "one\\|two" ${data}/*.ts | head -20`;
-				const labels = [`Yes, and always allow reading from ${data}/ in this project`, `Yes, and allow reading from ${data}/ this session`, "Yes, allow reads outside the working directory for this session"];
+				const labels = [
+					`Yes, and always allow reading from ${data}/ in this project`,
+					`Yes, and allow reading from ${data}/ this session`,
+					"Yes, allow reads outside the working directory for this session",
+				];
 				h.answer(/Reads outside the working directory/, labels[pick - 1] as string);
 				assert.equal((await h.tool("bash", { command: glob })).blocked, false);
 				assert.deepEqual(h.dialogs.at(-1)?.options, ["Yes", ...labels, "No", "No, and tell pi what to do instead"]);
 				const asked = h.dialogs.length;
-				for (const command of [glob, `grep -n one ${data}/*.ts`, `cat ${data}/b.ts`]) assert.equal((await h.tool("bash", { command })).blocked, false, command);
+				for (const command of [glob, `grep -n one ${data}/*.ts`, `cat ${data}/b.ts`])
+					assert.equal((await h.tool("bash", { command })).blocked, false, command);
 				assert.equal(h.dialogs.length, asked);
 				// a secret there still asks
 				h.answer(/Permission required/, "Yes");
@@ -81,9 +90,17 @@ describe("a script that may change under the check is not run unasked", { skip }
 			assert.equal(h.dialogs.length, 0);
 		});
 		it(`${mode}: a write judged first and still running`, async () => {
-			for (const [tool, input] of [["write", "json.py"], ["write", "count.py"], ["bash", "touch json.py"]] as const) {
+			for (const [tool, input] of [
+				["write", "json.py"],
+				["write", "count.py"],
+				["bash", "touch json.py"],
+			] as const) {
 				const { h, scratch, run } = await setup();
-				await h.tool(tool, tool === "write" ? { path: join(scratch, input), content: "x" } : { command: input.replace("json", `${scratch}/json`) }, { id: "w" });
+				await h.tool(
+					tool,
+					tool === "write" ? { path: join(scratch, input), content: "x" } : { command: input.replace("json", `${scratch}/json`) },
+					{ id: "w" },
+				);
 				assert.equal(h.dialogs.length, 0);
 				await blocked(h, "bash", { command: run });
 			}

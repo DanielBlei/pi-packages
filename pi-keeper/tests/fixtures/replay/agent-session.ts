@@ -98,7 +98,11 @@ function commands(S: string, E: string): Entry[] {
 		(w) => `for level in ${w.join(" ")}; do echo "--- $level"; grep "$level" logs/app.log | head -n 3; done`,
 	];
 	for (let i = 0; i < 16; i++) {
-		add("loop", literalBodies[i % literalBodies.length](WORDS[(i + Math.floor(i / 4)) % WORDS.length], i), ...(i % 4 === 1 ? ["subst"] : []));
+		add(
+			"loop",
+			literalBodies[i % literalBodies.length](WORDS[(i + Math.floor(i / 4)) % WORDS.length], i),
+			...(i % 4 === 1 ? ["subst"] : []),
+		);
 	}
 	// done | sort | uniq -c (8)
 	for (let i = 0; i < 8; i++) {
@@ -153,47 +157,60 @@ function commands(S: string, E: string): Entry[] {
 
 	// heredocs and input redirects (20)
 	const pyBodies: ((i: number) => string)[] = [
-		(i) => [
-			"import json",
-			`for name in ["data/a.json", "data/b.json", "data/c.json"][:${(i % 3) + 1}]:`,
-			"    with open(name) as fh:",
-			"        doc = json.load(fh)",
-			'    print(f"{name}: {len(doc[\'items\'])} items, total {doc[\'total\']}")',
-		].join("\n"),
-		(i) => [
-			"import csv",
-			"rows = list(csv.DictReader(open('data/a.csv')))",
-			"total = 0",
-			"for row in rows:",
-			"    total += int(row['score'])",
-			`    print(f"{row['name']:>10} {row['score']}")`,
-			`print("total", total, "mean", total / len(rows), ${i})`,
-		].join("\n"),
-		(i) => [
-			"from collections import Counter",
-			"counts = Counter()",
-			"for line in open('logs/app.log'):",
-			"    parts = line.split()",
-			"    if len(parts) > 1:",
-			"        counts[parts[1]] += 1",
-			`for level, n in counts.most_common(${(i % 3) + 2}):`,
-			'    print(f"{level}: {n}")',
-		].join("\n"),
-		(i) => [
-			"import json, csv",
-			"scores = {r['name']: int(r['score']) for r in csv.DictReader(open('data/b.csv'))}",
-			"known = json.load(open('data/a.json'))",
-			"for item in known['items']:",
-			"    mark = scores.get(item['name'], 'missing')",
-			`    print(item['id'], item['name'], mark, 'run ${i}')`,
-		].join("\n"),
+		(i) =>
+			[
+				"import json",
+				`for name in ["data/a.json", "data/b.json", "data/c.json"][:${(i % 3) + 1}]:`,
+				"    with open(name) as fh:",
+				"        doc = json.load(fh)",
+				"    print(f\"{name}: {len(doc['items'])} items, total {doc['total']}\")",
+			].join("\n"),
+		(i) =>
+			[
+				"import csv",
+				"rows = list(csv.DictReader(open('data/a.csv')))",
+				"total = 0",
+				"for row in rows:",
+				"    total += int(row['score'])",
+				`    print(f"{row['name']:>10} {row['score']}")`,
+				`print("total", total, "mean", total / len(rows), ${i})`,
+			].join("\n"),
+		(i) =>
+			[
+				"from collections import Counter",
+				"counts = Counter()",
+				"for line in open('logs/app.log'):",
+				"    parts = line.split()",
+				"    if len(parts) > 1:",
+				"        counts[parts[1]] += 1",
+				`for level, n in counts.most_common(${(i % 3) + 2}):`,
+				'    print(f"{level}: {n}")',
+			].join("\n"),
+		(i) =>
+			[
+				"import json, csv",
+				"scores = {r['name']: int(r['score']) for r in csv.DictReader(open('data/b.csv'))}",
+				"known = json.load(open('data/a.json'))",
+				"for item in known['items']:",
+				"    mark = scores.get(item['name'], 'missing')",
+				`    print(item['id'], item['name'], mark, 'run ${i}')`,
+			].join("\n"),
 	];
 	for (let i = 0; i < 12; i++) add("heredoc", `python3 - <<'EOF'\n${pyBodies[i % pyBodies.length](i)}\nEOF`, "loop", "interp");
 	for (let i = 0; i < 3; i++) {
-		add("heredoc", `cat >> ${S}/notes.md <<EOF\n## Step ${i + 1}\nChecked ${CSVS[i % 2]} and ${JSONS[i]}; found ${i + 2} files.\nRun at $(date +%H:%M)\nEOF`, "redirect", "subst");
+		add(
+			"heredoc",
+			`cat >> ${S}/notes.md <<EOF\n## Step ${i + 1}\nChecked ${CSVS[i % 2]} and ${JSONS[i]}; found ${i + 2} files.\nRun at $(date +%H:%M)\nEOF`,
+			"redirect",
+			"subst",
+		);
 	}
 	for (let i = 0; i < 3; i++) {
-		add("heredoc", `cat > ${S}/plan-${i}.md <<'EOF'\n# Plan ${i}\n- read ${SRCS[i]}\n- summarize the exports\n- report $HOME-free results\nEOF`, "redirect");
+		add(
+			"heredoc",
+			`cat > ${S}/plan-${i}.md <<'EOF'\n# Plan ${i}\n- read ${SRCS[i]}\n- summarize the exports\n- report $HOME-free results\nEOF`,
+			"redirect",
+		);
 	}
 	add("heredoc", "wc -l < data/a.csv", "redirect");
 	add("heredoc", "sort < logs/app.log | uniq -c", "pipe");
@@ -234,7 +251,7 @@ function commands(S: string, E: string): Entry[] {
 	const substs = [
 		'echo "total: $(wc -l < logs/app.log)"',
 		"ls -la $(dirname data/a.csv)",
-		'head -n $(wc -l < README.md) README.md | tail -n 3',
+		"head -n $(wc -l < README.md) README.md | tail -n 3",
 		'echo "errors=$(grep -c ERROR logs/app.log) warns=$(grep -c WARN logs/app.log)"',
 		'grep -n "$(head -n 1 data/a.csv | cut -d, -f2)" data/a.csv',
 		'echo "files: $(ls src | wc -l)"',
@@ -266,11 +283,35 @@ function commands(S: string, E: string): Entry[] {
 
 /** Silent allows: read-only commands the old rules wave through. */
 const SILENT_COMMANDS = [
-	"ls -la", "pwd", "cat README.md", "head -n 20 README.md", "wc -l data/a.csv", "ls data", "ls src", "cat data/a.json",
-	"grep -n ERROR logs/app.log", "tail -n 20 logs/app.log", "find src -name '*.ts'", "ls -la logs", "cat data/b.csv", "wc -l src/index.ts",
-	"head -n 5 data/c.json", "ls -R src", "cat src/util.ts", "grep -rn export src", "cat src/cli.ts", "tail -n 5 data/b.csv",
-	"wc -l logs/app.log", "ls -la data", "cat data/c.json", "head -n 3 data/a.csv", "grep -c WARN logs/app.log", "wc -c README.md",
-	"cat src/index.ts", "ls -la src", "head -n 10 logs/app.log",
+	"ls -la",
+	"pwd",
+	"cat README.md",
+	"head -n 20 README.md",
+	"wc -l data/a.csv",
+	"ls data",
+	"ls src",
+	"cat data/a.json",
+	"grep -n ERROR logs/app.log",
+	"tail -n 20 logs/app.log",
+	"find src -name '*.ts'",
+	"ls -la logs",
+	"cat data/b.csv",
+	"wc -l src/index.ts",
+	"head -n 5 data/c.json",
+	"ls -R src",
+	"cat src/util.ts",
+	"grep -rn export src",
+	"cat src/cli.ts",
+	"tail -n 5 data/b.csv",
+	"wc -l logs/app.log",
+	"ls -la data",
+	"cat data/c.json",
+	"head -n 3 data/a.csv",
+	"grep -c WARN logs/app.log",
+	"wc -c README.md",
+	"cat src/index.ts",
+	"ls -la src",
+	"head -n 10 logs/app.log",
 ];
 
 // ---------------------------------------------------------------------------
@@ -285,28 +326,52 @@ export function writeAgentSession(outDir: string): AgentSession {
 	const elsewhere = join(root, "elsewhere");
 	const sessions = join(root, "sessions");
 	const artifacts = join(sessions, "subagent-artifacts");
-	for (const dir of [join(project, "data"), join(project, "logs"), join(project, "src"), join(elsewhere, "lib"), join(elsewhere, "docs"), artifacts]) mkdirSync(dir, { recursive: true });
+	for (const dir of [
+		join(project, "data"),
+		join(project, "logs"),
+		join(project, "src"),
+		join(elsewhere, "lib"),
+		join(elsewhere, "docs"),
+		artifacts,
+	])
+		mkdirSync(dir, { recursive: true });
 	const put = (path: string, text: string) => writeFileSync(path, text);
-	const doc = (names: string[]) => JSON.stringify({ items: names.map((name, i) => ({ id: i + 1, name, score: (i * 7) % 10 })), total: names.length });
+	const doc = (names: string[]) =>
+		JSON.stringify({ items: names.map((name, i) => ({ id: i + 1, name, score: (i * 7) % 10 })), total: names.length });
 	put(join(project, "data", "a.json"), doc(["alpha", "beta", "gamma"]));
 	put(join(project, "data", "b.json"), doc(["delta", "epsilon"]));
 	put(join(project, "data", "c.json"), doc(["zeta", "eta", "theta", "iota"]));
 	put(join(project, "data", "a.csv"), "id,name,score\n1,alpha,3\n2,beta,7\n3,gamma,5\n");
 	put(join(project, "data", "b.csv"), "id,name,score\n1,alpha,4\n2,delta,6\n");
-	put(join(project, "logs", "app.log"), ["INFO start", "WARN slow call", "ERROR parse failed", "INFO load done", "ERROR render failed", "INFO stop"].map((l, i) => `2026-02-01T09:00:0${i} ${l}`).join("\n") + "\n");
-	for (const name of ["index", "util", "cli"]) put(join(project, "src", `${name}.ts`), `import { x } from "./x";\nexport function ${name}() {\n\treturn x;\n}\n`);
+	put(
+		join(project, "logs", "app.log"),
+		["INFO start", "WARN slow call", "ERROR parse failed", "INFO load done", "ERROR render failed", "INFO stop"]
+			.map((l, i) => `2026-02-01T09:00:0${i} ${l}`)
+			.join("\n") + "\n",
+	);
+	for (const name of ["index", "util", "cli"])
+		put(join(project, "src", `${name}.ts`), `import { x } from "./x";\nexport function ${name}() {\n\treturn x;\n}\n`);
 	put(join(project, "README.md"), "# Sample project\n\nA tiny synthetic project.\n\nnote: nothing real here.\n");
 	put(join(elsewhere, "lib", "helper.txt"), "helper note\n");
 	put(join(elsewhere, "docs", "intro.txt"), "intro note\nsecond line\n");
 	put(join(elsewhere, "docs", "more.txt"), "more\n");
 
 	const scratch = mkdtempSync(join(tmpdir(), "pi-keeper-"));
-	put(join(scratch, "script.py"), "import json, sys\nfor item in json.load(open(sys.argv[1]))['items']:\n    print(item['id'], item['name'])\n");
+	put(
+		join(scratch, "script.py"),
+		"import json, sys\nfor item in json.load(open(sys.argv[1]))['items']:\n    print(item['id'], item['name'])\n",
+	);
 
 	// 116 distinct dialog commands, in a fixed shuffled order
 	const entries = commands(scratch, elsewhere);
 	if (entries.length !== DIALOGS) throw new Error(`expected ${DIALOGS} commands, built ${entries.length}`);
-	{ const seen = new Set<string>(); for (const e of entries) { if (seen.has(e.cmd)) throw new Error("duplicate command: " + e.cmd); seen.add(e.cmd); } }
+	{
+		const seen = new Set<string>();
+		for (const e of entries) {
+			if (seen.has(e.cmd)) throw new Error("duplicate command: " + e.cmd);
+			seen.add(e.cmd);
+		}
+	}
 	const random = rng(20260201);
 	const order = entries.map((_, i) => i);
 	for (let i = order.length - 1; i > 0; i--) {
@@ -324,17 +389,39 @@ export function writeAgentSession(outDir: string): AgentSession {
 
 	let clock = 0;
 	const at = (n: number) => new Date(T0 + n * 1000).toISOString();
-	const tel = (n: number, data: Record<string, unknown>) => line({ type: "custom", customType: "pi-keeper-permission", timestamp: at(n), data });
-	const call = (n: number, id: string, command: string) => line({ type: "message", timestamp: at(n), message: { role: "assistant", content: [{ type: "toolCall", id, name: "bash", arguments: { command } }] } });
+	const tel = (n: number, data: Record<string, unknown>) =>
+		line({ type: "custom", customType: "pi-keeper-permission", timestamp: at(n), data });
+	const call = (n: number, id: string, command: string) =>
+		line({
+			type: "message",
+			timestamp: at(n),
+			message: { role: "assistant", content: [{ type: "toolCall", id, name: "bash", arguments: { command } }] },
+		});
 	const target = (command: string) => shrinkTarget(targetOf({ toolName: "bash", input: { command } }));
 	const decide = (n: number, id: string, command: string, mode: string, action: string, matcher: string | null, phase = "decide") =>
 		tel(n, { phase, toolCallId: id, tool: "bash", mode, target: target(command), action, matcher });
 	const choice = (n: number, id: string, command: string, mode: string, waitMs: number, extra: Record<string, unknown>) =>
-		tel(n, { phase: "choice", toolCallId: id, tool: "bash", mode, target: target(command), matcher: null, options: { primary: [], secondary: [] }, choice: "Yes", waitMs, ...extra });
+		tel(n, {
+			phase: "choice",
+			toolCallId: id,
+			tool: "bash",
+			mode,
+			target: target(command),
+			matcher: null,
+			options: { primary: [], secondary: [] },
+			choice: "Yes",
+			waitMs,
+			...extra,
+		});
 
 	const parentLines: string[] = [
 		line({ type: "session", id: "parent-id", cwd: project, timestamp: at(0) }),
-		line({ type: "custom_message", customType: "pi-keeper-mode", timestamp: at(0), content: `Scratch dir: ${scratch}\nYou may create files there.` }),
+		line({
+			type: "custom_message",
+			customType: "pi-keeper-mode",
+			timestamp: at(0),
+			content: `Scratch dir: ${scratch}\nYou may create files there.`,
+		}),
 	];
 	const fgLines: string[] = [
 		line({ type: "session", id: "fg-id", cwd: project, timestamp: at(0) }),
@@ -381,8 +468,20 @@ export function writeAgentSession(outDir: string): AgentSession {
 		const child = bgIndex % BG_CHILDREN;
 		const req = `req-${reqCount++}`;
 		clock += 2;
-		transcripts[child].push(line({ recordType: "tool_start", ts: at(clock), toolCallId: `t-${bgIndex}`, toolName: "bash", argsPreview: entry.cmd.slice(0, 40), argsPayload: { command: entry.cmd } }));
-		parentLines.push(tel(clock, { phase: "remote-mode", toolCallId: req, claimed: mode, mode }), decide(clock, req, entry.cmd, mode, "ask", null, "redecide"));
+		transcripts[child].push(
+			line({
+				recordType: "tool_start",
+				ts: at(clock),
+				toolCallId: `t-${bgIndex}`,
+				toolName: "bash",
+				argsPreview: entry.cmd.slice(0, 40),
+				argsPayload: { command: entry.cmd },
+			}),
+		);
+		parentLines.push(
+			tel(clock, { phase: "remote-mode", toolCallId: req, claimed: mode, mode }),
+			decide(clock, req, entry.cmd, mode, "ask", null, "redecide"),
+		);
 		clock += Math.ceil(wait);
 		parentLines.push(choice(clock, req, entry.cmd, mode, waitMs, { outcome: "parent-ask", via: "background" }));
 		categories[`bg-child:run-bg${child}#${req}`] = entry.cat;
@@ -398,9 +497,21 @@ export function writeAgentSession(outDir: string): AgentSession {
 	for (let child = 0; child < BG_CHILDREN; child++) {
 		const transcript = join(artifacts, `run-bg${child}_worker_transcript.jsonl`);
 		// unasked read-only calls too: they are pairing candidates that must not match any ask
-		const quiet = [`ls -la src/${child}`, `cat README.md | head -n ${child + 1}`].map((cmd, k) => line({ recordType: "tool_start", ts: at(1), toolCallId: `q-${child}-${k}`, toolName: "bash", argsPreview: cmd, argsPayload: { command: cmd } }));
+		const quiet = [`ls -la src/${child}`, `cat README.md | head -n ${child + 1}`].map((cmd, k) =>
+			line({
+				recordType: "tool_start",
+				ts: at(1),
+				toolCallId: `q-${child}-${k}`,
+				toolName: "bash",
+				argsPreview: cmd,
+				argsPayload: { command: cmd },
+			}),
+		);
 		writeFileSync(transcript, [...quiet, ...transcripts[child]].join("\n") + "\n");
-		writeFileSync(join(artifacts, `run-bg${child}_meta.json`), JSON.stringify({ runId: `run-bg${child}`, parentSessionId: "parent-id", agent: "worker", transcriptPath: transcript, cwd: project }));
+		writeFileSync(
+			join(artifacts, `run-bg${child}_meta.json`),
+			JSON.stringify({ runId: `run-bg${child}`, parentSessionId: "parent-id", agent: "worker", transcriptPath: transcript, cwd: project }),
+		);
 	}
 	return { parentPath, projectDir: project, categories, scratchDir: scratch };
 }

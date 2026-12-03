@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -109,7 +122,10 @@ describe("ask mailbox", () => {
 		// JSON.stringify(...).length counts 30,000 units here, under the limit; the parent's reader counts bytes
 		ensureAskDir(dir);
 		const big = request({ call: { toolName: "bash", input: { command: "漢".repeat(30_000) } } });
-		assert.throws(() => writeRequest(dir, big), (error: unknown) => error instanceof RequestTooLargeError && error.code === "request-too-large" && /too large/.test(error.message));
+		assert.throws(
+			() => writeRequest(dir, big),
+			(error: unknown) => error instanceof RequestTooLargeError && error.code === "request-too-large" && /too large/.test(error.message),
+		);
 		assert.deepEqual(readdirSync(join(dir, "requests")), []);
 	});
 
@@ -173,7 +189,13 @@ describe("ask mailbox", () => {
 			["bad pid", { ...request(), childPid: -1 }],
 			["extra field", { ...request(), grants: ["rm"] }],
 			["extra call field", { ...request(), call: { toolName: "bash", input: {}, extra: 1 } }],
-			["missing field", (() => { const { cwd: _cwd, ...rest } = request(); return rest; })()],
+			[
+				"missing field",
+				(() => {
+					const { cwd: _cwd, ...rest } = request();
+					return rest;
+				})(),
+			],
 		];
 		for (const [name, value] of bad) {
 			assert.equal(rejected(value).length, 1, name);
@@ -209,7 +231,12 @@ describe("ask mailbox", () => {
 		const id = randomUUID();
 		const nonce = newNonce();
 		writeFileSync(join(dir, "requests", `${id}.json.taken`), "{}");
-		for (const value of [{ v: 1, id, nonce, decision: "allow", extra: 1 }, { v: 1, id, nonce, decision: "yes" }, { v: 1, id: randomUUID(), nonce, decision: "deny" }, { v: 1, id, decision: "deny" }]) {
+		for (const value of [
+			{ v: 1, id, nonce, decision: "allow", extra: 1 },
+			{ v: 1, id, nonce, decision: "yes" },
+			{ v: 1, id: randomUUID(), nonce, decision: "deny" },
+			{ v: 1, id, decision: "deny" },
+		]) {
 			writeFileSync(join(dir, "replies", `${id}.json`), JSON.stringify(value));
 			assert.equal(readReply(dir, id, nonce), undefined);
 		}
@@ -237,10 +264,17 @@ describe("ask mailbox", () => {
 		for (const d of [dir, join(dir, "requests"), join(dir, "replies"), join(dir, "cancels")]) {
 			assert.equal(statSync(d).mode & 0o777, 0o700, d);
 		}
-		for (const f of [join(dir, "requests", `${req.id}.json.taken`), join(dir, "cancels", `${req.id}.json`), join(dir, "replies", `${req.id}.json`)]) {
+		for (const f of [
+			join(dir, "requests", `${req.id}.json.taken`),
+			join(dir, "cancels", `${req.id}.json`),
+			join(dir, "replies", `${req.id}.json`),
+		]) {
 			assert.equal(statSync(f).mode & 0o777, 0o600, f);
 		}
-		assert.equal(readdirSync(join(dir, "requests")).some((n) => n.endsWith(".tmp")), false);
+		assert.equal(
+			readdirSync(join(dir, "requests")).some((n) => n.endsWith(".tmp")),
+			false,
+		);
 	});
 
 	it("rejects a dir or file owned by another uid", () => {
@@ -285,8 +319,14 @@ describe("ask mailbox", () => {
 			const taken: Taken = new Map();
 			const req = request();
 			claimed(req, taken, 1000);
-			assert.deepEqual(sweep(dir, taken, 1000 + 60_000, 60_000, () => true), []);
-			assert.deepEqual(sweep(dir, taken, 1000 + 60_001, 60_000, () => true), [req.id]);
+			assert.deepEqual(
+				sweep(dir, taken, 1000 + 60_000, 60_000, () => true),
+				[],
+			);
+			assert.deepEqual(
+				sweep(dir, taken, 1000 + 60_001, 60_000, () => true),
+				[req.id],
+			);
 			assert.equal(existsSync(join(dir, "requests", `${req.id}.json.taken`)), false);
 		});
 
@@ -294,9 +334,15 @@ describe("ask mailbox", () => {
 			const req = request();
 			claimed(req, new Map(), 0);
 			const taken: Taken = new Map();
-			assert.deepEqual(sweep(dir, taken, 500, 100, () => true), []);
+			assert.deepEqual(
+				sweep(dir, taken, 500, 100, () => true),
+				[],
+			);
 			assert.equal(taken.get(req.id)?.receivedAt, 500);
-			assert.deepEqual(sweep(dir, taken, 601, 100, () => true), [req.id]);
+			assert.deepEqual(
+				sweep(dir, taken, 601, 100, () => true),
+				[req.id],
+			);
 		});
 
 		it("removes orphan replies and cancels but keeps those of an unclaimed request", () => {
@@ -307,7 +353,10 @@ describe("ask mailbox", () => {
 			const waiting = request();
 			writeRequest(dir, waiting);
 			writeCancel(dir, waiting.id);
-			assert.deepEqual(sweep(dir, new Map(), 0, 1000, () => true), [orphan]);
+			assert.deepEqual(
+				sweep(dir, new Map(), 0, 1000, () => true),
+				[orphan],
+			);
 			assert.ok(existsSync(join(dir, "cancels", `${waiting.id}.json`)));
 			assert.deepEqual(readCancels(dir), []); // not consumed before the request is claimed
 			assert.ok(existsSync(join(dir, "cancels", `${waiting.id}.json`)));
@@ -422,7 +471,10 @@ describe("ask mailbox hardening", () => {
 		assert.equal(requests.length, 0);
 		assert.equal(warnings.length, 1);
 		assert.equal(existsSync(join(dir, "requests", `${req.id}.json`)), false);
-		assert.deepEqual(sweep(dir, new Map(), 0, 1000, () => true), [req.id]);
+		assert.deepEqual(
+			sweep(dir, new Map(), 0, 1000, () => true),
+			[req.id],
+		);
 		assert.deepEqual(readdirSync(join(dir, "requests")), []);
 	});
 
@@ -465,7 +517,10 @@ describe("ask mailbox hardening", () => {
 		assert.deepEqual(readCancels(dir), []);
 		rmSync(join(dir, "replies"), { recursive: true });
 		symlinkSync(outside, join(dir, "replies"));
-		assert.deepEqual(sweep(dir, new Map(), 0, 1000, () => true), []);
+		assert.deepEqual(
+			sweep(dir, new Map(), 0, 1000, () => true),
+			[],
+		);
 		assert.equal(readReply(dir, id, newNonce()), undefined);
 		assert.throws(() => writeCancel(dir, id), /not a plain directory/);
 		cleanup(dir, id);

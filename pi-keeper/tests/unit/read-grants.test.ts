@@ -8,7 +8,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { isInTempDir, isOutsideCwdRead, isReadOnlyCommand, outsideCwdReadPaths, readGrantDir, type PathContext } from "../../extensions/utils.ts";
+import {
+	isInTempDir,
+	isOutsideCwdRead,
+	isReadOnlyCommand,
+	outsideCwdReadPaths,
+	readGrantDir,
+	type PathContext,
+} from "../../extensions/utils.ts";
 import { evaluate, type EvalContext } from "../../extensions/rules.ts";
 import { GLOBAL_RULES, MODES } from "../../extensions/modes.ts";
 
@@ -52,7 +59,9 @@ test("a granted directory covers siblings and subdirectories, not the parent or 
 		assert.equal(isOutsideCwdRead(join(base, "data", "..", "other", "c.txt"), ctx), true);
 		// bash: the paths it names
 		assert.deepEqual(outsideCwdReadPaths(`cat ${join(base, "data", "a.txt")}`, ctx), []);
-		assert.deepEqual(outsideCwdReadPaths(`cat ${join(base, "data", "a.txt")} ${join(base, "other", "c.txt")}`, ctx), [join(base, "other", "c.txt")]);
+		assert.deepEqual(outsideCwdReadPaths(`cat ${join(base, "data", "a.txt")} ${join(base, "other", "c.txt")}`, ctx), [
+			join(base, "other", "c.txt"),
+		]);
 	}));
 
 test("grants are judged by realpath: a link out of the granted directory is not covered", () =>
@@ -73,13 +82,22 @@ test("a `cd` outside the cwd is not an outside read: a `cd` rule covers it, the 
 		assert.deepEqual(outsideCwdReadPaths("cd ../other", { cwd: CWD }), []);
 		assert.deepEqual(outsideCwdReadPaths(`cd ${base}/data && cd ../other`, { cwd: CWD }), []);
 		// a `cd` rule (session remembered or project) therefore covers it, in every mode
-		const granted: EvalContext = { cwd: CWD, remembered: [["cd"]], project: { allow: { prefixes: [["cd"]], exact: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [] } };
+		const granted: EvalContext = {
+			cwd: CWD,
+			remembered: [["cd"]],
+			project: { allow: { prefixes: [["cd"]], exact: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [] },
+		};
 		const action = (mode: "default" | "auto" | "plan", command: string, ctx: EvalContext = granted): string =>
 			evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
 		assert.equal(action("default", `cd ${other}`), "allow");
 		assert.equal(action("plan", `cd ${other}`), "allow");
 		// without a rule it is the ordinary "not read-only" ask, not the outside-reads one
-		const decision = evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: { command: `cd ${other}` } }, { cwd: CWD, remembered: [] });
+		const decision = evaluate(
+			MODES.default.permissions,
+			GLOBAL_RULES,
+			{ toolName: "bash", input: { command: `cd ${other}` } },
+			{ cwd: CWD, remembered: [] },
+		);
 		assert.equal(decision.action, "ask");
 		assert.notEqual(decision.rule?.match, "outsideCwdRead");
 		// what runs in that directory still reads outside the cwd, `cd` rule or not
@@ -166,7 +184,8 @@ test("the temp dir is readable in default, auto and plan, by the read tool and b
 		writeFileSync(file, "x");
 		writeFileSync(join(tmp, ".env"), "S=1");
 		const ctx: EvalContext = { cwd: CWD, remembered: [] };
-		const action = (mode: "default" | "auto" | "plan", toolName: string, input: unknown) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input }, ctx).action;
+		const action = (mode: "default" | "auto" | "plan", toolName: string, input: unknown) =>
+			evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input }, ctx).action;
 		for (const mode of ["default", "auto", "plan"] as const) {
 			assert.equal(action(mode, "read", { path: file }), "allow", `${mode} read`);
 			assert.equal(action(mode, "bash", { command: `cat ${file}` }), "allow", `${mode} cat`);
@@ -376,7 +395,8 @@ test("xargs: commands that are not read-only behind it stay read-only without it
 
 const AGENT = `${homedir()}/.pi/agent`;
 const decideIn = (mode: "default" | "plan" | "auto", command: string, cwd = CWD) =>
-	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, { cwd, agentDir: AGENT, remembered: [] }).action;
+	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, { cwd, agentDir: AGENT, remembered: [] })
+		.action;
 
 test("$HOME and ${HOME} words get the same decision as ~ (secret file asks in every mode)", () => {
 	for (const mode of ["default", "plan", "auto"] as const) {

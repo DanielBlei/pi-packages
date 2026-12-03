@@ -47,7 +47,10 @@ test("checksum tools are read-only, and the scanners still judge their arguments
 				assert.equal(at(mode, `sha256sum ${flags} sums.txt`), "ask", `${mode} ${flags}`);
 			}
 		}
-		assert.match(readOnlyBlockers("sha256sum -c sums.txt", CWD).join("; "), /`sha256sum -c` reads the file names to check from a file, so the files it reads can't be checked/);
+		assert.match(
+			readOnlyBlockers("sha256sum -c sums.txt", CWD).join("; "),
+			/`sha256sum -c` reads the file names to check from a file, so the files it reads can't be checked/,
+		);
 		assert.match(readOnlyBlockers("md5sum -bc sums.txt", CWD).join("; "), /`md5sum -bc`/);
 	});
 });

@@ -37,19 +37,42 @@ test("any number of failed cds still counts the starting directory", () => {
 });
 
 test("auto judges what a variable or loop runs", () => {
-	asks(["x=push; git $x", "x=delete; oc $x ns a", "for c in push; do git $c; done", "d=.git; echo > $d/hooks/x", "x=/etc/hosts; cat $x", `for f in ${other}/f; do touch $f; done`]);
-	runs(["x=status; git $x", "d=src; echo > $d/new", "for f in a b; do rm \"$f\"; done"]);
+	asks([
+		"x=push; git $x",
+		"x=delete; oc $x ns a",
+		"for c in push; do git $c; done",
+		"d=.git; echo > $d/hooks/x",
+		"x=/etc/hosts; cat $x",
+		`for f in ${other}/f; do touch $f; done`,
+	]);
+	runs(["x=status; git $x", "d=src; echo > $d/new", 'for f in a b; do rm "$f"; done']);
 });
 
 test("a single capital variable and quoted brackets expand", () => {
 	for (const mode of ["default", "plan"] as const) {
-		for (const command of ["P=src; ls $P", "P=src; ls \"${P}\"", 'for p in "reset(" b; do grep -n "$p" src/a; done', "for p in a; do grep -n 'x{y}' src/$p; done"]) assert.equal(bash(mode, command), "allow", `${mode}: ${command}`);
-		for (const command of ["SRC=src; ls $SRC", "for p in a; do (ls $p); done", "for p in a; do ls {x,y}; done"]) assert.notEqual(bash(mode, command), "allow", `${mode}: ${command}`);
+		for (const command of [
+			"P=src; ls $P",
+			'P=src; ls "${P}"',
+			'for p in "reset(" b; do grep -n "$p" src/a; done',
+			"for p in a; do grep -n 'x{y}' src/$p; done",
+		])
+			assert.equal(bash(mode, command), "allow", `${mode}: ${command}`);
+		for (const command of ["SRC=src; ls $SRC", "for p in a; do (ls $p); done", "for p in a; do ls {x,y}; done"])
+			assert.notEqual(bash(mode, command), "allow", `${mode}: ${command}`);
 	}
 });
 
 test("outside writes inside wrappers and compound commands ask", () => {
-	asks([`bash -c "echo x > ${other}/f"`, `bash -c "cp a ${other}/f"`, `eval "cp a ${other}/f"`, `if true; then sed -i s/a/b/ ${other}/f; fi`, `{ cp a ${other}/f; }`, `f() { cp a ${other}/f; }; f`, `case a in a) cp a ${other}/f;; esac`, `for x in 1; do tee ${other}/f; done`]);
+	asks([
+		`bash -c "echo x > ${other}/f"`,
+		`bash -c "cp a ${other}/f"`,
+		`eval "cp a ${other}/f"`,
+		`if true; then sed -i s/a/b/ ${other}/f; fi`,
+		`{ cp a ${other}/f; }`,
+		`f() { cp a ${other}/f; }; f`,
+		`case a in a) cp a ${other}/f;; esac`,
+		`for x in 1; do tee ${other}/f; done`,
+	]);
 	runs(['bash -c "echo x > src/f"', "if true; then sed -i s/a/b/ src/f; fi", "{ cp a src/f; }", "for x in 1; do ls; done"]);
 });
 
@@ -64,8 +87,22 @@ test("unknown text with no visible danger runs in auto", () => {
 });
 
 test("removals fed through xargs are judged by what feeds them", () => {
-	asks([`echo ${other}/a | xargs rm -rf`, `find ${other} -name x | xargs rm`, "cat list | xargs rm", "xargs rm < list", "find -L . | xargs rm", `echo ${other}/a | xargs touch`]);
-	runs(["find . -name '*.o' | xargs rm -f", "git ls-files -z | xargs -0 rm", "grep -rl x src | xargs rm", "ls src | grep tmp | xargs rm", "echo src/a | xargs rm", "find src | xargs wc -l"]);
+	asks([
+		`echo ${other}/a | xargs rm -rf`,
+		`find ${other} -name x | xargs rm`,
+		"cat list | xargs rm",
+		"xargs rm < list",
+		"find -L . | xargs rm",
+		`echo ${other}/a | xargs touch`,
+	]);
+	runs([
+		"find . -name '*.o' | xargs rm -f",
+		"git ls-files -z | xargs -0 rm",
+		"grep -rl x src | xargs rm",
+		"ls src | grep tmp | xargs rm",
+		"echo src/a | xargs rm",
+		"find src | xargs wc -l",
+	]);
 });
 
 test("echo words xargs would split name nothing", () => {

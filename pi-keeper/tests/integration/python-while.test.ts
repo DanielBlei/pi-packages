@@ -137,7 +137,10 @@ describe("plan mode", { skip }, () => {
 		await child.session();
 		parent.answer(/Permission required \(subagent/, GRANT);
 		assert.equal((await child.tool("bash", { command: WHILE })).blocked, false);
-		assert.ok(parent.dialogs[0].options.some((o) => o.startsWith("Yes, and allow python `while` loops")), parent.dialogs[0].options.join(" | "));
+		assert.ok(
+			parent.dialogs[0].options.some((o) => o.startsWith("Yes, and allow python `while` loops")),
+			parent.dialogs[0].options.join(" | "),
+		);
 		const count = parent.dialogs.length;
 		assert.equal((await parent.tool("bash", { command: WHILE2 })).blocked, false);
 		assert.equal(parent.dialogs.length, count);

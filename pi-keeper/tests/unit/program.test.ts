@@ -66,8 +66,8 @@ table("assignments: expansion", [
 	["x=a; cat $x; y=b; cat $y", { text: "cat a; cat b" }],
 	["x=a;", { text: "" }],
 	["x=a; cat $x # note", { text: "cat a # note" }],
-	["x=src; cat $x.c ${x}y \"$x\" \"a$x\" '$x' $xy", { text: "cat src.c srcy \"src\" \"asrc\" '$x' $xy" }],
-	["x=a; echo \"${x}b\" $x$x", { text: 'echo "ab" aa' }],
+	['x=src; cat $x.c ${x}y "$x" "a$x" \'$x\' $xy', { text: 'cat src.c srcy "src" "asrc" \'$x\' $xy' }],
+	['x=a; echo "${x}b" $x$x', { text: 'echo "ab" aa' }],
 	["x=a; cat > /dev/null $x", { text: "cat > /dev/null a" }],
 	["x=a; echo $x > " + SCRATCH + "/out", { text: "echo a > " + SCRATCH + "/out" }],
 	["x=" + SCRATCH + "/out; echo hi > $x", { text: "echo hi > " + SCRATCH + "/out" }],
@@ -138,7 +138,7 @@ table("uses", [
 	["x=a; cat {$x,b}", { problem: PROBLEMS.brackets }],
 	["x=a; cat {a,b}", { problem: PROBLEMS.brackets }],
 	["x=a; cat '$x' $x", { text: "cat '$x' a" }],
-	["x=a; cat \"$x\"", { text: 'cat "a"' }],
+	['x=a; cat "$x"', { text: 'cat "a"' }],
 	["x=a; cat ~$x", { problem: PROBLEMS.tilde("x") }],
 	["x=2; cat $x>/dev/null", { problem: PROBLEMS.digitRedirect }],
 	["x=2; cat $x >/dev/null", { text: "cat 2 >/dev/null" }],
@@ -152,8 +152,8 @@ table("uses", [
 table("whole-command preconditions", [
 	["x=a; cat $x\\ b", { text: "cat a\\ b" }],
 	["x=a; cat '$x\\b'", { text: "cat '$x\\b'" }],
-	["x=a; cat \"\\$x\"", { text: 'cat "\\$x"' }],
-	["x=a; cat \"\\\\$x\"", { text: 'cat "\\\\a"' }],
+	['x=a; cat "\\$x"', { text: 'cat "\\$x"' }],
+	['x=a; cat "\\\\$x"', { text: 'cat "\\\\a"' }],
 	["x=a; cat $x\\", { problem: PROBLEMS.backslash }],
 	["x=a; cat $'a'", { problem: PROBLEMS.dollarQuote }],
 	['x=a; cat $"a"', { problem: PROBLEMS.dollarQuote }],
@@ -223,7 +223,10 @@ table("for loops: trailers", [
 	["for f in a b; do wc -l $f; done >> " + SCRATCH + "/o 2>&1", { text: "wc -l a; wc -l b >> " + SCRATCH + "/o 2>&1" }],
 	["for f in a b; do wc -l $f; done 2>&1", { text: "wc -l a; wc -l b 2>&1" }],
 	["for f in a b; do wc -l $f; done > /dev/null", { text: "wc -l a; wc -l b > /dev/null" }],
-	["for f in a b; do wc -l $f; done > src/x", { problem: "writes output to a file (only /dev/null or a file in the scratch dir is allowed)" }],
+	[
+		"for f in a b; do wc -l $f; done > src/x",
+		{ problem: "writes output to a file (only /dev/null or a file in the scratch dir is allowed)" },
+	],
 	["for f in a b; do wc -l $f; done | sh", { text: "wc -l a; wc -l b | sh" }],
 	["for f in a b; do wc -l $f; done | sort | head", { text: "wc -l a; wc -l b | sort | head" }],
 	["for f in a b; do wc -l $f; done | sort | uniq -c", { text: "wc -l a; wc -l b | sort | uniq -c" }],
@@ -316,7 +319,7 @@ table("for loops: rules on the loop itself", [
 
 test("no leftover use of a bound name, in any quoting context", () => {
 	check("x=a; cat \"$x\" '$x' ${x}", { text: "cat \"a\" '$x' a" });
-	check("for f in a; do echo $f; done; echo \"$f\"", { problem: PROBLEMS.use("f") });
+	check('for f in a; do echo $f; done; echo "$f"', { problem: PROBLEMS.use("f") });
 	check("for f in a; do echo $f; done; echo '$f'", { text: "echo a; echo '$f'" });
 	assert.deepEqual(expandCommand("x=a cat; echo $x", options), { text: "x=a cat; echo $x", changed: false });
 	check("x=a cat; y=b; echo $x", { problem: PROBLEMS.use("x") });
@@ -341,14 +344,17 @@ table("input redirect: expansion", [
 	["x=a; wc -l < ${x}b", { text: "cat ab | wc -l" }],
 	["FOO=1 wc -l < a.ts", { text: "cat a.ts | FOO=1 wc -l" }],
 	["for f in a b; do wc -l < $f; done", { text: "cat a | wc -l; cat b | wc -l" }],
-	["for f in a b; do wc -l < src/$f.ts; done > " + SCRATCH + "/o", { text: "cat src/a.ts | wc -l; cat src/b.ts | wc -l > " + SCRATCH + "/o" }],
+	[
+		"for f in a b; do wc -l < src/$f.ts; done > " + SCRATCH + "/o",
+		{ text: "cat src/a.ts | wc -l; cat src/b.ts | wc -l > " + SCRATCH + "/o" },
+	],
 	["for f in a b; do wc -l < $f; done | sort", { text: "cat a | wc -l; cat b | wc -l | sort" }],
 ]);
 
 table("input redirect: near-miss and twin per rule", [
 	// the path is a plain literal
 	["wc -l < $x", { problem: PROBLEMS.inputPath }],
-	['x=a; wc -l < "$x"', { text: 'cat a | wc -l' }],
+	['x=a; wc -l < "$x"', { text: "cat a | wc -l" }],
 	['x=a; wc -l < "$x".c', { problem: PROBLEMS.inputPath }],
 	["wc -l < *.ts", { problem: PROBLEMS.inputPath }],
 	["wc -l < a?", { problem: PROBLEMS.inputPath }],
@@ -389,7 +395,15 @@ table("input redirect: near-miss and twin per rule", [
 ]);
 
 test("a plain command with no construct is unchanged, also with `<` in quotes or comments", () => {
-	for (const command of ["wc -l a", "cat a > /dev/null", "echo '<' a", 'echo "a < b"', "echo a # < b", "cat <<EOF\nx\nEOF", "wc -l <<< a"]) {
+	for (const command of [
+		"wc -l a",
+		"cat a > /dev/null",
+		"echo '<' a",
+		'echo "a < b"',
+		"echo a # < b",
+		"cat <<EOF\nx\nEOF",
+		"wc -l <<< a",
+	]) {
 		assert.deepEqual(expandCommand(command, options), { text: command, changed: false }, command);
 	}
 });
@@ -446,7 +460,20 @@ test("glob loops: the grant", () => {
 });
 
 test("glob loops: bash matching rules", () => {
-	const dir = fixture(["m1.log", "m2.log", "m3.log", ".hid.log", "b.txt", "sub/s1.md", "sub/s2.md", "sub/.h.md", "B.txt", "Z.txt", "_x.txt", "a.txt"]);
+	const dir = fixture([
+		"m1.log",
+		"m2.log",
+		"m3.log",
+		".hid.log",
+		"b.txt",
+		"sub/s1.md",
+		"sub/s2.md",
+		"sub/.h.md",
+		"B.txt",
+		"Z.txt",
+		"_x.txt",
+		"a.txt",
+	]);
 	const txt = "wc -l B.txt; wc -l Z.txt; wc -l _x.txt; wc -l a.txt; wc -l b.txt";
 	globCheck(dir, "for f in m*.log; do wc -l $f; done", { text: "wc -l m1.log; wc -l m2.log; wc -l m3.log" });
 	// dotfiles only for a segment that starts with a dot
@@ -517,7 +544,9 @@ test("glob loops: limits on the matches", () => {
 	const sp = fixture(["a.txt", "sp ace.txt"]);
 	globCheck(sp, "for f in *.txt; do wc -l $f; done", { problem: PROBLEMS.globChars("sp ace.txt") });
 	globCheck(sp, 'for f in *.txt; do wc -l "$f"; done', { text: 'wc -l "a.txt"; wc -l "sp ace.txt"' });
-	globCheck(sp, 'for f in *.txt; do wc -l "x $f"; echo "${f}"; done', { text: 'wc -l "x a.txt"; echo "a.txt"; wc -l "x sp ace.txt"; echo "sp ace.txt"' });
+	globCheck(sp, 'for f in *.txt; do wc -l "x $f"; echo "${f}"; done', {
+		text: 'wc -l "x a.txt"; echo "a.txt"; wc -l "x sp ace.txt"; echo "sp ace.txt"',
+	});
 	globCheck(sp, 'for f in *.txt; do wc -l "$f" $f; done', { problem: PROBLEMS.globChars("sp ace.txt") });
 	globCheck(sp, 'for f in *.txt; do wc -l "$f" > $f; done', { problem: PROBLEMS.globChars("sp ace.txt") });
 	globCheck(sp, "for f in a*; do wc -l $f; done", { text: "wc -l a.txt" });
@@ -573,9 +602,17 @@ test("glob loops: the word and body limits", () => {
 	const dir = fixture(many(MAX_GLOB_WORDS + 1));
 	assert.equal(MAX_GLOB_WORDS, 64);
 	globCheck(dir, "for f in n*; do wc -l $f; done", { problem: PROBLEMS.globMany(MAX_GLOB_WORDS + 1) });
-	globCheck(dir, "for f in n[0-5]*; do wc -l $f; done", { text: many(60).map((n) => `wc -l ${n}`).join("; ") });
+	globCheck(dir, "for f in n[0-5]*; do wc -l $f; done", {
+		text: many(60)
+			.map((n) => `wc -l ${n}`)
+			.join("; "),
+	});
 	const edge = fixture(many(MAX_GLOB_WORDS));
-	globCheck(edge, "for f in n*; do wc -l $f; done", { text: many(MAX_GLOB_WORDS).map((n) => `wc -l ${n}`).join("; ") });
+	globCheck(edge, "for f in n*; do wc -l $f; done", {
+		text: many(MAX_GLOB_WORDS)
+			.map((n) => `wc -l ${n}`)
+			.join("; "),
+	});
 	// the 64-bodies total cap still holds
 	globCheck(edge, "for f in n*; do wc -l $f; done; for g in a; do wc -l $g; done", { problem: PROBLEMS.loopBodies });
 	// a literal word list keeps the 16 cap
@@ -626,7 +663,10 @@ test("python: the supported forms become their effect program", { skip: hasPytho
 		[`python3 -c 'import os; print(os.listdir("data"))'`, { text: "ls -- 'data'" }],
 		[`python3 -c 'open("${pyScratch}/o", "w").write("x")'`, { text: `touch -- '${pyScratch}/o'` }],
 		[`for f in a b; do ${READ}; done`, { text: "cat -- 'data/a.json'; cat -- 'data/a.json'" }],
-		[`for f in a b; do python3 - <<'EOF'\nprint(open("data/a.json").read())\nEOF\ndone`, { text: "cat -- 'data/a.json'; cat -- 'data/a.json'" }],
+		[
+			`for f in a b; do python3 - <<'EOF'\nprint(open("data/a.json").read())\nEOF\ndone`,
+			{ text: "cat -- 'data/a.json'; cat -- 'data/a.json'" },
+		],
 		[`for f in a b; do ${READ}; done | sort | uniq -c`, { text: "cat -- 'data/a.json'; cat -- 'data/a.json' | sort | uniq -c" }],
 		["x=a; " + READ, { text: "cat -- 'data/a.json'" }],
 	];
@@ -739,9 +779,15 @@ test("python: a path that cannot be quoted refuses", { skip: hasPython ? false :
 
 test("python: literal-list and listing loops, and the while switch", { skip: hasPython ? false : "python3 is not installed" }, () => {
 	pyCheck(`python3 -c 'for n in ["a.json", "b.json"]: print(open("data/" + n).read())'`, { text: "cat -- 'data/a.json' 'data/b.json'" });
-	pyCheck(`python3 -c 'import glob\nfor f in glob.glob("data/*.json"): print(open(f).read())'`, { text: "cat -- data/*.json; ls -- data/*.json" });
-	pyCheck(`python3 -c 'import os\nfor n in os.listdir("data"): print(os.path.getsize("data/" + n))'`, { text: "cat -- data/*; ls -- 'data'" });
-	pyCheck(`python3 -c 'from pathlib import Path\nfor p in Path("data").glob("*.json"): print(p.read_text())'`, { text: "cat -- data/*.json; ls -- data/*.json" });
+	pyCheck(`python3 -c 'import glob\nfor f in glob.glob("data/*.json"): print(open(f).read())'`, {
+		text: "cat -- data/*.json; ls -- data/*.json",
+	});
+	pyCheck(`python3 -c 'import os\nfor n in os.listdir("data"): print(os.path.getsize("data/" + n))'`, {
+		text: "cat -- data/*; ls -- 'data'",
+	});
+	pyCheck(`python3 -c 'from pathlib import Path\nfor p in Path("data").glob("*.json"): print(p.read_text())'`, {
+		text: "cat -- data/*.json; ls -- data/*.json",
+	});
 	const whileCmd = `python3 -c 'n = 2\nwhile n: n -= 1'`;
 	pyCheck(whileCmd, { problem: "python: a `while` loop may not end or may fill memory, so it needs the session option" });
 	const on = expandCommand(whileCmd, { cwd: pyRoot, scratch: pyScratch, env: pyEnv, pythonWhile: true });
@@ -756,8 +802,12 @@ test("python: dotfile patterns become the dotfiles that exist", { skip: hasPytho
 	writeFileSync(join(pyRoot, "dots", "x.json"), "{}\n");
 	writeFileSync(join(pyRoot, "dots", ".env"), "T=1\n");
 	writeFileSync(join(pyRoot, "dots", ".hid.json"), "{}\n");
-	pyCheck(`python3 -c 'import os\nfor n in os.listdir("dots"): print(open(os.path.join("dots", n)).read())'`, { text: "cat -- dots/* 'dots/.env' 'dots/.hid.json'; ls -- 'dots'" });
-	pyCheck(`python3 -c 'from pathlib import Path\nfor p in Path("dots").glob("*.json"): print(p.read_text())'`, { text: "cat -- dots/*.json 'dots/.hid.json'; ls -- dots/*.json" });
+	pyCheck(`python3 -c 'import os\nfor n in os.listdir("dots"): print(open(os.path.join("dots", n)).read())'`, {
+		text: "cat -- dots/* 'dots/.env' 'dots/.hid.json'; ls -- 'dots'",
+	});
+	pyCheck(`python3 -c 'from pathlib import Path\nfor p in Path("dots").glob("*.json"): print(p.read_text())'`, {
+		text: "cat -- dots/*.json 'dots/.hid.json'; ls -- dots/*.json",
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -775,7 +825,9 @@ function pyKeeps(command: string, problem?: string): void {
 	if (problem !== undefined) assert.equal(got.problem, problem, `problem for ${JSON.stringify(command)}`);
 }
 
-test("python: cat <<'D' | python3, the heredoc operator forms and the flags", { skip: hasPython ? false : "python3 is not installed" }, () => {
+test("python: cat <<'D' | python3, the heredoc operator forms and the flags", {
+	skip: hasPython ? false : "python3 is not installed",
+}, () => {
 	const rows: ReadonlyArray<readonly [string, Expect]> = [
 		[`cat <<'EOF' | python3\n${READ_BODY}\nEOF`, { text: CAT }],
 		[`cat <<'EOF' | python3 -\n${READ_BODY}\nEOF`, { text: CAT }],
@@ -799,7 +851,9 @@ test("python: cat <<'D' | python3, the heredoc operator forms and the flags", { 
 	for (const [command, expected] of rows) pyCheck(command, expected);
 });
 
-test("python: tails keep their text and only the quote-free grammar is accepted", { skip: hasPython ? false : "python3 is not installed" }, () => {
+test("python: tails keep their text and only the quote-free grammar is accepted", {
+	skip: hasPython ? false : "python3 is not installed",
+}, () => {
 	const rows: ReadonlyArray<readonly [string, Expect]> = [
 		[`python3 - <<'EOF' 2>&1\n${READ_BODY}\nEOF`, { text: `${CAT} 2>&1` }],
 		[`python3 - <<'EOF' 2>/dev/null | head -20\n${READ_BODY}\nEOF`, { text: `${CAT} 2>/dev/null | head -20` }],
@@ -851,7 +905,9 @@ test("python: tails keep their text and only the quote-free grammar is accepted"
 	for (const [command, expected] of rows) pyCheck(command, expected);
 });
 
-test("python: every cat variant that is not exactly `cat <<'D' | python3` keeps asking", { skip: hasPython ? false : "python3 is not installed" }, () => {
+test("python: every cat variant that is not exactly `cat <<'D' | python3` keeps asking", {
+	skip: hasPython ? false : "python3 is not installed",
+}, () => {
 	const b = `\n${READ_BODY}\nEOF`;
 	pyKeeps(`cat - <<'EOF' | python3${b}`, PROBLEMS.pyPipe);
 	pyKeeps(`cat -- <<'EOF' | python3${b}`, PROBLEMS.pyPipe);
@@ -893,7 +949,26 @@ test("python: segments never overlap and a body is never scanned", { skip: hasPy
 });
 
 test("python: flags other than -u -B -I -E -s -S -q keep asking", { skip: hasPython ? false : "python3 is not installed" }, () => {
-	for (const flag of ["-x", "-i", "-W error::mod.X", "-W", "-X pycache_prefix=x", "-uc", "-uW", "-uX", "-um", "-m", "-O", "-OO", "-V", "-b", "-d", "-R", "--", "-u -m json.tool"]) {
+	for (const flag of [
+		"-x",
+		"-i",
+		"-W error::mod.X",
+		"-W",
+		"-X pycache_prefix=x",
+		"-uc",
+		"-uW",
+		"-uX",
+		"-um",
+		"-m",
+		"-O",
+		"-OO",
+		"-V",
+		"-b",
+		"-d",
+		"-R",
+		"--",
+		"-u -m json.tool",
+	]) {
 		pyKeeps(`python3 ${flag} - <<'EOF'\nprint(1)\nEOF`);
 		pyKeeps(`python3 ${flag} -c 'print(1)'`);
 		pyKeeps(`cat <<'EOF' | python3 ${flag}\nprint(1)\nEOF`);
@@ -909,7 +984,12 @@ const has = (cmd: string): boolean => spawnSync(cmd, ["--version"], { stdio: "ig
 test("python: interpreter names are matched and passed on", { skip: hasPython ? false : "python3 is not installed" }, () => {
 	// names that are recognised reach the analyzer: a missing binary is its problem, not a silent pass-through
 	for (const word of ["python3.99", "/nonexistent-pk/bin/python3", "/nonexistent-pk/bin/python3.99", "/nonexistent-pk/python"]) {
-		for (const command of [`${word} -c 'print(1)'`, `${word} - <<'EOF'\nprint(1)\nEOF`, `cat <<'EOF' | ${word}\nprint(1)\nEOF`, `cat <<'EOF' | ${word} -u -\nprint(1)\nEOF`]) {
+		for (const command of [
+			`${word} -c 'print(1)'`,
+			`${word} - <<'EOF'\nprint(1)\nEOF`,
+			`cat <<'EOF' | ${word}\nprint(1)\nEOF`,
+			`cat <<'EOF' | ${word} -u -\nprint(1)\nEOF`,
+		]) {
 			const got = expandCommand(command, { cwd: pyRoot, scratch: pyScratch, env: pyEnv });
 			assert.notEqual(got.problem, undefined, `recognised: ${JSON.stringify(command)}`);
 			assert.match(got.problem as string, new RegExp(word.replace(/[.\\/]/g, "\\$&")), `names the interpreter: ${JSON.stringify(command)}`);
@@ -925,9 +1005,34 @@ test("python: interpreter names are matched and passed on", { skip: hasPython ? 
 		pyCheck(`cat <<'EOF' | ${abs}\nprint(1)\nEOF`, { text: "true" });
 	}
 	// names that keep asking: today's answer, no problem
-	for (const word of ["python2", "python2.7", "pypy", "pypy3", "python3x", "python3.", "python3.1a", "/usr/bin/../bin/python3", "/usr/bin/python3x", "/usr/bin/python2", "bin/python3", "./python3", "~/python3", "/python3", "/usr/bin/python3/", "/usr/b in/python3"]) {
+	for (const word of [
+		"python2",
+		"python2.7",
+		"pypy",
+		"pypy3",
+		"python3x",
+		"python3.",
+		"python3.1a",
+		"/usr/bin/../bin/python3",
+		"/usr/bin/python3x",
+		"/usr/bin/python2",
+		"bin/python3",
+		"./python3",
+		"~/python3",
+		"/python3",
+		"/usr/bin/python3/",
+		"/usr/b in/python3",
+	]) {
 		pyKeeps(`${word} -c 'print(1)'`);
 		pyKeeps(`${word} - <<'EOF'\nprint(1)\nEOF`);
 	}
-	for (const command of ["env python3 -c 'print(1)'", "uv run python3 -c 'print(1)'", "uv run python -c 'print(1)'", "python3 -m json.tool", "sudo /usr/bin/python3 -c 'print(1)'", "echo /usr/bin/python3 -c 'print(1)'"]) pyKeeps(command);
+	for (const command of [
+		"env python3 -c 'print(1)'",
+		"uv run python3 -c 'print(1)'",
+		"uv run python -c 'print(1)'",
+		"python3 -m json.tool",
+		"sudo /usr/bin/python3 -c 'print(1)'",
+		"echo /usr/bin/python3 -c 'print(1)'",
+	])
+		pyKeeps(command);
 });

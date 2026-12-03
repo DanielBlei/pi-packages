@@ -16,7 +16,17 @@ test("running in another directory asks even with outside reads allowed, until t
 	const dir = mkdtempSync(join(home, "pk-run-"));
 	try {
 		const reads = { outsideReadsAllowed: true };
-		asks([`cd ${dir} && make`, `cd ${dir} && git commit -m x`, `git -C ${dir} commit -m x`, `make -C ${dir}`, `cd ${dir} && for f in a; do touch $f; done`, `cd ${dir} && python3 -c 'open("x","w")'`], reads);
+		asks(
+			[
+				`cd ${dir} && make`,
+				`cd ${dir} && git commit -m x`,
+				`git -C ${dir} commit -m x`,
+				`make -C ${dir}`,
+				`cd ${dir} && for f in a; do touch $f; done`,
+				`cd ${dir} && python3 -c 'open("x","w")'`,
+			],
+			reads,
+		);
 		runs([`cd ${dir} && ls`, `cd ${dir} && grep -n x a || true`, "cd src && make"], reads);
 		const granted = { outsideRunDirs: [dir], outsideReadDirs: [dir] };
 		runs([`cd ${dir} && make`, `cd ${dir} && git commit -m x`, `cd ${dir} && echo x > a`], granted);
@@ -30,7 +40,11 @@ test("a delete inside a granted directory runs", () => {
 	const dir = mkdtempSync(join(homedir(), ".cache", "pk-work-"));
 	try {
 		mkdirSync(join(dir, "build"));
-		runs([`cd ${dir} && rm -rf build`, `rm -rf ${dir}/build`], { outsideReadsAllowed: true, outsideRunDirs: [dir], outsideReadDirs: [dir] });
+		runs([`cd ${dir} && rm -rf build`, `rm -rf ${dir}/build`], {
+			outsideReadsAllowed: true,
+			outsideRunDirs: [dir],
+			outsideReadDirs: [dir],
+		});
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

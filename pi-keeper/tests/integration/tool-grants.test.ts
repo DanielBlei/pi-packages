@@ -68,7 +68,8 @@ async function refuse(h: Harness, tool: string, input: unknown): Promise<boolean
 	return outcome.blocked;
 }
 const settingsFile = (sandbox: Sandbox): string => join(sandbox.cwd, ".pi", "settings.local.json");
-const telemetry = (h: Harness): Array<Record<string, unknown>> => h.entries.filter((e) => e.type === "custom" && e.customType === TELEMETRY_ENTRY).map((e) => e.data as Record<string, unknown>);
+const telemetry = (h: Harness): Array<Record<string, unknown>> =>
+	h.entries.filter((e) => e.type === "custom" && e.customType === TELEMETRY_ENTRY).map((e) => e.data as Record<string, unknown>);
 
 describe("the offer", () => {
 	it("an unknown tool asks and offers the session and the project option", async () => {
@@ -95,7 +96,10 @@ describe("the offer", () => {
 		const h = await open(sandboxed());
 		h.answer(PERMISSION, "No");
 		await h.tool("mcp", { tool: "delete_issue", server: "tracker", args: {} });
-		assert.ok(h.dialogs[0].options.includes(sessionLabel("Mcp(tracker/delete_issue)", " (may change data)")), h.dialogs[0].options.join(" | "));
+		assert.ok(
+			h.dialogs[0].options.includes(sessionLabel("Mcp(tracker/delete_issue)", " (may change data)")),
+			h.dialogs[0].options.join(" | "),
+		);
 		assert.ok(h.dialogs[0].options.includes(projectLabel("Mcp(tracker/delete_issue)", " (may change data)")));
 		h.assertNoPendingAnswers();
 	});
@@ -123,7 +127,10 @@ describe("the offer", () => {
 			assert.equal(await refuse(h, tool, input), true, tool);
 		}
 		for (const dialog of h.dialogs) {
-			assert.ok(!dialog.options.some((o) => /don't ask again for `(Tool|Mcp)\(|always allow `(Tool|Mcp)\(/.test(o)), dialog.options.join(" | "));
+			assert.ok(
+				!dialog.options.some((o) => /don't ask again for `(Tool|Mcp)\(|always allow `(Tool|Mcp)\(/.test(o)),
+				dialog.options.join(" | "),
+			);
 		}
 		h.assertNoPendingAnswers();
 	});
@@ -206,7 +213,10 @@ describe("project grants", () => {
 	it("project ask and deny entries apply in every mode, even over a session grant", async () => {
 		const sb = sandboxed();
 		mkdirSync(join(sb.cwd, ".pi"), { recursive: true });
-		writeFileSync(settingsFile(sb), JSON.stringify({ "pi-keeper": { permissions: { ask: ["Tool(docs_ask)"], deny: ["Mcp(tracker/delete_issue)", "Tool(docs_drop)"] } } }));
+		writeFileSync(
+			settingsFile(sb),
+			JSON.stringify({ "pi-keeper": { permissions: { ask: ["Tool(docs_ask)"], deny: ["Mcp(tracker/delete_issue)", "Tool(docs_drop)"] } } }),
+		);
 		const h = await open(sb, { toolAnnotations: { docs_drop: { destructiveHint: true } } });
 		for (const mode of ["default", "auto", "plan"]) {
 			await h.command("mode", mode);
@@ -338,11 +348,21 @@ describe("subagents", () => {
 		const sb = sandboxed();
 		const parent = await open(sb);
 		const dir = askDirFor(sb.agentDir, parent.sessionId);
-		const request: AskRequest = { v: 1, id: newAskId(), nonce: newNonce(), childPid: process.pid, childLabel: "scout", childMode: "default", cwd: sb.cwd, call: { toolName: "mcp", input: SEARCH } };
+		const request: AskRequest = {
+			v: 1,
+			id: newAskId(),
+			nonce: newNonce(),
+			childPid: process.pid,
+			childLabel: "scout",
+			childMode: "default",
+			cwd: sb.cwd,
+			call: { toolName: "mcp", input: SEARCH },
+		};
 		writeRequest(dir, request);
 		parent.answer(BG, sessionLabel("Mcp(docs/search)", ", for me and my subagents"));
 		parent.pollAsks();
-		for (let i = 0; i < 1200 && readReply(dir, request.id, request.nonce) === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		for (let i = 0; i < 1200 && readReply(dir, request.id, request.nonce) === undefined; i++)
+			await new Promise((resolve) => setTimeout(resolve, 5));
 		assert.equal(readReply(dir, request.id, request.nonce)?.decision, "allow");
 		assert.ok(parent.dialogs[0].options.includes(projectLabel("Mcp(docs/search)")), parent.dialogs[0].options.join(" | "));
 		assert.deepEqual(readParentGrants(sb.agentDir, { [PARENT_SESSION_ENV]: parent.sessionId })?.tools, ["Mcp(docs/search)"]);

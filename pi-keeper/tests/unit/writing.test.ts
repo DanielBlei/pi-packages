@@ -23,11 +23,28 @@ test("writers reach .git and .pi only after asking", () => {
 });
 
 test("writers outside the tables ask when they write outside, and a rule covers them only inside", () => {
-	const writes = (path: string) => [`shuf -o ${path} src/a`, `split src/a ${path}`, `echo x | sponge ${path}`, `openssl rand -out ${path} 8`, `gzip ${path}`, `perl -i -pe s/a/b/ ${path}`, `yq -i .a=1 ${path}`, `git init ${path}`, `git clone . ${path}`, `git worktree add ${path}`, `git archive -o ${path} HEAD`, `git format-patch -o ${path} -1`, `git bundle create ${path} HEAD`, `find . -fprint ${path}`, `patch ${path} p.diff`];
+	const writes = (path: string) => [
+		`shuf -o ${path} src/a`,
+		`split src/a ${path}`,
+		`echo x | sponge ${path}`,
+		`openssl rand -out ${path} 8`,
+		`gzip ${path}`,
+		`perl -i -pe s/a/b/ ${path}`,
+		`yq -i .a=1 ${path}`,
+		`git init ${path}`,
+		`git clone . ${path}`,
+		`git worktree add ${path}`,
+		`git archive -o ${path} HEAD`,
+		`git format-patch -o ${path} -1`,
+		`git bundle create ${path} HEAD`,
+		`find . -fprint ${path}`,
+		`patch ${path} p.diff`,
+	];
 	asks(writes(join(other, "f")));
 	runs(writes("src/f"));
 	const remembered = { remembered: [["git", "init"], ["gzip"], ["git", "format-patch"]] };
-	for (const command of [`git init ${other}/f`, `gzip ${other}/f`, `git format-patch -o ${other} -1`]) assert.equal(bash("default", command, remembered), "ask", command);
+	for (const command of [`git init ${other}/f`, `gzip ${other}/f`, `git format-patch -o ${other} -1`])
+		assert.equal(bash("default", command, remembered), "ask", command);
 	for (const command of ["git init src/f", "gzip src/f"]) assert.equal(bash("default", command, remembered), "allow", command);
 });
 
@@ -65,7 +82,10 @@ test("a loop that removes inside the scratch dir runs; one that leaves it asks",
 	const scratch = mkdtempSync(join(tmpdir(), "pi-keeper-holes-"));
 	const extra = { scratchDir: scratch };
 	runs([`cd ${scratch} && for n in 1 2; do rm -rf cw$n; cp -r cw cw$n; done`], extra);
-	asks([`for n in 1 2; do rm -rf ${other}/cw$n; done`, `x=${other}; rm -rf "$x"`, `d=${scratch}; for n in a; do rm -rf $d/../../$n; done`], extra);
+	asks(
+		[`for n in 1 2; do rm -rf ${other}/cw$n; done`, `x=${other}; rm -rf "$x"`, `d=${scratch}; for n in a; do rm -rf $d/../../$n; done`],
+		extra,
+	);
 });
 
 test("auto writes new temp entries and what the session created; the rest of temp asks", () => {
@@ -76,8 +96,22 @@ test("auto writes new temp entries and what the session created; the rest of tem
 	const inHome: Partial<EvalContext> = { cwd: home };
 	try {
 		runs([`mkdir ${fresh}`, `mkdir -p ${fresh}/a && echo x > ${fresh}/a/f`, `cp a ${fresh}`], inHome);
-		assert.equal(evaluate(MODES.auto.permissions, GLOBAL_RULES, { toolName: "write", input: { path: `${fresh}/f` } }, { ...ctx, ...inHome }).action, "allow");
-		asks([`echo x > ${taken}/f`, `touch ${taken}`, `echo x > ${join(tmpdir(), "jiti", "pk-new.mjs")}`, `mkdir ${join(tmpdir(), "claude-0-pk-new")}`, `ln -s ${home} ${fresh}`, `cp -a . ${fresh} && echo x > ${fresh}/link/f`, `rm -rf ${taken}`], inHome);
+		assert.equal(
+			evaluate(MODES.auto.permissions, GLOBAL_RULES, { toolName: "write", input: { path: `${fresh}/f` } }, { ...ctx, ...inHome }).action,
+			"allow",
+		);
+		asks(
+			[
+				`echo x > ${taken}/f`,
+				`touch ${taken}`,
+				`echo x > ${join(tmpdir(), "jiti", "pk-new.mjs")}`,
+				`mkdir ${join(tmpdir(), "claude-0-pk-new")}`,
+				`ln -s ${home} ${fresh}`,
+				`cp -a . ${fresh} && echo x > ${fresh}/link/f`,
+				`rm -rf ${taken}`,
+			],
+			inHome,
+		);
 		runs([`echo x > ${taken}/f`], { ...inHome, tempEntries: [taken.slice(tmpdir().length + 1)] });
 		for (const mode of ["default", "plan"] as const) assert.notEqual(bash(mode, `mkdir ${fresh}`, inHome), "allow", mode);
 		const plan = join(homedir(), ".pi", "agent", "plans", "pk-session.md");

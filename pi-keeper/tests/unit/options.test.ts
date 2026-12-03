@@ -3,7 +3,16 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALLOW_LOOP_GLOBS, ALLOW_LOOP_GLOBS_SHARED, ALLOW_PYTHON_WHILE, ALLOW_PYTHON_WHILE_SHARED, dialogOptions, gitGrantLabel, readGrantLabel, type DialogOptionsInput } from "../../extensions/options.ts";
+import {
+	ALLOW_LOOP_GLOBS,
+	ALLOW_LOOP_GLOBS_SHARED,
+	ALLOW_PYTHON_WHILE,
+	ALLOW_PYTHON_WHILE_SHARED,
+	dialogOptions,
+	gitGrantLabel,
+	readGrantLabel,
+	type DialogOptionsInput,
+} from "../../extensions/options.ts";
 
 const SESSION = "Yes, and don't ask again for `sed` this session";
 const PROJECT = "Yes, and always allow `sed` in this project";
@@ -59,7 +68,13 @@ test("readGrantLabel lists and truncates several directories", () => {
 });
 
 test("plan unapprovedBash: session option, ladder, no project option or auto switch", () => {
-	const { primary, secondary } = dialogOptions({ ...base, mode: "plan", ruleMatch: "unapprovedBash", sessionLabel: SESSION, hasLadder: true });
+	const { primary, secondary } = dialogOptions({
+		...base,
+		mode: "plan",
+		ruleMatch: "unapprovedBash",
+		sessionLabel: SESSION,
+		hasLadder: true,
+	});
 	assert.deepEqual(primary, ["Yes", SESSION, "No", "More…"]);
 	assert.deepEqual(secondary, [FEEDBACK, OTHER]);
 	// not rememberable: only the feedback option remains
@@ -126,7 +141,9 @@ test("a child's session grants are worded for the parent session and its subagen
 });
 
 test("the project-exact-commands option is not offered with a session option, in plan or auto mode, or when the setting is off", () => {
-	assert.ok(!dialogOptions({ ...base, projectExactCommands: true, sessionLabel: SESSION, projectLabel: PROJECT }).primary.includes(EXACT_PROJECT));
+	assert.ok(
+		!dialogOptions({ ...base, projectExactCommands: true, sessionLabel: SESSION, projectLabel: PROJECT }).primary.includes(EXACT_PROJECT),
+	);
 	assert.ok(!dialogOptions({ ...base, mode: "plan", projectExactCommands: true }).primary.includes(EXACT_PROJECT));
 	assert.ok(!dialogOptions({ ...base, mode: "auto", projectExactCommands: true }).primary.includes(EXACT_PROJECT));
 	assert.ok(!dialogOptions({ ...base, exactCommand: true }).primary.includes(EXACT_PROJECT));
@@ -147,12 +164,12 @@ test("the git grant is offered after the fetch options, before No, and never rep
 });
 
 test("the loop-glob option is offered when asked for, shared for a background ask, and never in auto", () => {
-		const base: DialogOptionsInput = { mode: "default", toolName: "bash", ruleMatch: undefined, hasLadder: false, loopGlobsGrant: true };
-		assert.ok(dialogOptions(base).primary.includes(ALLOW_LOOP_GLOBS));
-		assert.ok(dialogOptions({ ...base, mode: "plan" }).primary.includes(ALLOW_LOOP_GLOBS));
-		assert.ok(dialogOptions({ ...base, sharedEdits: true }).primary.includes(ALLOW_LOOP_GLOBS_SHARED));
-		assert.ok(!dialogOptions({ ...base, mode: "auto" }).primary.includes(ALLOW_LOOP_GLOBS));
-		assert.ok(!dialogOptions({ ...base, loopGlobsGrant: undefined }).primary.includes(ALLOW_LOOP_GLOBS));
+	const base: DialogOptionsInput = { mode: "default", toolName: "bash", ruleMatch: undefined, hasLadder: false, loopGlobsGrant: true };
+	assert.ok(dialogOptions(base).primary.includes(ALLOW_LOOP_GLOBS));
+	assert.ok(dialogOptions({ ...base, mode: "plan" }).primary.includes(ALLOW_LOOP_GLOBS));
+	assert.ok(dialogOptions({ ...base, sharedEdits: true }).primary.includes(ALLOW_LOOP_GLOBS_SHARED));
+	assert.ok(!dialogOptions({ ...base, mode: "auto" }).primary.includes(ALLOW_LOOP_GLOBS));
+	assert.ok(!dialogOptions({ ...base, loopGlobsGrant: undefined }).primary.includes(ALLOW_LOOP_GLOBS));
 });
 
 test("the python-while option is offered when asked for, shared for a background ask, and never in auto", () => {
@@ -174,8 +191,30 @@ test("no list ever shows a label twice", () => {
 					for (const feedback of bools)
 						for (const hasLadder of bools)
 							for (const all of bools) {
-								const extra = all ? { sessionLabel: SESSION, projectLabel: PROJECT, readGrantLabel: "r", projectReadGrantLabel: "pr", secretGrant: true, exactCommand: true, projectExactCommands: true, loopGlobsGrant: true, pythonWhileGrant: true } : { exactCommand: true };
-								const { primary, secondary } = dialogOptions({ ...base, mode, toolName, ruleMatch, child, feedback, hasLadder, sharedEdits: child, ...extra });
+								const extra = all
+									? {
+											sessionLabel: SESSION,
+											projectLabel: PROJECT,
+											readGrantLabel: "r",
+											projectReadGrantLabel: "pr",
+											secretGrant: true,
+											exactCommand: true,
+											projectExactCommands: true,
+											loopGlobsGrant: true,
+											pythonWhileGrant: true,
+										}
+									: { exactCommand: true };
+								const { primary, secondary } = dialogOptions({
+									...base,
+									mode,
+									toolName,
+									ruleMatch,
+									child,
+									feedback,
+									hasLadder,
+									sharedEdits: child,
+									...extra,
+								});
 								for (const list of [primary, secondary]) assert.equal(new Set(list).size, list.length, list.join(" | "));
 								assert.equal(primary.filter((o) => o === "No").length, 1);
 							}

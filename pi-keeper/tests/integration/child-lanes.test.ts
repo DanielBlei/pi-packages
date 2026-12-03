@@ -61,12 +61,60 @@ const INSTALL = { tool: "bash", input: { command: "npm install left-pad" } };
 
 /** Every lane a child can run in (subagents-bridge.ts childModeFor + the child-*.ts entries). */
 const LANES: Lane[] = [
-	{ name: "L1 plan, relay", entry: "child-plan", relay: true, backgroundAutoFallback: false, header: /# Subagent under plan mode/, laneLine: /Your lane: read-only plan child\./, gated: INSTALL },
-	{ name: "L2 plan, no relay", entry: "child-plan", relay: false, backgroundAutoFallback: false, header: /# Subagent under plan mode/, laneLine: /Your lane: read-only plan child\./, gated: INSTALL },
-	{ name: "L3 default, relay", entry: "child-default", relay: true, backgroundAutoFallback: false, header: /# Subagent permissions/, laneLine: /Your lane: default child with a relay\./, gated: EDIT },
-	{ name: "L4 default, no relay", entry: "child-default", relay: false, backgroundAutoFallback: false, header: /# Subagent permissions/, laneLine: /Your lane: default child with no relay\./, gated: EDIT },
-	{ name: "L5 auto, relay", entry: "child-auto", relay: true, backgroundAutoFallback: false, header: /# Subagent under auto mode/, laneLine: /Your lane: auto child with a relay\./, gated: PUSH },
-	{ name: "L6 auto, no relay", entry: "child-default", relay: false, backgroundAutoFallback: true, header: /# Subagent under auto mode/, laneLine: /Your lane: auto child with no relay\./, gated: PUSH },
+	{
+		name: "L1 plan, relay",
+		entry: "child-plan",
+		relay: true,
+		backgroundAutoFallback: false,
+		header: /# Subagent under plan mode/,
+		laneLine: /Your lane: read-only plan child\./,
+		gated: INSTALL,
+	},
+	{
+		name: "L2 plan, no relay",
+		entry: "child-plan",
+		relay: false,
+		backgroundAutoFallback: false,
+		header: /# Subagent under plan mode/,
+		laneLine: /Your lane: read-only plan child\./,
+		gated: INSTALL,
+	},
+	{
+		name: "L3 default, relay",
+		entry: "child-default",
+		relay: true,
+		backgroundAutoFallback: false,
+		header: /# Subagent permissions/,
+		laneLine: /Your lane: default child with a relay\./,
+		gated: EDIT,
+	},
+	{
+		name: "L4 default, no relay",
+		entry: "child-default",
+		relay: false,
+		backgroundAutoFallback: false,
+		header: /# Subagent permissions/,
+		laneLine: /Your lane: default child with no relay\./,
+		gated: EDIT,
+	},
+	{
+		name: "L5 auto, relay",
+		entry: "child-auto",
+		relay: true,
+		backgroundAutoFallback: false,
+		header: /# Subagent under auto mode/,
+		laneLine: /Your lane: auto child with a relay\./,
+		gated: PUSH,
+	},
+	{
+		name: "L6 auto, no relay",
+		entry: "child-default",
+		relay: false,
+		backgroundAutoFallback: true,
+		header: /# Subagent under auto mode/,
+		laneLine: /Your lane: auto child with no relay\./,
+		gated: PUSH,
+	},
 ];
 
 async function start(lane: Lane): Promise<{ parent?: Harness; child: Harness }> {

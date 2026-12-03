@@ -76,7 +76,10 @@ test("the fix adds exit_plan_mode and keeps every other setting, with 2-space JS
 		write(dir, "pi-cc-extensions.json", JSON.stringify({ theme: "dark", excludeRenderers: ["read"], nested: { a: [1, 2] } }));
 		assert.equal(excludeExitPlanMode(dir), undefined);
 		const text = read(dir, "pi-cc-extensions.json");
-		assert.equal(text, `${JSON.stringify({ theme: "dark", excludeRenderers: ["read", "exit_plan_mode"], nested: { a: [1, 2] } }, null, 2)}\n`);
+		assert.equal(
+			text,
+			`${JSON.stringify({ theme: "dark", excludeRenderers: ["read", "exit_plan_mode"], nested: { a: [1, 2] } }, null, 2)}\n`,
+		);
 		assert.equal(ccExtensionsStatus(dir), "ok");
 	});
 });

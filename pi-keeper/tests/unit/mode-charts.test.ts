@@ -30,7 +30,11 @@ function expectedTags(rules: readonly Rule[], action: Action): string[] {
 function assertSame(where: string, expected: string[], found: string[]): void {
 	const missing = expected.filter((t) => !found.includes(t));
 	const stale = found.filter((t) => !expected.includes(t));
-	assert.deepEqual({ missing, stale }, { missing: [], stale: [] }, `${where}: the chart and modes.ts differ (missing = in modes.ts, not in the chart; stale = in the chart, not in modes.ts)`);
+	assert.deepEqual(
+		{ missing, stale },
+		{ missing: [], stale: [] },
+		`${where}: the chart and modes.ts differ (missing = in modes.ts, not in the chart; stale = in the chart, not in modes.ts)`,
+	);
 }
 
 /** The architecture.md charts by name; every block must carry its `%% chart: <name>` tag, once. */
@@ -69,7 +73,11 @@ for (const mode of Object.keys(MODES) as ModeName[]) {
 		for (const action of ACTIONS) {
 			assertSame(`${mode} ${action} layer`, expectedTags(rules, action), tags(layers.get(`${prefix}_${action}`) ?? ""));
 		}
-		assert.deepEqual(chart.match(/fallback: (ask|allow|deny)/g), [`fallback: ${fallback}`], `${mode}: one fallback line, equal to the mode's fallback`);
+		assert.deepEqual(
+			chart.match(/fallback: (ask|allow|deny)/g),
+			[`fallback: ${fallback}`],
+			`${mode}: one fallback line, equal to the mode's fallback`,
+		);
 	});
 }
 
@@ -85,6 +93,7 @@ test("core chart: the global rules by action are exactly GLOBAL_RULES", () => {
 test("every matcher used by a mode rule or a global rule appears in some chart", () => {
 	const everything = [...all.values()].join("\n");
 	const used = new Set<string>();
-	for (const rule of [...GLOBAL_RULES, ...Object.values(MODES).flatMap((m) => m.permissions.rules)]) if (rule.match !== undefined) used.add(rule.match);
+	for (const rule of [...GLOBAL_RULES, ...Object.values(MODES).flatMap((m) => m.permissions.rules)])
+		if (rule.match !== undefined) used.add(rule.match);
 	for (const matcher of used) assert.ok(everything.includes(`matcher: ${matcher}`), `matcher ${matcher} is in modes.ts but in no chart`);
 });

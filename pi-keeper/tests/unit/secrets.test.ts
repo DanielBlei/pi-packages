@@ -15,8 +15,34 @@ import { engineSandbox, py } from "../mocks/engine.ts";
 const { root, cwd, ctx, call, bash, asks, runs } = engineSandbox();
 
 test("commands that print credentials ask", () => {
-	asks(["gh auth token", "gh auth status --show-token", "oc whoami -t", "oc get secret db -o yaml", "kubectl get secrets -o json", "kubectl config view --raw", "gcloud auth print-access-token", "aws configure get aws_secret_access_key", "aws configure export-credentials", "git credential fill", "ps eww", "ps auxe", "node -e 'console.log(process.env)'", "node -e 'console.log(process.env.GITHUB_TOKEN)'", "perl -e 'print %ENV'"]);
-	runs(["gh auth status", "oc whoami", "oc get secret db", "oc get pods -o yaml", "kubectl config view", "aws configure get region", "ps -ef", "ps aux", "node -e 'console.log(process.env.HOME)'"]);
+	asks([
+		"gh auth token",
+		"gh auth status --show-token",
+		"oc whoami -t",
+		"oc get secret db -o yaml",
+		"kubectl get secrets -o json",
+		"kubectl config view --raw",
+		"gcloud auth print-access-token",
+		"aws configure get aws_secret_access_key",
+		"aws configure export-credentials",
+		"git credential fill",
+		"ps eww",
+		"ps auxe",
+		"node -e 'console.log(process.env)'",
+		"node -e 'console.log(process.env.GITHUB_TOKEN)'",
+		"perl -e 'print %ENV'",
+	]);
+	runs([
+		"gh auth status",
+		"oc whoami",
+		"oc get secret db",
+		"oc get pods -o yaml",
+		"kubectl config view",
+		"aws configure get region",
+		"ps -ef",
+		"ps aux",
+		"node -e 'console.log(process.env.HOME)'",
+	]);
 });
 
 test("only npm's config listing is known to hide tokens", () => {

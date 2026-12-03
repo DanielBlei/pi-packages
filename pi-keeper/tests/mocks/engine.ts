@@ -28,7 +28,8 @@ export function engineSandbox() {
 	after(() => rmSync(root, { recursive: true, force: true }));
 
 	const ctx: EvalContext = { cwd, remembered: [], agentDir: join(homedir(), ".pi", "agent") };
-	const call = (mode: ModeName, toolName: string, input: Record<string, unknown>, extra: Partial<EvalContext> = {}) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input }, { ...ctx, ...extra }).action;
+	const call = (mode: ModeName, toolName: string, input: Record<string, unknown>, extra: Partial<EvalContext> = {}) =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input }, { ...ctx, ...extra }).action;
 	const bash = (mode: ModeName, command: string, extra: Partial<EvalContext> = {}) => call(mode, "bash", { command }, extra);
 	const expectAuto = (action: "ask" | "allow", commands: string | readonly string[], extra: Partial<EvalContext>) => {
 		for (const command of typeof commands === "string" ? [commands] : commands) assert.equal(bash("auto", command, extra), action, command);

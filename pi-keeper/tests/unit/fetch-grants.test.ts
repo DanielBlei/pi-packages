@@ -91,7 +91,8 @@ test("plain write-out, headers and redirects stay allowed", () => {
 
 test("a --write-out %output{file} is a write, even in plan mode", () => {
 	const ctx: EvalContext = { cwd: CWD, remembered: [] };
-	const action = (mode: "default" | "plan", command: string) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
+	const action = (mode: "default" | "plan", command: string) =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
 	assert.notEqual(action("plan", "curl -s -w '%output{/home/u/.bashrc}%{http_code}' https://github.com/a/b"), "allow");
 	assert.notEqual(action("default", "curl -s -w '%output{/home/u/.bashrc}%{http_code}' https://github.com/a/b"), "allow");
 	assert.notEqual(action("plan", "curl -w '%output{x}' https://example.com"), "allow");
@@ -101,8 +102,86 @@ test("a --write-out %output{file} is a write, even in plan mode", () => {
 // listed in CURL_FETCH_DISQUALIFIERS or here. A new OUTPUT_WRITERS.curl entry fails until it is.
 const CURL_FETCH_OK = {
 	valueFlags: [..."ACeHmPruUwXyYzt"],
-	valueLongs: ["header", "request", "user", "user-agent", "referer", "max-time", "connect-timeout", "retry", "retry-delay", "retry-max-time", "proxy-user", "cacert", "capath", "write-out", "range", "url", "limit-rate", "proto", "proto-redir", "oauth2-bearer", "aws-sigv4", "time-cond", "continue-at", "max-redirs", "expect100-timeout", "interface", "noproxy", "keepalive-time", "max-filesize", "speed-limit", "speed-time", "ciphers", "pinnedpubkey"],
-	longs: ["silent", "show-error", "location", "fail", "fail-with-body", "insecure", "include", "head", "verbose", "compressed", "globoff", "get", "no-progress-meter", "progress-bar", "remote-name", "remote-name-all", "remote-header-name", "create-dirs", "http1.1", "http2", "http3", "ipv4", "ipv6", "no-buffer", "netrc", "raw", "tcp-nodelay", "junk-session-cookies", "remote-time", "parallel", "retry-connrefused", "retry-all-errors", "negotiate", "anyauth", "basic", "digest", "ntlm", "tlsv1.2", "tlsv1.3", "path-as-is", "disable", "list-only", "fail-early"],
+	valueLongs: [
+		"header",
+		"request",
+		"user",
+		"user-agent",
+		"referer",
+		"max-time",
+		"connect-timeout",
+		"retry",
+		"retry-delay",
+		"retry-max-time",
+		"proxy-user",
+		"cacert",
+		"capath",
+		"write-out",
+		"range",
+		"url",
+		"limit-rate",
+		"proto",
+		"proto-redir",
+		"oauth2-bearer",
+		"aws-sigv4",
+		"time-cond",
+		"continue-at",
+		"max-redirs",
+		"expect100-timeout",
+		"interface",
+		"noproxy",
+		"keepalive-time",
+		"max-filesize",
+		"speed-limit",
+		"speed-time",
+		"ciphers",
+		"pinnedpubkey",
+	],
+	longs: [
+		"silent",
+		"show-error",
+		"location",
+		"fail",
+		"fail-with-body",
+		"insecure",
+		"include",
+		"head",
+		"verbose",
+		"compressed",
+		"globoff",
+		"get",
+		"no-progress-meter",
+		"progress-bar",
+		"remote-name",
+		"remote-name-all",
+		"remote-header-name",
+		"create-dirs",
+		"http1.1",
+		"http2",
+		"http3",
+		"ipv4",
+		"ipv6",
+		"no-buffer",
+		"netrc",
+		"raw",
+		"tcp-nodelay",
+		"junk-session-cookies",
+		"remote-time",
+		"parallel",
+		"retry-connrefused",
+		"retry-all-errors",
+		"negotiate",
+		"anyauth",
+		"basic",
+		"digest",
+		"ntlm",
+		"tlsv1.2",
+		"tlsv1.3",
+		"path-as-is",
+		"disable",
+		"list-only",
+		"fail-early",
+	],
 };
 
 test("every curl value flag and long switch is classified for auto-allowed fetches", () => {
@@ -118,7 +197,8 @@ test("every curl value flag and long switch is classified for auto-allowed fetch
 	};
 	check("valueFlags", [...spec.valueFlags], "-");
 	check("valueLongs", spec.valueLongs, "--");
-	for (const name of spec.longs) assert.ok(CURL_FETCH_OK.longs.includes(name) !== disqualifying.has(`--${name}`), `--${name}: unclassified`);
+	for (const name of spec.longs)
+		assert.ok(CURL_FETCH_OK.longs.includes(name) !== disqualifying.has(`--${name}`), `--${name}: unclassified`);
 	for (const name of CURL_FETCH_OK.longs) assert.ok(spec.longs.includes(name), name);
 	for (const flag of disqualifying) {
 		const name = flag.replace(/^-+/, "");
@@ -137,7 +217,8 @@ test("a granted host reads as a fetch; the grant is per host, case-insensitive",
 
 test("an ungranted GitHub GET is not read-only: default asks, plan asks, auto runs it", () => {
 	const ctx: EvalContext = { cwd: CWD, remembered: [] };
-	const action = (mode: "default" | "auto" | "plan", command: string, c: EvalContext = ctx) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, c).action;
+	const action = (mode: "default" | "auto" | "plan", command: string, c: EvalContext = ctx) =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, c).action;
 	const command = "curl -s https://api.github.com/x";
 	assert.ok(!isReadOnlyCommand(command, CWD));
 	assert.equal(action("default", command), "ask");
@@ -148,7 +229,8 @@ test("an ungranted GitHub GET is not read-only: default asks, plan asks, auto ru
 
 test("every mode lets a granted GET run; a dangerous flag still asks (plan: denied)", () => {
 	const ctx: EvalContext = { cwd: CWD, remembered: [], fetchHosts: GITHUB };
-	const action = (mode: "default" | "auto" | "plan", command: string, c: EvalContext = ctx) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, c).action;
+	const action = (mode: "default" | "auto" | "plan", command: string, c: EvalContext = ctx) =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, c).action;
 	for (const mode of ["default", "auto", "plan"] as const) {
 		assert.equal(action(mode, "curl -s https://api.github.com/repos/a/b"), "allow", mode);
 		assert.equal(action(mode, "curl -s --insecure https://github.com"), mode === "plan" ? "deny" : "ask", `${mode} --insecure`);
@@ -164,10 +246,22 @@ test("every mode lets a granted GET run; a dangerous flag still asks (plan: deni
 test("fetchGrantHosts offers exactly the hosts whose grant removes the ask", () => {
 	assert.deepEqual(fetchGrantHosts("curl -s https://pypi.org/simple/x | head", CWD, undefined), ["pypi.org"]);
 	assert.deepEqual(fetchGrantHosts("curl -s https://pypi.org/x && curl -s https://docs.rs/y", CWD, undefined), ["pypi.org", "docs.rs"]);
-	assert.deepEqual(fetchGrantHosts("curl -s https://pypi.org/x | grep https://example.com", CWD, undefined), ["pypi.org"], "a URL that is only grep text is not offered");
+	assert.deepEqual(
+		fetchGrantHosts("curl -s https://pypi.org/x | grep https://example.com", CWD, undefined),
+		["pypi.org"],
+		"a URL that is only grep text is not offered",
+	);
 	assert.deepEqual(fetchGrantHosts("curl -d a https://pypi.org/x", CWD, undefined), [], "no grant helps a POST");
-	assert.deepEqual(fetchGrantHosts("curl -s https://api.github.com/x", CWD, undefined), ["api.github.com"], "GitHub is not known by default");
-	assert.deepEqual(fetchGrantHosts("curl -s https://api.github.com/x", CWD, undefined, ["api.github.com"]), [], "already read-only once granted");
+	assert.deepEqual(
+		fetchGrantHosts("curl -s https://api.github.com/x", CWD, undefined),
+		["api.github.com"],
+		"GitHub is not known by default",
+	);
+	assert.deepEqual(
+		fetchGrantHosts("curl -s https://api.github.com/x", CWD, undefined, ["api.github.com"]),
+		[],
+		"already read-only once granted",
+	);
 	assert.deepEqual(fetchGrantHosts("curl -s https://pypi.org/x", CWD, undefined, ["pypi.org"]), []);
 	assert.deepEqual(fetchGrantHosts("curl -s https://pypi.org/x | make", CWD, undefined), [], "the rest still asks");
 });
@@ -175,7 +269,18 @@ test("fetchGrantHosts offers exactly the hosts whose grant removes the ask", () 
 test("urlHost: absolute http(s) URLs only, no userinfo, no expansions", () => {
 	assert.equal(urlHost("https://API.github.com/x?y=1"), "api.github.com");
 	assert.equal(urlHost("http://github.com"), "github.com");
-	for (const word of ["github.com", "ftp://github.com", "https://u:p@github.com", "https://github.com/$X", "https://github.com/`id`", "https://github.com\\@evil.example/x", "https://github%2ecom/x", "https://g\u00efthub.com/x", "https://github.com%2f@evil.com", "https://[::1]/x"]) {
+	for (const word of [
+		"github.com",
+		"ftp://github.com",
+		"https://u:p@github.com",
+		"https://github.com/$X",
+		"https://github.com/`id`",
+		"https://github.com\\@evil.example/x",
+		"https://github%2ecom/x",
+		"https://g\u00efthub.com/x",
+		"https://github.com%2f@evil.com",
+		"https://[::1]/x",
+	]) {
 		assert.equal(urlHost(word), undefined, word);
 	}
 });
@@ -188,16 +293,42 @@ test("Fetch(<host>) project rules: allow list only, plain hostnames, trusted onl
 	}
 	assert.equal(fetchRuleFor("pypi.org"), "Fetch(pypi.org)");
 	assert.deepEqual(parseFetchHost("WebFetch(domain:PyPI.org)"), { text: "WebFetch(domain:PyPI.org)", host: "pypi.org" });
-	for (const bad of ["WebFetch", "WebFetch()", "WebFetch(domain:)", "WebFetch(pypi.org)", "WebFetch(https://pypi.org)", "WebFetch(domain:*)", "WebFetch(domain:*.example.com)", "WebFetch(domain:localhost)", "WebFetch(domain:pypi.org/simple)", "WebFetch(domain:https://pypi.org)", "WebFetch(domain:pypi.org:443)"]) {
+	for (const bad of [
+		"WebFetch",
+		"WebFetch()",
+		"WebFetch(domain:)",
+		"WebFetch(pypi.org)",
+		"WebFetch(https://pypi.org)",
+		"WebFetch(domain:*)",
+		"WebFetch(domain:*.example.com)",
+		"WebFetch(domain:localhost)",
+		"WebFetch(domain:pypi.org/simple)",
+		"WebFetch(domain:https://pypi.org)",
+		"WebFetch(domain:pypi.org:443)",
+	]) {
 		const parsed = parseFetchHost(bad);
 		assert.ok(bad === "WebFetch" ? parsed === undefined : parsed !== undefined && "error" in parsed, bad);
 	}
-	const aliased = parseRules({ "pi-keeper": { permissions: { allow: ["WebFetch(domain:pypi.org)", "WebFetch(domain:*)"], ask: ["WebFetch(domain:a.com)"], deny: ["WebFetch(domain:b.com)"] } } });
-	assert.deepEqual(aliased.fetchHosts.map((r) => r.host), ["pypi.org"]);
+	const aliased = parseRules({
+		"pi-keeper": {
+			permissions: {
+				allow: ["WebFetch(domain:pypi.org)", "WebFetch(domain:*)"],
+				ask: ["WebFetch(domain:a.com)"],
+				deny: ["WebFetch(domain:b.com)"],
+			},
+		},
+	});
+	assert.deepEqual(
+		aliased.fetchHosts.map((r) => r.host),
+		["pypi.org"],
+	);
 	assert.equal(aliased.warnings.filter((w) => w.includes("belong in allow")).length, 2);
 	assert.equal(aliased.warnings.length, 3);
 	const rules = parseRules({ "pi-keeper": { permissions: { allow: ["Fetch(pypi.org)"], deny: ["Fetch(evil.com)"] } } });
-	assert.deepEqual(rules.fetchHosts.map((r) => r.host), ["pypi.org"]);
+	assert.deepEqual(
+		rules.fetchHosts.map((r) => r.host),
+		["pypi.org"],
+	);
 	assert.ok(rules.warnings.some((w) => w.includes("Fetch(...) entries belong in allow")));
 	assert.deepEqual(compilePermissions(rules, true).fetchHosts, ["pypi.org"]);
 	assert.deepEqual(compilePermissions(rules, false).fetchHosts, [], "an untrusted file grants nothing");

@@ -7,7 +7,16 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boundedDiff, DESCRIBE_COMMAND_LIMIT, DIFF_BUDGET, editsOf, MAX_PREVIEW_BYTES, previewFor, sanitizeForTerminal, type Preview } from "../../extensions/preview.ts";
+import {
+	boundedDiff,
+	DESCRIBE_COMMAND_LIMIT,
+	DIFF_BUDGET,
+	editsOf,
+	MAX_PREVIEW_BYTES,
+	previewFor,
+	sanitizeForTerminal,
+	type Preview,
+} from "../../extensions/preview.ts";
 
 const CWD = mkdtempSync(join(tmpdir(), "pi-keeper-preview-"));
 
@@ -44,7 +53,13 @@ test("write with identical content says so", async () => {
 
 test("edit applies exact edits against the file", async () => {
 	const path = file("edit.txt", "one\ntwo\nthree\nfour\n");
-	const input = { path, edits: [{ oldText: "two", newText: "TWO" }, { oldText: "four", newText: "FOUR" }] };
+	const input = {
+		path,
+		edits: [
+			{ oldText: "two", newText: "TWO" },
+			{ oldText: "four", newText: "FOUR" },
+		],
+	};
 	const { diff, summary } = diffOf(await previewFor({ toolName: "edit", input }, CWD));
 	assert.equal(summary, "2 edits, +2 −2 lines");
 	assert.match(diff, /^-2 two$/m);
@@ -55,7 +70,9 @@ test("edit applies exact edits against the file", async () => {
 
 test("edit handles BOM and CRLF files", async () => {
 	const path = file("crlf.txt", "﻿alpha\r\nbeta\r\n");
-	const { diff, summary } = diffOf(await previewFor({ toolName: "edit", input: { path, edits: [{ oldText: "alpha\nbeta", newText: "alpha\ngamma" }] } }, CWD));
+	const { diff, summary } = diffOf(
+		await previewFor({ toolName: "edit", input: { path, edits: [{ oldText: "alpha\nbeta", newText: "alpha\ngamma" }] } }, CWD),
+	);
 	assert.equal(summary, "1 edit, +1 −1 lines");
 	assert.match(diff, /^-2 beta$/m);
 	assert.match(diff, /^\+2 gamma$/m);
@@ -81,13 +98,21 @@ test("edit falls back to replacement text when it can't locate an edit exactly",
 	const ambiguous = diffOf(await previewFor({ toolName: "edit", input: { path, edits: [{ oldText: "dup", newText: "x" }] } }, CWD));
 	assert.match(ambiguous.summary, /could not locate edit 1 exactly/);
 
-	const noFile = diffOf(await previewFor({ toolName: "edit", input: { path: "missing.txt", edits: [{ oldText: "a", newText: "b" }] } }, CWD));
+	const noFile = diffOf(
+		await previewFor({ toolName: "edit", input: { path: "missing.txt", edits: [{ oldText: "a", newText: "b" }] } }, CWD),
+	);
 	assert.match(noFile.summary, /file not found/);
 });
 
 test("edit with overlapping edits falls back", async () => {
 	const path = file("overlap.txt", "abcdef\n");
-	const input = { path, edits: [{ oldText: "abcd", newText: "X" }, { oldText: "cdef", newText: "Y" }] };
+	const input = {
+		path,
+		edits: [
+			{ oldText: "abcd", newText: "X" },
+			{ oldText: "cdef", newText: "Y" },
+		],
+	};
 	assert.match(diffOf(await previewFor({ toolName: "edit", input }, CWD)).summary, /overlap/);
 });
 
@@ -97,7 +122,11 @@ test("long or multi-line bash commands get the full text; short ones nothing", a
 	const heredoc = "cat > f <<EOF\nhello\nEOF";
 	assert.deepEqual(await previewFor({ toolName: "bash", input: { command: heredoc } }, CWD), { kind: "text", text: heredoc, lang: "bash" });
 	// the language goes with it, so the dialog can color the command (commandColors "syntax")
-	assert.deepEqual(await previewFor({ toolName: "powershell", input: { command: "Get-ChildItem `\n  -Recurse" } }, CWD), { kind: "text", text: "Get-ChildItem `\n  -Recurse", lang: "powershell" });
+	assert.deepEqual(await previewFor({ toolName: "powershell", input: { command: "Get-ChildItem `\n  -Recurse" } }, CWD), {
+		kind: "text",
+		text: "Get-ChildItem `\n  -Recurse",
+		lang: "powershell",
+	});
 	assert.equal(await previewFor({ toolName: "bash", input: { command: "npm test" } }, CWD), undefined);
 	assert.equal(await previewFor({ toolName: "read", input: { path: "x" } }, CWD), undefined);
 });
@@ -134,7 +163,10 @@ test("large files and contents are not read or diffed", async () => {
 	const path = file("big.txt", big);
 	assert.match(diffOf(await previewFor({ toolName: "write", input: { path: "other.txt", content: big } }, CWD)).summary, /too large/);
 	assert.match(diffOf(await previewFor({ toolName: "write", input: { path, content: "y" } }, CWD)).summary, /too large/);
-	assert.match(diffOf(await previewFor({ toolName: "edit", input: { path, edits: [{ oldText: "x", newText: "y" }] } }, CWD)).summary, /too large/);
+	assert.match(
+		diffOf(await previewFor({ toolName: "edit", input: { path, edits: [{ oldText: "x", newText: "y" }] } }, CWD)).summary,
+		/too large/,
+	);
 });
 
 test("diffs over budget show the changed region's new text instead", () => {

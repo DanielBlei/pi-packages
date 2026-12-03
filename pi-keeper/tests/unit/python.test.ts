@@ -40,12 +40,7 @@ function refuse(script: string, problem: string, extra: Partial<AnalyzeOptions> 
 
 test("for loop over json.load(open(...)) printing counts", { skip }, () => {
 	const v = pass(
-		src(
-			"import json",
-			'data = json.load(open("data/a.json"))',
-			"for key, rows in data.items():",
-			'    print(key, len(rows))',
-		),
+		src("import json", 'data = json.load(open("data/a.json"))', "for key, rows in data.items():", "    print(key, len(rows))"),
 	);
 	assert.deepEqual(v.effects, { reads: ["data/a.json"], lists: [], writes: [] });
 	assert.deepEqual(v.imports, ["json"]);
@@ -96,12 +91,7 @@ test("pathlib read_text", { skip }, () => {
 
 test("pathlib glob and iterdir list", { skip }, () => {
 	const v = pass(
-		src(
-			"from pathlib import Path",
-			'base = Path("data")',
-			'print(len(list(base.glob("*.json"))))',
-			"print(len(list(base.iterdir())))",
-		),
+		src("from pathlib import Path", 'base = Path("data")', 'print(len(list(base.glob("*.json"))))', "print(len(list(base.iterdir())))"),
 	);
 	assert.deepEqual(v.effects, { reads: [], lists: ["data/*.json", "data"], writes: [] });
 });
@@ -152,7 +142,7 @@ test("unknown imports", { skip }, () => {
 	refuse(src("import requests"), PYTHON_PROBLEMS.unknownImport("requests"));
 	refuse(src("import pandas as pd"), PYTHON_PROBLEMS.unknownImport("pandas"));
 	refuse(src("import subprocess"), PYTHON_PROBLEMS.unknownImport("subprocess"));
-refuse(src("import importlib"), PYTHON_PROBLEMS.unknownImport("importlib"));
+	refuse(src("import importlib"), PYTHON_PROBLEMS.unknownImport("importlib"));
 	refuse(src("from subprocess import run"), PYTHON_PROBLEMS.unknownImport("subprocess"));
 	refuse(src("from os import *"), PYTHON_PROBLEMS.starImport("os"));
 	refuse(src("from os import system"), PYTHON_PROBLEMS.unknownAttribute("os.system"));
@@ -227,12 +217,38 @@ test("recursion that is still refused", { skip }, () => {
 
 test("recursive name listing reports its root and nothing else", { skip }, () => {
 	const cases: [string, string[]][] = [
-		[src("from pathlib import Path", "from collections import Counter", 'print(Counter(str(p.parent) for p in Path(".").rglob("*.py")))'), ["."]],
+		[
+			src("from pathlib import Path", "from collections import Counter", 'print(Counter(str(p.parent) for p in Path(".").rglob("*.py")))'),
+			["."],
+		],
 		[src("from pathlib import Path", 'print(*Path(".").rglob("*.json"), sep="\\n")'), ["."]],
 		[src("from pathlib import Path", 'print(sorted(Path("data").glob("**/*.json")))'), ["data"]],
-		[src("from pathlib import Path", 'print([p.relative_to("data").as_posix() for p in Path("data").rglob("*") if p.is_file() and ".git" not in p.parts])'), ["data"]],
-		[src("from pathlib import Path", 'for p in sorted(Path("data").rglob("*")):', "    if p.is_dir() or p.exists():", "        print(p.name, p.suffix, p.stem)"), ["data"]],
-		[src("import os", 'for root, dirs, files in os.walk("data"):', '    dirs[:] = [d for d in dirs if d != "node_modules"]', "    for f in files:", "        print(os.path.relpath(os.path.join(root, f)), os.path.splitext(f)[1])"), ["data"]],
+		[
+			src(
+				"from pathlib import Path",
+				'print([p.relative_to("data").as_posix() for p in Path("data").rglob("*") if p.is_file() and ".git" not in p.parts])',
+			),
+			["data"],
+		],
+		[
+			src(
+				"from pathlib import Path",
+				'for p in sorted(Path("data").rglob("*")):',
+				"    if p.is_dir() or p.exists():",
+				"        print(p.name, p.suffix, p.stem)",
+			),
+			["data"],
+		],
+		[
+			src(
+				"import os",
+				'for root, dirs, files in os.walk("data"):',
+				'    dirs[:] = [d for d in dirs if d != "node_modules"]',
+				"    for f in files:",
+				"        print(os.path.relpath(os.path.join(root, f)), os.path.splitext(f)[1])",
+			),
+			["data"],
+		],
 		[src("from os import walk", 'print(sum(len(f) for r, d, f in walk("data")))'), ["data"]],
 	];
 	for (const [script, trees] of cases) {
@@ -242,7 +258,8 @@ test("recursive name listing reports its root and nothing else", { skip }, () =>
 });
 
 test("what a recursive listing yields can never be opened, written, renamed or deleted", { skip }, () => {
-	const each = (body: string, problem: string) => refuse(src("import os", "from pathlib import Path", 'for p in Path("data").rglob("*"):', `    ${body}`), problem);
+	const each = (body: string, problem: string) =>
+		refuse(src("import os", "from pathlib import Path", 'for p in Path("data").rglob("*"):', `    ${body}`), problem);
 	each("print(p.read_text())", PYTHON_PROBLEMS.pathNotLiteral("read_text"));
 	each("print(p.read_bytes())", PYTHON_PROBLEMS.pathNotLiteral("read_bytes"));
 	each("print(p.open())", PYTHON_PROBLEMS.unknownMethod("open"));
@@ -256,9 +273,21 @@ test("what a recursive listing yields can never be opened, written, renamed or d
 	each('p.replace(*["x"], *[])', PYTHON_PROBLEMS.splat("replace"));
 	each('p.write_text("x")', PYTHON_PROBLEMS.unknownMethod("write_text"));
 	each("print(p.parent.iterdir())", PYTHON_PROBLEMS.pathNotLiteral("iterdir"));
-	refuse(src("import os", 'for r, d, f in os.walk("data"):', "    for n in f:", "        print(open(os.path.join(r, n)).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
+	refuse(
+		src("import os", 'for r, d, f in os.walk("data"):', "    for n in f:", "        print(open(os.path.join(r, n)).read())"),
+		PYTHON_PROBLEMS.pathNotLiteral("open"),
+	);
 	// is_file and friends are allowed only on what a recursive listing yields, in every binding of the name
-	refuse(src("from pathlib import Path", 'for p in Path("data").rglob("*"):', "    pass", 'for p in ["/etc/hosts"]:', "    print(Path(p).is_file())"), PYTHON_PROBLEMS.pathNotLiteral("is_file"));
+	refuse(
+		src(
+			"from pathlib import Path",
+			'for p in Path("data").rglob("*"):',
+			"    pass",
+			'for p in ["/etc/hosts"]:',
+			"    print(Path(p).is_file())",
+		),
+		PYTHON_PROBLEMS.pathNotLiteral("is_file"),
+	);
 	refuse(src("rows = []", "for p in rows:", "    print(p.is_file())"), PYTHON_PROBLEMS.pathNotLiteral("is_file"));
 });
 
@@ -291,7 +320,9 @@ test("ast parses a file it has read, and nothing more", { skip }, () => {
 });
 
 test("tomllib reads a literal file", { skip }, () => {
-	const v = pass(src("import tomllib", 'with open("pyproject.toml", "rb") as f:', '    print(tomllib.load(f).keys(), tomllib.loads("a = 1"))'));
+	const v = pass(
+		src("import tomllib", 'with open("pyproject.toml", "rb") as f:', '    print(tomllib.load(f).keys(), tomllib.loads("a = 1"))'),
+	);
 	assert.deepEqual(v.effects, { reads: ["pyproject.toml"], lists: [], writes: [] });
 });
 
@@ -307,7 +338,7 @@ test("nothing runs or is imported from a pi-keeper temp dir, which agents write 
 	const shared = mkdtempSync(join(tmpdir(), "pi-keeper-planted-"));
 	try {
 		const planted = join(shared, "python3");
-		writeFileSync(planted, "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\n");
+		writeFileSync(planted, '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n');
 		chmodSync(planted, 0o755);
 		refuse(src("print(1)"), PYTHON_PROBLEMS.unsafeInterpreter(planted), { python: planted });
 		assert.equal(existsSync(join(shared, "ran")), false, "the planted interpreter was never started");
@@ -359,7 +390,9 @@ test("PYTHONPATH in env", { skip }, () => {
 
 test("a script in scratch may not write what it could import", { skip }, () => {
 	pass(src("print(1)"), { runDir: scratch });
-	refuse(src(`open("${scratch}/json.py", "w").write("x")`, "import json"), PYTHON_PROBLEMS.writesModule(`${scratch}/json.py`), { runDir: scratch });
+	refuse(src(`open("${scratch}/json.py", "w").write("x")`, "import json"), PYTHON_PROBLEMS.writesModule(`${scratch}/json.py`), {
+		runDir: scratch,
+	});
 	pass(src(`open("${scratch}/out.txt", "w").write("x")`), { runDir: scratch });
 });
 
@@ -476,7 +509,7 @@ test("huge int constants are refused anywhere", { skip }, () => {
 	refuse(src('print("x".zfill(10000000000))'), PYTHON_PROBLEMS.unbounded("the number 10000000000"));
 	refuse(src('print("x".ljust(10000000000))'), PYTHON_PROBLEMS.unbounded("the number 10000000000"));
 	refuse(src('print("x".rjust(20000000))'), PYTHON_PROBLEMS.unbounded("the number 20000000"));
-	refuse(src('n = 99999999999', 'print("x".center(n))'), PYTHON_PROBLEMS.unbounded("the number 99999999999"));
+	refuse(src("n = 99999999999", 'print("x".center(n))'), PYTHON_PROBLEMS.unbounded("the number 99999999999"));
 	pass(src("print(len(list(range(1000))))", 'print("x".zfill(8))', 'print("x".ljust(10000000))'));
 });
 
@@ -492,7 +525,11 @@ test("device and proc paths are refused", { skip }, () => {
 	refuse(src("import glob", 'print(glob.glob("/dev/*"))'), PYTHON_PROBLEMS.deviceRoot("/dev/*"));
 	refuse(src("import glob", 'print(glob.glob("/d*/stdin"))'), PYTHON_PROBLEMS.deviceRoot("/d*/stdin"));
 	refuse(src("from pathlib import Path", 'print(Path("/proc/self/fd/0").read_text())'), PYTHON_PROBLEMS.deviceRoot("/proc/self/fd/0"));
-	refuse(src(`print(open("${scratch}/../../../../../dev/stdin").read())`), PYTHON_PROBLEMS.deviceRoot(`${scratch}/../../../../../dev/stdin`), { runDir: "/dev" });
+	refuse(
+		src(`print(open("${scratch}/../../../../../dev/stdin").read())`),
+		PYTHON_PROBLEMS.deviceRoot(`${scratch}/../../../../../dev/stdin`),
+		{ runDir: "/dev" },
+	);
 	refuse(src('print(open("fd/0").read())'), PYTHON_PROBLEMS.deviceRoot("fd/0"), { runDir: "/proc/self" });
 	refuse(src('print(open("stdin").read())'), PYTHON_PROBLEMS.deviceRoot("stdin"), { runDir: "/dev" });
 });
@@ -524,12 +561,16 @@ test("a literal-list loop: limits and rebinding fall back to a non-literal path"
 	assert.equal(pass(src(`for n in [${items(16)}]:`, '    print(open("d/" + n).read())')).effects.reads.length, 16);
 	refuse(src(`for n in [${items(17)}]:`, '    print(open("d/" + n).read())'), PYTHON_PROBLEMS.pathNotLiteral("open"));
 	// 8 x 8 = 64 passes, 9 x 8 = 72 does not
-	const nested = (a: number, b: number) => src(`for x in [${items(a)}]:`, `    for y in [${items(b)}]:`, '        print(open(x + "/" + y).read())');
+	const nested = (a: number, b: number) =>
+		src(`for x in [${items(a)}]:`, `    for y in [${items(b)}]:`, '        print(open(x + "/" + y).read())');
 	assert.equal(pass(nested(8, 8)).effects.reads.length, 64);
 	refuse(nested(9, 8), PYTHON_PROBLEMS.pathNotLiteral("open"));
 	// the name is rebound, or the list is mutated
-	refuse(src('for n in ["a"]:', "    pass", 'n = "b"', 'print(open(n).read())'), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src('names = ["a", "b"]', 'names.append("../x")', "for n in names:", "    print(open(n).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
+	refuse(src('for n in ["a"]:', "    pass", 'n = "b"', "print(open(n).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
+	refuse(
+		src('names = ["a", "b"]', 'names.append("../x")', "for n in names:", "    print(open(n).read())"),
+		PYTHON_PROBLEMS.pathNotLiteral("open"),
+	);
 	refuse(src('names = ["a"]', 'names = ["b"]', "for n in names:", "    print(open(n).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
 	refuse(src("for n in [1, 2]:", "    print(open(n).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
 });
@@ -539,37 +580,69 @@ test("listing loops fold to patterns", { skip }, () => {
 	assert.deepEqual(g.effects, { reads: [], lists: ["data/*.json"], writes: [], patterns: ["data/*.json"] });
 	const l = pass(src("import os", 'for n in os.listdir("data"):', '    print(os.path.getsize(os.path.join("data", n)))'));
 	assert.deepEqual(l.effects, { reads: [], lists: ["data"], writes: [], patterns: ["data/*", "data/.*"] });
-	const l2 = pass(src("import os", 'for n in os.listdir("data"):', '    p = "data/" + n', "    if os.path.isfile(p):", "        print(open(p).read())"));
+	const l2 = pass(
+		src("import os", 'for n in os.listdir("data"):', '    p = "data/" + n', "    if os.path.isfile(p):", "        print(open(p).read())"),
+	);
 	assert.deepEqual(l2.effects.patterns, ["data/*", "data/.*"]);
 	const pg = pass(src("from pathlib import Path", 'for p in Path("data").glob("*.json"):', "    print(p.read_text())"));
 	assert.deepEqual(pg.effects.patterns, ["data/*.json", "data/.*.json"]);
 	assert.deepEqual(pg.effects.lists, ["data/*.json"]);
 	const it = pass(src("from pathlib import Path", 'for p in Path("data").iterdir():', "    print(open(p).read())"));
 	assert.deepEqual(it.effects.patterns, ["data/*", "data/.*"]);
-	const pd = pass(src("from pathlib import Path", "import os", 'for n in os.listdir("data"):', '    print((Path("data") / n).read_text())'));
+	const pd = pass(
+		src("from pathlib import Path", "import os", 'for n in os.listdir("data"):', '    print((Path("data") / n).read_text())'),
+	);
 	assert.deepEqual(pd.effects.patterns, ["data/*", "data/.*"]);
 	const gp = pass(src("import glob", "from pathlib import Path", 'for f in glob.iglob("data/*.json"):', "    print(Path(f).read_text())"));
 	assert.deepEqual(gp.effects.patterns, ["data/*.json"]);
 	// a loop that only counts needs no pattern
 	assert.equal(pass(src("import glob", 'for f in glob.glob("data/*"):', "    print(f)")).effects.patterns, undefined);
 	// a write into scratch with a literal path inside such a loop
-	const w = pass(src("import glob", 'for f in glob.glob("data/*.json"):', "    text = open(f).read().strip()", `    open("${scratch}/clean.txt", "w").write(text)`));
+	const w = pass(
+		src(
+			"import glob",
+			'for f in glob.glob("data/*.json"):',
+			"    text = open(f).read().strip()",
+			`    open("${scratch}/clean.txt", "w").write(text)`,
+		),
+	);
 	assert.deepEqual(w.effects.writes, [`${scratch}/clean.txt`]);
 });
 
 test("listing loops: refusals", { skip }, () => {
 	refuse(src("import glob", 'for f in glob.glob("data/*"):', `    open(f, "w").write("x")`), PYTHON_PROBLEMS.matchWrite());
-	refuse(src("import glob", 'for f in glob.glob("data/*"):', `    open("${scratch}/" + f, "w").write("x")`), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src("from pathlib import Path", 'for p in Path("data").rglob("*"):', "    print(p.read_text())"), PYTHON_PROBLEMS.pathNotLiteral("read_text"));
-	refuse(src("import glob", 'for f in glob.glob("data/*", recursive=True):', "    print(open(f).read())"), PYTHON_PROBLEMS.recursion("glob.glob recursive"));
-	refuse(src("import glob", 'for f in glob.glob("data/**/*.json"):', "    print(open(f).read())"), PYTHON_PROBLEMS.recursion("data/**/*.json"));
-	refuse(src("import glob", 'for f in glob.glob("data/*.{json}"):', "    print(open(f).read())"), PYTHON_PROBLEMS.badPattern("data/*.{json}"));
+	refuse(
+		src("import glob", 'for f in glob.glob("data/*"):', `    open("${scratch}/" + f, "w").write("x")`),
+		PYTHON_PROBLEMS.pathNotLiteral("open"),
+	);
+	refuse(
+		src("from pathlib import Path", 'for p in Path("data").rglob("*"):', "    print(p.read_text())"),
+		PYTHON_PROBLEMS.pathNotLiteral("read_text"),
+	);
+	refuse(
+		src("import glob", 'for f in glob.glob("data/*", recursive=True):', "    print(open(f).read())"),
+		PYTHON_PROBLEMS.recursion("glob.glob recursive"),
+	);
+	refuse(
+		src("import glob", 'for f in glob.glob("data/**/*.json"):', "    print(open(f).read())"),
+		PYTHON_PROBLEMS.recursion("data/**/*.json"),
+	);
+	refuse(
+		src("import glob", 'for f in glob.glob("data/*.{json}"):', "    print(open(f).read())"),
+		PYTHON_PROBLEMS.badPattern("data/*.{json}"),
+	);
 	refuse(src("import glob", 'for f in glob.glob("data/[!a]*"):', "    print(open(f).read())"), PYTHON_PROBLEMS.badPattern("data/[!a]*"));
 	// pathlib's ? and [..] match a leading dot: refused; * keeps its dot variant
 	for (const g of ["?env", "[.]*", "[.]git-*", "a[0-9]/*", "x/?env"]) {
-		refuse(src("from pathlib import Path", `for p in Path("data").glob("${g}"):`, "    print(p.read_text())"), PYTHON_PROBLEMS.badPattern(g));
+		refuse(
+			src("from pathlib import Path", `for p in Path("data").glob("${g}"):`, "    print(p.read_text())"),
+			PYTHON_PROBLEMS.badPattern(g),
+		);
 	}
-	assert.deepEqual(pass(src("from pathlib import Path", 'for p in Path("data").glob("*.json"):', "    print(p.read_text())")).effects.patterns, ["data/*.json", "data/.*.json"]);
+	assert.deepEqual(
+		pass(src("from pathlib import Path", 'for p in Path("data").glob("*.json"):', "    print(p.read_text())")).effects.patterns,
+		["data/*.json", "data/.*.json"],
+	);
 	// a .. component escapes the directory: refused in every pattern and listing form
 	const up = (lines: string[], bad: string) => refuse(src(...lines), PYTHON_PROBLEMS.badPattern(bad));
 	up(["import glob", 'for f in glob.glob("d/*/../../../*/*"):', "    print(open(f).read())"], "d/*/../../../*/*");
@@ -579,13 +652,25 @@ test("listing loops: refusals", { skip }, () => {
 	up(["import os", 'print(os.listdir(".."))'], "..");
 	up(["from pathlib import Path", 'for p in Path("../x").iterdir():', "    print(p.read_text())"], "../x");
 	// the base of a joined path is the exact listing directory
-	refuse(src("import os", 'for n in os.listdir("data"):', '    print(open(os.path.join("x/../data", n)).read())'), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src("import os", 'for n in os.listdir("data"):', '    print(open("x/../data/" + n).read())'), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src("from pathlib import Path", "import os", 'for n in os.listdir("data"):', '    print((Path("x/../data") / n).read_text())'), PYTHON_PROBLEMS.pathNotLiteral("read_text"));
+	refuse(
+		src("import os", 'for n in os.listdir("data"):', '    print(open(os.path.join("x/../data", n)).read())'),
+		PYTHON_PROBLEMS.pathNotLiteral("open"),
+	);
+	refuse(
+		src("import os", 'for n in os.listdir("data"):', '    print(open("x/../data/" + n).read())'),
+		PYTHON_PROBLEMS.pathNotLiteral("open"),
+	);
+	refuse(
+		src("from pathlib import Path", "import os", 'for n in os.listdir("data"):', '    print((Path("x/../data") / n).read_text())'),
+		PYTHON_PROBLEMS.pathNotLiteral("read_text"),
+	);
 	up(["import os", 'for n in os.listdir("x/../data"):', '    print(open(os.path.join("x/../data", n)).read())'], "x/../data");
 	// a listdir name outside its directory is no path
 	refuse(src("import os", 'for n in os.listdir("data"):', "    print(open(n).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src("import os", 'for n in os.listdir("data"):', '    print(open(os.path.join("other", n)).read())'), PYTHON_PROBLEMS.pathNotLiteral("open"));
+	refuse(
+		src("import os", 'for n in os.listdir("data"):', '    print(open(os.path.join("other", n)).read())'),
+		PYTHON_PROBLEMS.pathNotLiteral("open"),
+	);
 	refuse(src("import os", 'for n in os.listdir("data"):', "    print(os.listdir(n))"), PYTHON_PROBLEMS.pathNotLiteral("os.listdir"));
 });
 
@@ -603,7 +688,9 @@ test("while: needs the grant, and the grant lifts only that", { skip }, () => {
 	refuse(loop.replace("n -= 1", "n = n ** 2"), PYTHON_PROBLEMS.unbounded("**"), { allowWhile: true });
 	refuse(src("while True:", '    print(open("x.txt", "w"))'), PYTHON_PROBLEMS.writeOutsideScratch("x.txt"), { allowWhile: true });
 	refuse(src("while True:", "    print(open(name).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"), { allowWhile: true });
-	refuse(src("x = 'a' * 10000000000", "while True:", "    break"), PYTHON_PROBLEMS.unbounded("a repeat by 10000000000"), { allowWhile: true });
+	refuse(src("x = 'a' * 10000000000", "while True:", "    break"), PYTHON_PROBLEMS.unbounded("a repeat by 10000000000"), {
+		allowWhile: true,
+	});
 	// the cache does not mix the two answers
 	refuse(loop, PYTHON_PROBLEMS.whileNeedsGrant());
 });
@@ -714,14 +801,41 @@ test("two interpreters never share a cached verdict", { skip }, () => {
 
 test("os.walk: the script cannot send the walk somewhere else", { skip }, () => {
 	const loop = (body: string) => src("import os", 'for r, ds, fs in os.walk("data"):', `    ${body}`);
-	for (const body of ['ds.append("/home")', 'ds.extend(["/home"])', 'ds.insert(0, "/home")', 'ds[:] = ["/home"]', 'ds[0] = "/home"', 'ds += ["/home"]', 'x = ds', "x = [ds]", "x = ds or []", "ds[:] = [d + '/..' for d in ds]", "f = ds.sort", "y = max(ds, [])", 'y = min(ds, ["zzz"])', "y = sum([], ds)"]) {
+	for (const body of [
+		'ds.append("/home")',
+		'ds.extend(["/home"])',
+		'ds.insert(0, "/home")',
+		'ds[:] = ["/home"]',
+		'ds[0] = "/home"',
+		'ds += ["/home"]',
+		"x = ds",
+		"x = [ds]",
+		"x = ds or []",
+		"ds[:] = [d + '/..' for d in ds]",
+		"f = ds.sort",
+		"y = max(ds, [])",
+		'y = min(ds, ["zzz"])',
+		"y = sum([], ds)",
+	]) {
 		const verdict = analyzePythonScript(loop(body), opts());
 		assert.equal(verdict.ok, false, body);
 	}
-	for (const script of [src("import os", 'w = os.walk("data")'), src("import os", 'for w in os.walk("data"):', '    w[1].append("/home")'), src("import os", 'x = list(os.walk("data"))')]) {
+	for (const script of [
+		src("import os", 'w = os.walk("data")'),
+		src("import os", 'for w in os.walk("data"):', '    w[1].append("/home")'),
+		src("import os", 'x = list(os.walk("data"))'),
+	]) {
 		refuse(script, PYTHON_PROBLEMS.walkShape());
 	}
-	for (const body of ['ds[:] = [d for d in ds if d != "node_modules"]', "ds[:] = sorted(ds)", "ds.sort()", "print(r, len(ds), sorted(ds), ds[:2], ','.join(ds))", "for d in ds: print(d)", "if not ds: print(r)", 'if ".git" in ds: print(r)']) {
+	for (const body of [
+		'ds[:] = [d for d in ds if d != "node_modules"]',
+		"ds[:] = sorted(ds)",
+		"ds.sort()",
+		"print(r, len(ds), sorted(ds), ds[:2], ','.join(ds))",
+		"for d in ds: print(d)",
+		"if not ds: print(r)",
+		'if ".git" in ds: print(r)',
+	]) {
 		pass(loop(body));
 	}
 });
@@ -730,7 +844,18 @@ test('`__name__ == "__main__"` is the one dunder a script may read', { skip }, (
 	pass(src("def main():", "    print(1)", 'if __name__ == "__main__":', "    main()"));
 	// the body is analyzed like any other
 	refuse(src('if __name__ == "__main__":', '    eval("1")'), PYTHON_PROBLEMS.forbiddenName("eval"));
-	for (const line of ["print(__name__)", "x = __name__", 'print(__name__ != "__main__")', 'print("__main__" == __name__)', 'print(__name__ == "x")', "print(__name__ == x)", 'print(__name__ == "__main__" == x)', 'print(x == __name__ == "__main__")', 'print(__name__ in "__main__")', 'print(__name__.upper() == "__main__")']) {
+	for (const line of [
+		"print(__name__)",
+		"x = __name__",
+		'print(__name__ != "__main__")',
+		'print("__main__" == __name__)',
+		'print(__name__ == "x")',
+		"print(__name__ == x)",
+		'print(__name__ == "__main__" == x)',
+		'print(x == __name__ == "__main__")',
+		'print(__name__ in "__main__")',
+		'print(__name__.upper() == "__main__")',
+	]) {
 		refuse(src('x = "a"', line), PYTHON_PROBLEMS.dunder("__name__"));
 	}
 	refuse(src('__name__ = "__main__"'), PYTHON_PROBLEMS.dunder("__name__"));
@@ -743,9 +868,18 @@ test("a comprehension or a named listing folds like a for loop and asks for the 
 	const comp = pass(src("import glob", 'print([open(f).read() for f in glob.glob("data/*.json")])'));
 	assert.deepEqual(comp.effects.patterns, ["data/*.json"]);
 	assert.deepEqual(comp.effects.walked, ["data"]);
-	assert.deepEqual(pass(src("import os", 'print(sum(len(open("data/" + n).read()) for n in os.listdir("data")))')).effects.walked, ["data"]);
-	assert.deepEqual(pass(src("from pathlib import Path", 'print({p.name: p.read_text() for p in Path("data").iterdir()})')).effects.walked, ["data"]);
-	assert.deepEqual(pass(src("import glob", 'files = sorted(glob.glob("data/*.json"))', "print(len(files))", "for f in files:", "    print(open(f).read())")).effects.walked, ["data"]);
+	assert.deepEqual(pass(src("import os", 'print(sum(len(open("data/" + n).read()) for n in os.listdir("data")))')).effects.walked, [
+		"data",
+	]);
+	assert.deepEqual(pass(src("from pathlib import Path", 'print({p.name: p.read_text() for p in Path("data").iterdir()})')).effects.walked, [
+		"data",
+	]);
+	assert.deepEqual(
+		pass(
+			src("import glob", 'files = sorted(glob.glob("data/*.json"))', "print(len(files))", "for f in files:", "    print(open(f).read())"),
+		).effects.walked,
+		["data"],
+	);
 	assert.deepEqual(pass(src("import glob", 'print([open(f).read() for f in glob.glob("*.json")])')).effects.walked, ["."]);
 	// a plain for loop keeps its old effects
 	assert.equal(pass(src("import glob", 'for f in glob.glob("data/*.json"):', "    print(open(f).read())")).effects.walked, undefined);
@@ -764,7 +898,10 @@ test("listing paths that stay refused", { skip }, () => {
 
 test("sys.stdin is data only when the caller says stdin is data", { skip }, () => {
 	const stdin = { stdinData: true };
-	pass(src("import sys, json", "print(json.load(sys.stdin))", "for line in sys.stdin:", "    print(line.strip())", "print(sys.stdin.read())"), stdin);
+	pass(
+		src("import sys, json", "print(json.load(sys.stdin))", "for line in sys.stdin:", "    print(line.strip())", "print(sys.stdin.read())"),
+		stdin,
+	);
 	refuse(src("import sys", "print(sys.stdin.read())"), PYTHON_PROBLEMS.unknownAttribute("sys.stdin"));
 	refuse(src("import sys", "open(sys.stdin.read())"), PYTHON_PROBLEMS.pathNotLiteral("open"), stdin);
 	refuse(src("import sys", "for l in sys.stdin:", "    open(l)"), PYTHON_PROBLEMS.pathNotLiteral("open"), stdin);
@@ -782,7 +919,7 @@ test("yaml: safe forms only, modelled without importing it", { skip }, () => {
 	const bad = (problem: string, ...lines: string[]) => refuse(src("import yaml", ...lines), problem);
 	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), 'yaml.load("x")');
 	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), 'yaml.load("x", Loader=yaml.Loader)');
-	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), 'L = 1', 'yaml.load("x", Loader=L)');
+	bad(PYTHON_PROBLEMS.badArgs("yaml.load"), "L = 1", 'yaml.load("x", Loader=L)');
 	bad(PYTHON_PROBLEMS.badArgs("yaml.safe_dump"), "yaml.safe_dump({}, open('data/o', 'w'))");
 	bad(PYTHON_PROBLEMS.badArgs("yaml.safe_dump stream"), "yaml.safe_dump({}, stream=1)");
 	bad(PYTHON_PROBLEMS.unknownAttribute("yaml.unsafe_load"), 'yaml.unsafe_load("x")');
@@ -798,7 +935,12 @@ test("yaml: safe forms only, modelled without importing it", { skip }, () => {
 });
 
 test("yaml: a local module or a dependency in the run directory shadows", { skip }, () => {
-	for (const [name, dir] of [["yaml.py", false], ["yaml", true], ["_yaml.py", false], ["codecs.py", false]] as const) {
+	for (const [name, dir] of [
+		["yaml.py", false],
+		["yaml", true],
+		["_yaml.py", false],
+		["codecs.py", false],
+	] as const) {
 		const at = mkdtempSync(join(root, "yshadow-"));
 		if (dir) mkdirSync(join(at, name));
 		else writeFileSync(join(at, name), "");
@@ -813,11 +955,40 @@ writeFileSync(join(dbDir, "a.zip"), "");
 
 test("sqlite3: an existing or read-only database and one read statement", { skip }, () => {
 	const at = { runDir: dbDir };
-	const v = pass(src("import sqlite3", 'conn = sqlite3.connect("app.db")', 'cur = conn.execute("SELECT * FROM t WHERE a = ?", (1,))', "print(cur.fetchone(), cur.fetchmany(2), cur.fetchall())", 'for row in conn.execute("WITH x AS (SELECT 1) SELECT * FROM x;"):', "    print(row)", 'print(conn.execute("PRAGMA table_info(t)").fetchall())', 'conn.execute("EXPLAIN QUERY PLAN SELECT 1")', 'conn.execute("PRAGMA user_version")', "conn.close()"), at);
+	const v = pass(
+		src(
+			"import sqlite3",
+			'conn = sqlite3.connect("app.db")',
+			'cur = conn.execute("SELECT * FROM t WHERE a = ?", (1,))',
+			"print(cur.fetchone(), cur.fetchmany(2), cur.fetchall())",
+			'for row in conn.execute("WITH x AS (SELECT 1) SELECT * FROM x;"):',
+			"    print(row)",
+			'print(conn.execute("PRAGMA table_info(t)").fetchall())',
+			'conn.execute("EXPLAIN QUERY PLAN SELECT 1")',
+			'conn.execute("PRAGMA user_version")',
+			"conn.close()",
+		),
+		at,
+	);
 	assert.deepEqual(v.effects.reads, ["app.db"]);
-	pass(src("import sqlite3", 'with sqlite3.connect("file:other.db?mode=ro", uri=True) as c:', '    print(c.execute("SELECT 1").fetchall())'), at);
-	for (const target of ['"new.db"', '"."']) refuse(src("import sqlite3", `sqlite3.connect(${target})`), PYTHON_PROBLEMS.noDatabase(target.slice(1, -1)), at);
-	for (const call of ['sqlite3.connect(":memory:")', 'sqlite3.connect("")', 'sqlite3.connect("file:app.db?mode=rw")', 'sqlite3.connect("file:app.db?mode=ro&mode=rw", uri=True)', 'sqlite3.connect("file:app.db", uri=True)', 'sqlite3.connect("file:x%3f?mode=ro", uri=True)', 'sqlite3.connect("file://h/x?mode=ro", uri=True)', 'sqlite3.connect("app.db", uri=True)', 'sqlite3.connect("app.db", isolation_level=None)', 'sqlite3.connect(database="app.db")']) {
+	pass(
+		src("import sqlite3", 'with sqlite3.connect("file:other.db?mode=ro", uri=True) as c:', '    print(c.execute("SELECT 1").fetchall())'),
+		at,
+	);
+	for (const target of ['"new.db"', '"."'])
+		refuse(src("import sqlite3", `sqlite3.connect(${target})`), PYTHON_PROBLEMS.noDatabase(target.slice(1, -1)), at);
+	for (const call of [
+		'sqlite3.connect(":memory:")',
+		'sqlite3.connect("")',
+		'sqlite3.connect("file:app.db?mode=rw")',
+		'sqlite3.connect("file:app.db?mode=ro&mode=rw", uri=True)',
+		'sqlite3.connect("file:app.db", uri=True)',
+		'sqlite3.connect("file:x%3f?mode=ro", uri=True)',
+		'sqlite3.connect("file://h/x?mode=ro", uri=True)',
+		'sqlite3.connect("app.db", uri=True)',
+		'sqlite3.connect("app.db", isolation_level=None)',
+		'sqlite3.connect(database="app.db")',
+	]) {
 		refuse(src("import sqlite3", call), PYTHON_PROBLEMS.badArgs("sqlite3.connect"), at);
 	}
 	refuse(src("import sqlite3", 'n = "app.db"', "sqlite3.connect(n + input())"), PYTHON_PROBLEMS.pathNotLiteral("sqlite3.connect"), at);
@@ -826,13 +997,40 @@ test("sqlite3: an existing or read-only database and one read statement", { skip
 test("sqlite3: statements and methods that stay refused", { skip }, () => {
 	const at = { runDir: dbDir };
 	const head = ["import sqlite3", 'c = sqlite3.connect("app.db")'];
-	for (const sql of ["DELETE FROM t", "DROP TABLE t", "WITH x AS (SELECT 1) DELETE FROM t", "SELECT 1; DELETE FROM t", "ATTACH 'o.db' AS o", "VACUUM INTO 'o.db'", "PRAGMA user_version = 2", "PRAGMA journal_mode(wal)", "PRAGMA writable_schema", "EXPLAIN PRAGMA user_version", "EXPLAIN DELETE FROM t", "SELECT load_extension('x')", "SELECT 1 -- x", "/* x */ SELECT 1", "(SELECT 1)", ""]) {
+	for (const sql of [
+		"DELETE FROM t",
+		"DROP TABLE t",
+		"WITH x AS (SELECT 1) DELETE FROM t",
+		"SELECT 1; DELETE FROM t",
+		"ATTACH 'o.db' AS o",
+		"VACUUM INTO 'o.db'",
+		"PRAGMA user_version = 2",
+		"PRAGMA journal_mode(wal)",
+		"PRAGMA writable_schema",
+		"EXPLAIN PRAGMA user_version",
+		"EXPLAIN DELETE FROM t",
+		"SELECT load_extension('x')",
+		"SELECT 1 -- x",
+		"/* x */ SELECT 1",
+		"(SELECT 1)",
+		"",
+	]) {
 		refuse(src(...head, `c.execute(${JSON.stringify(sql)})`), PYTHON_PROBLEMS.sql(), at);
 	}
 	for (const line of ['c.execute(f"SELECT {1}")', 'q = "SELECT 1"\nc.execute(q)', 'c.execute("SELECT " + "1")', "c.execute()"]) {
 		refuse(src(...head, line), PYTHON_PROBLEMS.badArgs("sqlite3.Connection.execute"), at);
 	}
-	for (const method of ["executescript", "executemany", "cursor", "commit", "backup", "load_extension", "enable_load_extension", "create_function", "iterdump"]) {
+	for (const method of [
+		"executescript",
+		"executemany",
+		"cursor",
+		"commit",
+		"backup",
+		"load_extension",
+		"enable_load_extension",
+		"create_function",
+		"iterdump",
+	]) {
 		refuse(src(...head, `c.${method}("x")`), PYTHON_PROBLEMS.unknownMethod(method), at);
 	}
 	refuse(src(...head, 'c.execute("SELECT 1").execute("DELETE FROM t")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
@@ -840,7 +1038,7 @@ test("sqlite3: statements and methods that stay refused", { skip }, () => {
 	refuse(src("import sqlite3", 'sqlite3.connect("app.db").execute("SELECT 1")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
 	// a second binding of the name leaves the connection nowhere to go
 	refuse(src(...head, "def f(c):", '    c.execute("DELETE FROM t")'), PYTHON_PROBLEMS.handleUse("sqlite3.connect"), at);
-	refuse(src(...head, 'f = c.execute'), PYTHON_PROBLEMS.unknownAttribute("execute"), at);
+	refuse(src(...head, "f = c.execute"), PYTHON_PROBLEMS.unknownAttribute("execute"), at);
 	refuse(src("import sqlite3", "f = sqlite3.connect"), PYTHON_PROBLEMS.effectRef("sqlite3.connect"), at);
 	refuse(src("import sqlite3", "sqlite3.sys.exit()"), PYTHON_PROBLEMS.unknownAttribute("sqlite3.sys"), at);
 	refuse(src(...head, "c.row_factory = 1"), PYTHON_PROBLEMS.attrStore("row_factory"), at);
@@ -848,10 +1046,33 @@ test("sqlite3: statements and methods that stay refused", { skip }, () => {
 
 test("zipfile: reading one literal archive", { skip }, () => {
 	const at = { runDir: dbDir };
-	const v = pass(src("import zipfile", 'with zipfile.ZipFile("a.zip") as z:', "    print(z.namelist(), z.infolist(), z.testzip())", '    print(z.getinfo("m.txt"))', "    for n in z.namelist():", "        print(n)", '    print(z.read("m.txt"))', '    with z.open("m.txt", "r") as fh:', "        print(fh.read())", 'y = zipfile.ZipFile("a.zip", mode="r")', "y.close()"), at);
+	const v = pass(
+		src(
+			"import zipfile",
+			'with zipfile.ZipFile("a.zip") as z:',
+			"    print(z.namelist(), z.infolist(), z.testzip())",
+			'    print(z.getinfo("m.txt"))',
+			"    for n in z.namelist():",
+			"        print(n)",
+			'    print(z.read("m.txt"))',
+			'    with z.open("m.txt", "r") as fh:',
+			"        print(fh.read())",
+			'y = zipfile.ZipFile("a.zip", mode="r")',
+			"y.close()",
+		),
+		at,
+	);
 	assert.deepEqual(v.effects.reads, ["a.zip", "a.zip/m.txt"]);
-	assert.deepEqual(pass(src("from zipfile import ZipFile", 'z = ZipFile("a.zip", "r")', 'z.read(".env")'), at).effects.reads, ["a.zip", "a.zip/.env"]);
-	for (const call of ['zipfile.ZipFile("a.zip", "w")', 'zipfile.ZipFile("a.zip", mode="a")', 'zipfile.ZipFile("a.zip", "r", metadata_encoding="x")', "zipfile.ZipFile()"]) {
+	assert.deepEqual(pass(src("from zipfile import ZipFile", 'z = ZipFile("a.zip", "r")', 'z.read(".env")'), at).effects.reads, [
+		"a.zip",
+		"a.zip/.env",
+	]);
+	for (const call of [
+		'zipfile.ZipFile("a.zip", "w")',
+		'zipfile.ZipFile("a.zip", mode="a")',
+		'zipfile.ZipFile("a.zip", "r", metadata_encoding="x")',
+		"zipfile.ZipFile()",
+	]) {
 		refuse(src("import zipfile", call), PYTHON_PROBLEMS.badArgs("zipfile.ZipFile"), at);
 	}
 	const head = ["import zipfile", 'z = zipfile.ZipFile("a.zip")'];
@@ -885,15 +1106,29 @@ test("a zip archive or a connection is only the receiver of its own methods, so 
 		[use("zipfile.ZipFile"), 'print([zipfile.ZipFile("a.zip")][0].read(".env"))'],
 		[use("zipfile.ZipFile"), "def f():", '    return zipfile.ZipFile("a.zip")', 'print(f().read(".env"))'],
 		[use("zipfile.ZipFile"), 'for y in [zipfile.ZipFile("a.zip")]:', '    print(y.read(".env"))'],
-		[use("zipfile.ZipFile"), 'y = zipfile.ZipFile("a.zip")', 'y = 1'],
+		[use("zipfile.ZipFile"), 'y = zipfile.ZipFile("a.zip")', "y = 1"],
 	]) {
 		refuse(src("import zipfile", ...lines), problem as string, at);
 	}
-	for (const line of ["y = z", "r = z.read", "print(list(map(z.read, z.namelist())))", "print([z][0])", "def f(a=z):\n    pass", "z()", "print(z)"]) {
+	for (const line of [
+		"y = z",
+		"r = z.read",
+		"print(list(map(z.read, z.namelist())))",
+		"print([z][0])",
+		"def f(a=z):\n    pass",
+		"z()",
+		"print(z)",
+	]) {
 		refuse(src(...zip, line), use("z"), at);
 	}
 	const sql = ["import sqlite3", 'c = sqlite3.connect("app.db")'];
-	for (const line of ['c("PRAGMA user_version = 3")', 'list(map(c, ["PRAGMA user_version = 3"]))', "d = c", "f = c.close", "with c:\n    pass"]) {
+	for (const line of [
+		'c("PRAGMA user_version = 3")',
+		'list(map(c, ["PRAGMA user_version = 3"]))',
+		"d = c",
+		"f = c.close",
+		"with c:\n    pass",
+	]) {
 		const verdict = analyzePythonScript(src(...sql, line), opts(at));
 		assert.ok(!verdict.ok, line);
 	}

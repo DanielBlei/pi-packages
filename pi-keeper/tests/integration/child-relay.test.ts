@@ -44,7 +44,9 @@ afterEach(() => {
 });
 
 /** A parent with a TUI (registers the relay) plus a child without one. */
-async function parentAndChild(childEntry: "child-default" | "child-plan" | "child-auto" = "child-default"): Promise<{ parent: Harness; child: Harness }> {
+async function parentAndChild(
+	childEntry: "child-default" | "child-plan" | "child-auto" = "child-default",
+): Promise<{ parent: Harness; child: Harness }> {
 	const sandbox = sandboxed();
 	const parent = await startPi({ sandbox });
 	await parent.session();
@@ -140,7 +142,7 @@ describe("dialogs never overlap in the parent's UI", () => {
 		parent.assertNoPendingAnswers();
 	});
 
-	it("a queued read after a one-time \"Yes\" still gets its own dialog", async () => {
+	it('a queued read after a one-time "Yes" still gets its own dialog', async () => {
 		const sandbox = sandboxed();
 		const outside = realpathSync(mkdtempSync(join(sandbox.root, "outside-")));
 		writeFileSync(join(outside, "notes.md"), "x");
@@ -213,7 +215,10 @@ describe("a child's ask is relayed to the parent's UI", () => {
 		parent.answer(SUB, { keys: [KEY.altM, KEY.enter] });
 		const outcome = await child.tool("bash", { command: "npm test" });
 		assert.equal(outcome.blocked, false, `the child's ask was still answered: ${outcome.reason ?? ""}`);
-		assert.ok(parent.statuses.some((s) => s !== undefined && /auto/.test(s)), "the parent's mode cycled");
+		assert.ok(
+			parent.statuses.some((s) => s !== undefined && /auto/.test(s)),
+			"the parent's mode cycled",
+		);
 		assert.equal(parent.dialogs.length, 1, "one dialog, answered after the shortcut");
 		parent.assertNoPendingAnswers();
 	});
@@ -328,7 +333,10 @@ describe("a plan-mode child relays its context-gathering asks", () => {
 		assert.equal((await child.tool("bash", { command: "npm test" })).blocked, false);
 		assert.equal(parent.dialogs.length, 1);
 		assert.ok(parent.dialogs[0].options.some((o) => /^Yes, and don't ask again for `npm test` this session/.test(o)));
-		assert.equal(parent.dialogs[0].options.some((o) => /^Yes, and always allow `npm test` in this project/.test(o)), false);
+		assert.equal(
+			parent.dialogs[0].options.some((o) => /^Yes, and always allow `npm test` in this project/.test(o)),
+			false,
+		);
 		// dangerous commands never get a dialog in plan mode
 		const dangerous = await child.tool("bash", { command: "git push" });
 		assert.equal(dangerous.blocked, true);

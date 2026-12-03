@@ -60,7 +60,9 @@ function rule(name: string, condition: string, body = "Fix it."): RulebookRule {
 // --- frontmatter and one file -------------------------------------------------
 
 test("frontmatter: flat key: value, quotes stripped, the first key wins, a value may contain a colon", () => {
-	const { fields, body } = splitFrontmatter(ruleFile(`description: "Do not say: fine"\ncondition: a:b\ncondition: second\n# a comment\nnot a pair`, "The body."));
+	const { fields, body } = splitFrontmatter(
+		ruleFile(`description: "Do not say: fine"\ncondition: a:b\ncondition: second\n# a comment\nnot a pair`, "The body."),
+	);
 	assert.equal(fields.description, "Do not say: fine");
 	assert.equal(fields.condition, "a:b");
 	assert.equal(body, "The body.");
@@ -75,7 +77,11 @@ test("frontmatter: no frontmatter, or no closing fence, leaves the whole file as
 });
 
 test("a rule file becomes a rule: name from the file, description, condition, body, hash", () => {
-	const parsed = parseRuleFile("/rules/no-claims.md", "user", ruleFile("description: Do not claim tests pass.\ncondition: (?i)\\ball tests pass\\b", "Run them, then quote the output."));
+	const parsed = parseRuleFile(
+		"/rules/no-claims.md",
+		"user",
+		ruleFile("description: Do not claim tests pass.\ncondition: (?i)\\ball tests pass\\b", "Run them, then quote the output."),
+	);
 	assert.ok(!("problem" in parsed));
 	assert.equal(parsed.name, "no-claims");
 	assert.equal(parsed.kind, "user");
@@ -119,7 +125,10 @@ test("discovery: user rules load, an unreviewed project rule is reported instead
 		writeRule(projectDir(sb.cwd), "project-style.md", "description: Project rule.\ncondition: project", "Project body.");
 		writeFileSync(join(projectDir(sb.cwd), "notes.txt"), "not a rule");
 		const book = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: () => undefined });
-		assert.deepEqual(book.rules.map((r) => r.name), ["no-claims"]);
+		assert.deepEqual(
+			book.rules.map((r) => r.name),
+			["no-claims"],
+		);
 		assert.equal(book.untrusted.length, 1);
 		assert.match(book.untrusted[0].hash, /^[0-9a-f]{64}$/);
 		assert.deepEqual(book.problems, []);
@@ -133,7 +142,10 @@ test("discovery: a project rule loads once its content hash was reviewed, and dr
 	try {
 		const file = writeRule(projectDir(sb.cwd), "project-style.md", "description: Project rule.\ncondition: project", "Project body.");
 		const reviewed = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: () => hashOf(file) });
-		assert.deepEqual(reviewed.rules.map((r) => r.name), ["project-style"]);
+		assert.deepEqual(
+			reviewed.rules.map((r) => r.name),
+			["project-style"],
+		);
 		assert.deepEqual(reviewed.untrusted, []);
 		const changed = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: () => "a hash from before the edit" });
 		assert.deepEqual(changed.rules, []);
@@ -149,7 +161,10 @@ test("discovery: a user rule shadows a project rule of the same name", () => {
 		writeRule(userDir(sb.agentDir), "no-claims.md", "description: Mine.\ncondition: mine", "Mine.");
 		const file = writeRule(projectDir(sb.cwd), "no-claims.md", "description: Theirs.\ncondition: theirs", "Theirs.");
 		const book = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: (f) => (f === file ? hashOf(file) : undefined) });
-		assert.deepEqual(book.rules.map((r) => r.name), ["no-claims"]);
+		assert.deepEqual(
+			book.rules.map((r) => r.name),
+			["no-claims"],
+		);
 		assert.equal(book.rules[0].description, "Mine.");
 	} finally {
 		sb.cleanup();
@@ -161,8 +176,15 @@ test("discovery: a broken file is one problem line, and the rest still loads", (
 	try {
 		const broken = writeRule(projectDir(sb.cwd), "broken.md", "description: x\ncondition: (?i)[", "body");
 		writeRule(projectDir(sb.cwd), "fine.md", "description: Fine.\ncondition: fine", "Fine body.");
-		const book = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: (f) => (f === broken ? hashOf(broken) : hashOf(join(projectDir(sb.cwd), "fine.md"))) });
-		assert.deepEqual(book.rules.map((r) => r.name), ["fine"]);
+		const book = loadRulebook({
+			cwd: sb.cwd,
+			agentDir: sb.agentDir,
+			trustedHash: (f) => (f === broken ? hashOf(broken) : hashOf(join(projectDir(sb.cwd), "fine.md"))),
+		});
+		assert.deepEqual(
+			book.rules.map((r) => r.name),
+			["fine"],
+		);
 		assert.equal(book.problems.length, 1);
 		assert.match(book.problems[0].problem, /does not compile/);
 	} finally {
@@ -264,7 +286,11 @@ test("ensureUserRuleDir creates the folder with one example that parses, and lea
 		assert.deepEqual(book.problems, []);
 		assert.equal(book.rules.length, 1);
 		assert.equal(book.rules[0]?.file.endsWith(EXAMPLE_RULE_FILE), true);
-		assert.equal(matchRules(book.rules, "This should work now. All tests pass. EXAMPLE rule.", new Set()).length, 0, "the example is a dummy");
+		assert.equal(
+			matchRules(book.rules, "This should work now. All tests pass. EXAMPLE rule.", new Set()).length,
+			0,
+			"the example is a dummy",
+		);
 		rmSync(join(dir, EXAMPLE_RULE_FILE));
 		writeFileSync(join(dir, "mine.md"), "---\ndescription: d\ncondition: x\n---\nbody");
 		ensureUserRuleDir(agentDir);
@@ -333,7 +359,9 @@ test("the seeded example rule never fires on an ordinary answer", () => {
 		const answers = [
 			"",
 			"Done. All tests pass.",
-			"I read the module and changed the parser so that it handles nested groups. The new code keeps the old behaviour for flat input, and the cases for unbalanced brackets now report a line number. ".repeat(20),
+			"I read the module and changed the parser so that it handles nested groups. The new code keeps the old behaviour for flat input, and the cases for unbalanced brackets now report a line number. ".repeat(
+				20,
+			),
 			"Here is the change:\n\n```ts\nexport const example = (x: number): number => x * 2;\n```\n",
 		];
 		for (const answer of answers) {

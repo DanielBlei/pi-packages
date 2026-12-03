@@ -70,7 +70,10 @@ describe("cost budgets", () => {
 		const fsCalls = counter("fs");
 		const rulesSyncs = counter("projectSync");
 		assert.ok(fsCalls <= DECIDE_FS_BUDGET, `one tool call used ${fsCalls} fs calls (budget ${DECIDE_FS_BUDGET})`);
-		assert.ok(rulesSyncs <= DECIDE_RULES_SYNC_BUDGET, `one tool call resolved the project rules ${rulesSyncs} times (budget ${DECIDE_RULES_SYNC_BUDGET})`);
+		assert.ok(
+			rulesSyncs <= DECIDE_RULES_SYNC_BUDGET,
+			`one tool call resolved the project rules ${rulesSyncs} times (budget ${DECIDE_RULES_SYNC_BUDGET})`,
+		);
 		assert.ok(counterTotal() >= 1, "counting works: something was measured");
 	});
 

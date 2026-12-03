@@ -93,7 +93,13 @@ describe("pi-cc-extensions dialog at session start", () => {
 		h.answer(DIALOG, /^Apply the fix to /);
 		await sessionStart(h);
 		assert.deepEqual(ccFile(sandbox), { theme: "dark", excludeRenderers: ["read", "exit_plan_mode"] });
-		assert.ok(h.notifications.some((n) => n.type === "info" && /^Added exit_plan_mode to excludeRenderers in .*Run \/reload \(or restart pi\) to apply it\.$/.test(n.message)));
+		assert.ok(
+			h.notifications.some(
+				(n) =>
+					n.type === "info" &&
+					/^Added exit_plan_mode to excludeRenderers in .*Run \/reload \(or restart pi\) to apply it\.$/.test(n.message),
+			),
+		);
 		assert.ok(!existsSync(join(sandbox.agentDir, "pi-cc-extensions.json.tmp")));
 		h.assertNoPendingAnswers();
 	});
@@ -103,7 +109,10 @@ describe("pi-cc-extensions dialog at session start", () => {
 		const h = await harnessFor(sandbox);
 		h.answer(DIALOG, /^Put a prompt for the agent/);
 		await sessionStart(h);
-		assert.match(h.editorText, /^Add "exit_plan_mode" to the "excludeRenderers" list in .*pi-cc-extensions\.json, creating the list if it is missing and keeping every other setting unchanged\. Then tell me to run \/reload\.$/);
+		assert.match(
+			h.editorText,
+			/^Add "exit_plan_mode" to the "excludeRenderers" list in .*pi-cc-extensions\.json, creating the list if it is missing and keeping every other setting unchanged\. Then tell me to run \/reload\.$/,
+		);
 		assert.deepEqual(ccFile(sandbox), { excludeRenderers: ["read"] }, "the file is not touched");
 		assert.equal(h.userMessages.length, 0);
 		assert.equal(h.sentMessages.length, 0);

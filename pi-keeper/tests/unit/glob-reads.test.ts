@@ -138,7 +138,10 @@ for (const mode of ["default", "auto", "plan"]) {
 }
 console.log(JSON.stringify(out));
 `;
-	const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, JSON.stringify([cwd, command])], { encoding: "utf8", timeout: 10_000 });
+	const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, JSON.stringify([cwd, command])], {
+		encoding: "utf8",
+		timeout: 10_000,
+	});
 	if (result.error !== undefined || result.status !== 0) return "timeout";
 	return JSON.parse(result.stdout);
 }
@@ -191,7 +194,12 @@ test("a quoted word with many stars is a literal, not a glob: it decides as befo
 test("cat conf/* asks in every mode when conf/ holds an id_rsa (the 0.1.0 changelog case)", () => {
 	withProject((cwd) => {
 		for (const mode of ["default", "auto", "plan"] as const) {
-			const decided = evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command: "cat conf/*" } }, { cwd, remembered: [] }).action;
+			const decided = evaluate(
+				MODES[mode].permissions,
+				GLOBAL_RULES,
+				{ toolName: "bash", input: { command: "cat conf/*" } },
+				{ cwd, remembered: [] },
+			).action;
 			assert.equal(decided, "ask", `cat conf/* in ${mode}`);
 		}
 		assert.equal(isSecretCommand("cat conf/*", { cwd }), true);

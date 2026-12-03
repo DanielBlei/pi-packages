@@ -70,7 +70,12 @@ describe("/keeper background-ask-popup", () => {
 		const h = await parentOf(sb);
 		await h.command("keeper", "background-ask-popup badge");
 		assert.match(lastNote(h)?.message ?? "", /\(unchanged\)/);
-		for (const text of ["background-ask-popup", "background-ask-popup on", "background-ask-popup never", "background-ask-popup idle extra"]) {
+		for (const text of [
+			"background-ask-popup",
+			"background-ask-popup on",
+			"background-ask-popup never",
+			"background-ask-popup idle extra",
+		]) {
 			await h.command("keeper", text);
 			assert.equal(lastNote(h)?.type, "error", text);
 			assert.match(lastNote(h)?.message ?? "", /Usage: \/keeper background-ask-popup <idle\|always\|badge>/);
@@ -80,8 +85,13 @@ describe("/keeper background-ask-popup", () => {
 
 	it("completions offer the three values", async () => {
 		const h = await parentOf(sandboxed());
-		assert.deepEqual(h.complete("keeper", "background-ask-popup ")?.map((i) => i.label), ["idle", "always", "badge"]);
-		assert.deepEqual(h.complete("keeper", "background-ask-popup a"), [{ value: "background-ask-popup always", label: "always", description: "When background asks pop up: always" }]);
+		assert.deepEqual(
+			h.complete("keeper", "background-ask-popup ")?.map((i) => i.label),
+			["idle", "always", "badge"],
+		);
+		assert.deepEqual(h.complete("keeper", "background-ask-popup a"), [
+			{ value: "background-ask-popup always", label: "always", description: "When background asks pop up: always" },
+		]);
 	});
 });
 
@@ -89,7 +99,11 @@ describe("/keeper background-ask-timeout", () => {
 	it("takes 90s, 5m and 2m30s and saves milliseconds", async () => {
 		const sb = sandboxed();
 		const h = await parentOf(sb);
-		const cases: Array<[string, number, string]> = [["90s", 90_000, "1 min 30 s"], ["10m", 600_000, "10 min"], ["2m30s", 150_000, "2 min 30 s"]];
+		const cases: Array<[string, number, string]> = [
+			["90s", 90_000, "1 min 30 s"],
+			["10m", 600_000, "10 min"],
+			["2m30s", 150_000, "2 min 30 s"],
+		];
 		for (const [text, ms, shown] of cases) {
 			await h.command("keeper", `background-ask-timeout ${text}`);
 			assert.equal(saved(sb).backgroundAskTimeoutMs, ms);
@@ -100,10 +114,21 @@ describe("/keeper background-ask-timeout", () => {
 	it("refuses anything but minutes and seconds with units, with a usage error", async () => {
 		const sb = sandboxed();
 		const h = await parentOf(sb);
-		for (const text of ["background-ask-timeout", "background-ask-timeout 300", "background-ask-timeout 5min", "background-ask-timeout on", "background-ask-timeout 1.5m", "background-ask-timeout 5m 1s"]) {
+		for (const text of [
+			"background-ask-timeout",
+			"background-ask-timeout 300",
+			"background-ask-timeout 5min",
+			"background-ask-timeout on",
+			"background-ask-timeout 1.5m",
+			"background-ask-timeout 5m 1s",
+		]) {
 			await h.command("keeper", text);
 			assert.equal(lastNote(h)?.type, "error", text);
-			assert.match(lastNote(h)?.message ?? "", /^Usage: \/keeper background-ask-timeout <duration: 10 s to 30 min, e\.g\. 90s, 5m, 2m30s>$/, text);
+			assert.match(
+				lastNote(h)?.message ?? "",
+				/^Usage: \/keeper background-ask-timeout <duration: 10 s to 30 min, e\.g\. 90s, 5m, 2m30s>$/,
+				text,
+			);
 		}
 		assert.equal(saved(sb).backgroundAskTimeoutMs, undefined);
 	});
@@ -111,7 +136,11 @@ describe("/keeper background-ask-timeout", () => {
 	it("refuses out-of-range values, stating the range, and does not clamp", async () => {
 		const sb = sandboxed();
 		const h = await parentOf(sb);
-		for (const [text, shown] of [["9s", "9 s"], ["31m", "31 min"], ["0s", "0 s"]]) {
+		for (const [text, shown] of [
+			["9s", "9 s"],
+			["31m", "31 min"],
+			["0s", "0 s"],
+		]) {
 			await h.command("keeper", `background-ask-timeout ${text}`);
 			assert.equal(lastNote(h)?.type, "error");
 			assert.equal(lastNote(h)?.message, `background-ask-timeout must be between 10 s and 30 min, not ${shown}`);
@@ -126,8 +155,14 @@ describe("/keeper background-ask-timeout", () => {
 		const h = await parentOf(sandboxed());
 		await h.command("keeper", "background-ask-timeout 5m");
 		assert.match(lastNote(h)?.message ?? "", /Background ask timeout: 5 min \(unchanged\)/);
-		assert.deepEqual(h.complete("keeper", "background-ask-timeout ")?.map((i) => i.label), ["1m", "2m", "5m", "10m", "15m", "30m"]);
-		assert.deepEqual(h.complete("keeper", "background-ask-timeout 1")?.map((i) => i.value), ["background-ask-timeout 1m", "background-ask-timeout 10m", "background-ask-timeout 15m"]);
+		assert.deepEqual(
+			h.complete("keeper", "background-ask-timeout ")?.map((i) => i.label),
+			["1m", "2m", "5m", "10m", "15m", "30m"],
+		);
+		assert.deepEqual(
+			h.complete("keeper", "background-ask-timeout 1")?.map((i) => i.value),
+			["background-ask-timeout 1m", "background-ask-timeout 10m", "background-ask-timeout 15m"],
+		);
 	});
 });
 
@@ -157,7 +192,12 @@ describe("the no-UI listing and the panel", () => {
 		// one tab line, in order, the active one first
 		assert.match(shown.title, /Settings \/ Subagents/);
 		// rows are labels without the value; the value is the right-hand column
-		assert.deepEqual(shown.options.slice(0, 4), ["Allow commands in project", "Allow read dirs in project", "Allow exact commands in project", "Command colors"]);
+		assert.deepEqual(shown.options.slice(0, 4), [
+			"Allow commands in project",
+			"Allow read dirs in project",
+			"Allow exact commands in project",
+			"Command colors",
+		]);
 		assert.match(shown.title, /Allow commands in project +on/);
 		assert.match(shown.title, /Project approvals/);
 		assert.match(shown.title, /Dialog & mode line/, "the second heading is on the same tab");
@@ -171,7 +211,11 @@ describe("the no-UI listing and the panel", () => {
 		h.answer(/pi-keeper settings/, { keys: [KEY.tab, KEY.shiftTab, KEY.shiftTab, KEY.escape] });
 		await h.command("keeper");
 		const shown = h.dialogs[0];
-		assert.deepEqual(shown.options.slice(0, 2), ["Allow commands in project", "Allow read dirs in project"], "the first render lists the first tab");
+		assert.deepEqual(
+			shown.options.slice(0, 2),
+			["Allow commands in project", "Allow read dirs in project"],
+			"the first render lists the first tab",
+		);
 		h.assertNoPendingAnswers();
 	});
 
@@ -233,7 +277,10 @@ describe("/keeper subagent-thinking", () => {
 		const h = await parentOf(sb);
 		await h.command("keeper", "subagent-thinking role");
 		assert.equal(saved(sb).subagentThinking, "role");
-		assert.deepEqual(h.complete("keeper", "subagent-thinking ")?.map((i) => i.label), ["follow", "role"]);
+		assert.deepEqual(
+			h.complete("keeper", "subagent-thinking ")?.map((i) => i.label),
+			["follow", "role"],
+		);
 		await h.command("keeper", "subagent-thinking follow");
 		assert.equal(saved(sb).subagentThinking, "follow");
 		// anything but the two words is a usage error, and nothing is saved
@@ -291,11 +338,17 @@ describe("/keeper mode-status", () => {
 	it("modeStatus false keeps the mode out of the footer; the toggle saves and takes effect at once", async () => {
 		const hidden = await parentOf(sandboxed({ modeStatus: false }));
 		await hidden.command("mode", "plan");
-		assert.ok(hidden.statuses.every((s) => s === undefined || !/plan/.test(s)), "no mode in the footer");
+		assert.ok(
+			hidden.statuses.every((s) => s === undefined || !/plan/.test(s)),
+			"no mode in the footer",
+		);
 
 		const sb = sandboxed();
 		const h = await parentOf(sb);
-		assert.ok(h.statuses.some((s) => s !== undefined && /default/.test(s)), "on by default");
+		assert.ok(
+			h.statuses.some((s) => s !== undefined && /default/.test(s)),
+			"on by default",
+		);
 		await h.command("keeper", "mode-status off");
 		assert.equal(saved(sb).modeStatus, false);
 		assert.equal(h.statuses.at(-1), undefined, "the footer entry is cleared");
