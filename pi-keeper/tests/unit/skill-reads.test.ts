@@ -12,7 +12,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isOutsideCwdRead, outsideCwdReadPaths, skillDirsFromPrompt, type PathContext } from "../../extensions/utils.ts";
+import { isOutsideCwdRead, outsideCwdReadPaths, skillDirsFromPrompt } from "../../extensions/bash/outside-reads.ts";
+import type { PathContext } from "../../extensions/bash/scan.ts";
 
 const CWD = "/home/user/project";
 

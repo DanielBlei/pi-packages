@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MODES } from "../../extensions/modes.ts";
-import { secretCallKey } from "../../extensions/rules.ts";
-import { secretUploads } from "../../extensions/utils.ts";
+import { MODES } from "../../extensions/modes/table.ts";
+import { secretCallKey } from "../../extensions/rules/evaluate.ts";
+import { secretUploads } from "../../extensions/bash/uploads.ts";
 import { test } from "node:test";
 import { engineSandbox, py } from "../mocks/engine.ts";
 

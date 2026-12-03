@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RULES_LINE_CAP, rulesLine } from "../../extensions/rules-line.ts";
-import { NO_PROJECT_RULES, type ProjectPermissions } from "../../extensions/project-rules.ts";
+import { NO_PROJECT_RULES, type ProjectPermissions } from "../../extensions/project-rules/parse.ts";
 import type { UiRelaySessionRules } from "../../extensions/ui-relay.ts";
 
 const project: ProjectPermissions = {

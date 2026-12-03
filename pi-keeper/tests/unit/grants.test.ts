@@ -2,7 +2,6 @@
  * What a "work in <dir>/" grant covers, and what still asks under it (ADR 0004).
  * Run: node --test tests/unit/grants.test.ts
  */
-import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

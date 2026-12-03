@@ -9,8 +9,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expandCommand, MAX_GLOB_WORDS, MAX_LOOP_BODIES, MAX_LOOP_WORDS, PROBLEMS } from "../../extensions/program.ts";
-import { MAX_COMMAND_LENGTH } from "../../extensions/utils.ts";
+import { expandCommand } from "../../extensions/program/entry.ts";
+import { MAX_GLOB_WORDS, MAX_LOOP_BODIES, MAX_LOOP_WORDS, PROBLEMS } from "../../extensions/program/limits.ts";
+import { MAX_COMMAND_LENGTH } from "../../extensions/bash/paths.ts";
 
 const SCRATCH = "/tmp/pk-program-scratch";
 const options = { cwd: "/work/proj", scratch: SCRATCH, env: {} as Record<string, string | undefined> };

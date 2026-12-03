@@ -11,7 +11,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { secretSearchHits, type PathContext } from "../../extensions/utils.ts";
+import { secretSearchHits } from "../../extensions/bash/search.ts";
+import type { PathContext } from "../../extensions/bash/scan.ts";
 
 /** Runs git in `cwd`, failing the test when it errors. */
 function git(cwd: string, args: string[]): void {

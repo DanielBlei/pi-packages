@@ -5,9 +5,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { evaluate } from "../../extensions/rules.ts";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { bashWhy } from "../../extensions/rules.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { bashWhy } from "../../extensions/rules/why.ts";
 
 const CWD = "/home/user/project";
 const decide = (mode: ModeName, command: string) =>

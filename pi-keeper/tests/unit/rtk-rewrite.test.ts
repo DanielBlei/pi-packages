@@ -5,7 +5,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commandOf, lockApprovedInput } from "../../extensions/rules.ts";
+import { commandOf } from "../../extensions/rules/calls.ts";
+import { lockApprovedInput } from "../../extensions/rules/evaluate.ts";
 import { createRtkRewriter, type CommandRewriter } from "../../extensions/rtk-rewrite.ts";
 
 /** The handler's post-approval sequence, extracted verbatim for testing. */

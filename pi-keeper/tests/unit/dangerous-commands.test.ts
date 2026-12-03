@@ -2,7 +2,6 @@
  * Commands auto asks about because of what they destroy or change outside the project (ADR 0005).
  * Run: node --test tests/unit/dangerous-commands.test.ts
  */
-import assert from "node:assert/strict";
 import { test } from "node:test";
 import { engineSandbox } from "../mocks/engine.ts";
 

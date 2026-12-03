@@ -9,7 +9,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUILTIN_SEARCH_HINT, CONTRACT, MODE_ANNOUNCEMENTS, MODES, RTK_SEARCH_HINT } from "../../extensions/modes.ts";
+import { BUILTIN_SEARCH_HINT, RTK_SEARCH_HINT } from "../../extensions/modes/hints.ts";
+import { CONTRACT } from "../../extensions/modes/prompts.ts";
+import { MODE_ANNOUNCEMENTS, MODES } from "../../extensions/modes/table.ts";
 import {
 	childTail,
 	contractSection,

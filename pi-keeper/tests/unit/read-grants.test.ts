@@ -8,16 +8,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-	isInTempDir,
-	isOutsideCwdRead,
-	isReadOnlyCommand,
-	outsideCwdReadPaths,
-	readGrantDir,
-	type PathContext,
-} from "../../extensions/utils.ts";
-import { evaluate, type EvalContext } from "../../extensions/rules.ts";
-import { GLOBAL_RULES, MODES } from "../../extensions/modes.ts";
+import { isInTempDir } from "../../extensions/bash/walk.ts";
+import { isOutsideCwdRead, outsideCwdReadPaths, readGrantDir } from "../../extensions/bash/outside-reads.ts";
+import { isReadOnlyCommand } from "../../extensions/bash/verdict.ts";
+import type { PathContext } from "../../extensions/bash/scan.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
 
 const CWD = "/home/user/project";
 

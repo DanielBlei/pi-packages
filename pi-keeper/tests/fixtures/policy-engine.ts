@@ -10,15 +10,15 @@
  * against another code tree: extension modules are imported as types only.
  */
 import { homedir } from "node:os";
-import type { Action, EvalContext, Matcher, evaluate as Evaluate } from "../../extensions/rules.ts";
-import type { ProjectPermissions } from "../../extensions/project-rules.ts";
-import type { MODES as Modes, GLOBAL_RULES as GlobalRules, ModeName } from "../../extensions/modes.ts";
-import type { bashWhy as BashWhy } from "../../extensions/rules.ts";
+import type { Action, EvalContext, Matcher } from "../../extensions/rules/types.ts";
+import type { evaluate as Evaluate } from "../../extensions/rules/evaluate.ts";
+import type { MODES as Modes, GLOBAL_RULES as GlobalRules, ModeName } from "../../extensions/modes/table.ts";
+import type { bashWhy as BashWhy } from "../../extensions/rules/why.ts";
 import type {
 	approvalBreakdown as ApprovalBreakdown,
 	formatBreakdown as FormatBreakdown,
 	isReadOnlyCommand as IsReadOnly,
-} from "../../extensions/utils.ts";
+} from "../../extensions/bash/verdict.ts";
 
 /** `rule` and `why` are unknown for a rule the code does not meet yet. */
 export type Expect = { action: Action; rule?: Matcher | "fallback"; why?: RegExp };

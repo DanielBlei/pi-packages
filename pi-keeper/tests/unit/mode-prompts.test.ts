@@ -15,7 +15,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHILD_PROMPTS, CONTRACT, GLOBAL_RULES, MODES, type ChildMode } from "../../extensions/modes.ts";
+import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "../../extensions/modes/prompts.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
 
 /**
  * What a parent model reads: the constant contract in the system prompt plus its mode

@@ -8,9 +8,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { evaluate, type Action } from "../../extensions/rules.ts";
-import { isOutsideCwd, isProtectedPath, isSecretFile } from "../../extensions/utils.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { Action } from "../../extensions/rules/types.ts";
+import { isOutsideCwd, isProtectedPath, isSecretFile } from "../../extensions/bash/paths.ts";
 
 /** A project, a second directory outside it, and the agent dir; removed by `done`. */
 function layout(): { project: string; other: string; agent: string; done: () => void } {

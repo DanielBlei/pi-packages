@@ -7,8 +7,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { evaluate, type EvalContext } from "../../extensions/rules.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
 
 /** An inline python run, one script line per argument. */
 export const py = (...lines: string[]): string => `python3 - <<'EOF'\n${lines.join("\n")}\nEOF`;

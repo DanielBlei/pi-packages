@@ -9,10 +9,13 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { PROBLEMS, expandCommand } from "../../extensions/program.ts";
-import { bashWhy, evaluate, type EvalContext } from "../../extensions/rules.ts";
-import { createScratchDir } from "../../extensions/utils.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { PROBLEMS } from "../../extensions/program/limits.ts";
+import { expandCommand } from "../../extensions/program/entry.ts";
+import { bashWhy } from "../../extensions/rules/why.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
+import { createScratchDir } from "../../extensions/bash/paths.ts";
 
 // an inherited CDPATH makes `cd data` unreadable; the cases that need one pass it themselves
 delete process.env.CDPATH;

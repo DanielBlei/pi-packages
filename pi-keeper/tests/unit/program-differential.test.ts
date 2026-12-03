@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expandCommand } from "../../extensions/program.ts";
+import { expandCommand } from "../../extensions/program/entry.ts";
 
 const hasBash = spawnSync("bash", ["--version"]).status === 0;
 const bashPath = hasBash ? spawnSync("sh", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim() : "";

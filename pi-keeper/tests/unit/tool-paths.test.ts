@@ -3,8 +3,10 @@ import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MODES, GLOBAL_RULES, type ModeName } from "../../extensions/modes.ts";
-import { evaluate, pathOf, type EvalContext } from "../../extensions/rules.ts";
+import { MODES, GLOBAL_RULES, type ModeName } from "../../extensions/modes/table.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import { pathOf } from "../../extensions/rules/calls.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "pk-tool-paths-"));
 const ctx: EvalContext = { cwd, remembered: [], agentDir: join(homedir(), ".pi", "agent") };

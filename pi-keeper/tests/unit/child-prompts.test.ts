@@ -15,7 +15,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHILD_PROMPTS, type ChildMode } from "../../extensions/modes.ts";
+import { CHILD_PROMPTS, type ChildMode } from "../../extensions/modes/prompts.ts";
 import { childLaneLine } from "../../extensions/child-lane.ts";
 
 /** Wording that is only true in some lanes of a mode. */
