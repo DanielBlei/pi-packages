@@ -7,9 +7,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { createScratchDir, maskScratchHeredocs, readOnlyBlockers } from "../../extensions/utils.ts";
-import { evaluate, type Action, type EvalContext } from "../../extensions/rules.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { createScratchDir } from "../../extensions/bash/paths.ts";
+import { maskScratchHeredocs } from "../../extensions/bash/prefix.ts";
+import { readOnlyBlockers } from "../../extensions/bash/verdict.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { Action, EvalContext } from "../../extensions/rules/types.ts";
 
 const CWD = "/home/user/project";
 const AGENT_DIR = `${homedir()}/.pi/agent`;

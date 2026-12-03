@@ -6,17 +6,8 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import {
-	BUILTIN_SEARCH_HINT,
-	MODES,
-	MODE_ANNOUNCEMENTS,
-	PRIVILEGE_REASON,
-	RTK_SEARCH_HINT,
-	rtkOnPath,
-	searchHint,
-	formatModeStatus,
-	type StatusTheme,
-} from "../../extensions/modes.ts";
+import { BUILTIN_SEARCH_HINT, RTK_SEARCH_HINT, rtkOnPath, searchHint } from "../../extensions/modes/hints.ts";
+import { MODES, MODE_ANNOUNCEMENTS, PRIVILEGE_REASON, formatModeStatus, type StatusTheme } from "../../extensions/modes/table.ts";
 
 const theme: StatusTheme = {
 	fg: (color, text) => `<${color}>${text}</${color}>`,

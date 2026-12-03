@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { expandCommand } from "../../extensions/program.ts";
+import { expandCommand } from "../../extensions/program/entry.ts";
 import { test } from "node:test";
 import { engineSandbox } from "../mocks/engine.ts";
 

@@ -8,9 +8,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { GLOBAL_RULES, MODES } from "../../extensions/modes.ts";
-import { evaluate, type EvalContext } from "../../extensions/rules.ts";
-import { createScratchDir, deriveCommandPrefixes, patternLadder, tokenize } from "../../extensions/utils.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
+import { createScratchDir } from "../../extensions/bash/paths.ts";
+import { deriveCommandPrefixes, patternLadder } from "../../extensions/bash/prefix-grants.ts";
+import { tokenize } from "../../extensions/bash/tokenizer.ts";
 
 const cwd = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 

@@ -7,8 +7,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GLOBAL_RULES, MODES, READ_TOOLS, type ModeName } from "../../extensions/modes.ts";
-import type { Action, Rule } from "../../extensions/rules.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { READ_TOOLS } from "../../extensions/modes/tool-names.ts";
+import type { Action, Rule } from "../../extensions/rules/types.ts";
 import { chartsInFile, CHARTS_DOC, subgraphs, tags } from "../../scripts/charts/lib.ts";
 
 const ACTIONS: readonly Action[] = ["deny", "ask", "allow"];

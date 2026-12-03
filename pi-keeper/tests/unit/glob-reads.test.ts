@@ -9,9 +9,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { evaluate } from "../../extensions/rules.ts";
-import { GLOBAL_RULES, MODES } from "../../extensions/modes.ts";
-import { isSecretCommand, outsideCwdReadPaths } from "../../extensions/utils.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import { isSecretCommand } from "../../extensions/bash/secrets.ts";
+import { outsideCwdReadPaths } from "../../extensions/bash/outside-reads.ts";
 
 /** A project and a sibling file outside it, in a directory that is not the OS temp dir (reads there never ask). */
 function withProject(body: (cwd: string, base: string) => void): void {

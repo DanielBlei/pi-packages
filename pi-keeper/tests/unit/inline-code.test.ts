@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { pythonHazardLines } from "../../extensions/program.ts";
+import { pythonHazardLines } from "../../extensions/program/python-place.ts";
 import { scriptHazardLines } from "../../extensions/script-hazard.ts";
 import { hazardInterpreter } from "../../extensions/python.ts";
 import { test } from "node:test";

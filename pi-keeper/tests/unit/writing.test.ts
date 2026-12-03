@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { GLOBAL_RULES, MODES } from "../../extensions/modes.ts";
-import { evaluate, type EvalContext } from "../../extensions/rules.ts";
-import { newTempEntries, tempIdentity } from "../../extensions/utils.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
+import { newTempEntries } from "../../extensions/bash/write-judge.ts";
+import { tempIdentity } from "../../extensions/bash/places.ts";
 import { after, test } from "node:test";
 import { engineSandbox } from "../mocks/engine.ts";
 

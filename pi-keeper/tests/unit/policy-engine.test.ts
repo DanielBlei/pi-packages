@@ -6,9 +6,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { bashWhy, evaluate } from "../../extensions/rules.ts";
-import { approvalBreakdown, createScratchDir, formatBreakdown, isReadOnlyCommand } from "../../extensions/utils.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { bashWhy } from "../../extensions/rules/why.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import { approvalBreakdown, formatBreakdown, isReadOnlyCommand } from "../../extensions/bash/verdict.ts";
+import { createScratchDir } from "../../extensions/bash/paths.ts";
 import { ENTRIES, expected, judge, type DecisionApi, type FixtureEnv } from "../fixtures/policy-engine.ts";
 
 // A later phase gives "a name that is already in the environment" its own rule (such a name is never

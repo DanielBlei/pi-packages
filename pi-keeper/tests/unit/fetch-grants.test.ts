@@ -8,10 +8,13 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CURL_FETCH_DISQUALIFIERS, fetchGrantHosts, isReadOnlyCommand, urlHost } from "../../extensions/utils.ts";
-import { evaluate, type EvalContext } from "../../extensions/rules.ts";
-import { GLOBAL_RULES, MODES, OUTPUT_WRITERS } from "../../extensions/modes.ts";
-import { compilePermissions, fetchRuleFor, parseFetchHost, parseRules } from "../../extensions/project-rules.ts";
+import { CURL_FETCH_DISQUALIFIERS, urlHost } from "../../extensions/bash/fetch.ts";
+import { fetchGrantHosts, isReadOnlyCommand } from "../../extensions/bash/verdict.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import { OUTPUT_WRITERS } from "../../extensions/modes/write-flags.ts";
+import { compilePermissions, fetchRuleFor, parseFetchHost, parseRules } from "../../extensions/project-rules/parse.ts";
 
 const CWD = "/home/user/project";
 // no host is allowed by default: GitHub reads only count as reads once these are granted

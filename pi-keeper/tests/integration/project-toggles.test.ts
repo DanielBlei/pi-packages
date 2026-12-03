@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { parseRules } from "../../extensions/project-rules.ts";
+import { parseRules } from "../../extensions/project-rules/parse.ts";
 
 after(() => restoreBell());
 

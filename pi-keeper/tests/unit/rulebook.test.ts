@@ -25,7 +25,7 @@ import {
 	RULE_TEXT_CAP,
 	type RulebookRule,
 } from "../../extensions/rulebook.ts";
-import { sha256 } from "../../extensions/project-rules.ts";
+import { sha256 } from "../../extensions/project-rules/files.ts";
 
 const ruleFile = (fields: string, body: string): string => `---\n${fields}\n---\n${body}\n`;
 

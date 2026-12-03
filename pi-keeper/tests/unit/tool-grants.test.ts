@@ -6,9 +6,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { grantableTool, looksLikeWrite, parseGrantKey, toolCallKey, toolRuleMatches } from "../../extensions/tool-grants.ts";
-import { evaluate, type EvalContext } from "../../extensions/rules.ts";
-import { GLOBAL_RULES, MODES } from "../../extensions/modes.ts";
-import { NO_PROJECT_RULES, parseRules, saveRules, compilePermissions } from "../../extensions/project-rules.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { EvalContext } from "../../extensions/rules/types.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import { NO_PROJECT_RULES, parseRules, compilePermissions } from "../../extensions/project-rules/parse.ts";
+import { saveRules } from "../../extensions/project-rules/store.ts";
 import { toolGrantLabel, projectToolGrantLabel, dialogOptions } from "../../extensions/options.ts";
 import { UNLISTABLE_TOOLS } from "../../extensions/config.ts";
 import { SessionGrants } from "../../extensions/session-grant-store.ts";

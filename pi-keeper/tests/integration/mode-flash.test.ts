@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { MODES } from "../../extensions/modes.ts";
+import { MODES } from "../../extensions/modes/table.ts";
 
 after(() => restoreBell());
 

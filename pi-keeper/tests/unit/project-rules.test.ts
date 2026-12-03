@@ -7,26 +7,22 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
-import { evaluate, type Action, type EvalContext } from "../../extensions/rules.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { evaluate } from "../../extensions/rules/evaluate.ts";
+import type { Action, EvalContext } from "../../extensions/rules/types.ts";
 import {
 	compilePermissions,
 	findMatchingRule,
-	findProjectRoot,
-	loadProjectRules,
 	parseAllowedTools,
 	parsePattern,
 	parseRule,
 	parseRules,
-	recordTrust,
-	trustedHash,
-	removeRule,
-	saveAllowRules,
-	saveRules,
-	sha256,
 	type ParsedRules,
 	type ProjectPermissions,
-} from "../../extensions/project-rules.ts";
+} from "../../extensions/project-rules/parse.ts";
+import { findProjectRoot, sha256 } from "../../extensions/project-rules/files.ts";
+import { loadProjectRules, removeRule, saveAllowRules, saveRules } from "../../extensions/project-rules/store.ts";
+import { recordTrust, trustedHash } from "../../extensions/project-rules/trust.ts";
 
 const CWD = "/home/user/project";
 

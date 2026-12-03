@@ -1,7 +1,8 @@
 /** A two-entry stand-in for tests/fixtures/policy-engine.ts: the same exports, used by the replay tests. */
-import type { GLOBAL_RULES, MODES, ModeName } from "../../../extensions/modes.ts";
-import type { Action, EvalContext, evaluate } from "../../../extensions/rules.ts";
-import type { approvalBreakdown, formatBreakdown, isReadOnlyCommand } from "../../../extensions/utils.ts";
+import type { GLOBAL_RULES, MODES, ModeName } from "../../../extensions/modes/table.ts";
+import type { Action, EvalContext } from "../../../extensions/rules/types.ts";
+import type { evaluate } from "../../../extensions/rules/evaluate.ts";
+import type { approvalBreakdown, formatBreakdown, isReadOnlyCommand } from "../../../extensions/bash/verdict.ts";
 
 export interface FixtureEnv {
 	scratch: string;
