@@ -12,10 +12,10 @@ text catalogue; this file is the operator's view.
 | The example rule and `/new-rule` | `ensureUserRuleDir` and `EXAMPLE_RULE` in `extensions/rulebook.ts` (from session start and `/rules`); `prompt-templates/new-rule.md` | one `example-rule.md` in the user folder, once (`.example-seeded` marker); the template has the model write a rule file and test its regex |
 | Rules: parse, discover, match, render, records | `extensions/rulebook.ts` | pi-free, unit-tested; `parseRuleFile`, `loadRulebook`, `matchRules`, `correctionText`, `firedFromBranch` |
 | The correction text | `prompts/rule-warning.md` (`RULE_WARNING`) | one header, `{{rules}}` slot |
-| The fire path | `extensions/index.ts`, `pi.on("turn_end")` | one hidden `pi-keeper-rule` message + one `pi-keeper-rule-fired` entry per rule; `continue` only when the turn had no tool results, at most `RULES_PER_RUN_CAP` per run |
+| The fire path | `extensions/keeper/session-events.ts`, `pi.on("turn_end")` | one hidden `pi-keeper-rule` message + one `pi-keeper-rule-fired` entry per rule; `continue` only when the turn had no tool results, at most `RULES_PER_RUN_CAP` per run |
 | The card | same file, `pi.registerEntryRenderer` | `⚠ rule fired: <name> — <description>`; TUI only |
 | The view | `extensions/rules-view.ts` | `/rules` in theme colors, `Enter` for one rule; `rulesText` for no-TUI |
-| Trust gate for project files | `project-rules.ts` (`trustedHash`, `recordTrust`) + `reviewRules` in `index.ts` | one review per changed file set |
+| Trust gate for project files | `project-rules/` (`trustedHash`, `recordTrust`) + `reviewRules` in `keeper/rulebook-review.ts` | one review per changed file set |
 | Tools | `scripts/rulebook-check.ts`, `scripts/rulebook-fires.ts` | intent check and corpus estimate |
 
 Limits that are design, not bugs: a rule fires **once per session**; matching is

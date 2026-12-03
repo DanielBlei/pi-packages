@@ -8,12 +8,12 @@ it names files and symbols, not line numbers, so it stays true longer.
 ## Highlights
 
 1. **One gate.** Every tool call passes `pi.on("tool_call")` in
-   `extensions/index.ts`; the decision comes from `evaluate` in `rules.ts`
-   over the rule set of the current mode (`MODES` in `modes.ts`).
+   `extensions/keeper/call-events.ts`; the decision comes from `evaluate` in `rules/evaluate.ts`
+   over the rule set of the current mode (`MODES` in `modes/table.ts`).
 2. **Strictest wins.** deny > ask > allow across all matching rules; the
    mode's fallback applies only when nothing matches.
 3. **Fail closed.** Unparseable or unresolvable input is not read-only and not
-   covered by a rule (`utils.ts`).
+   covered by a rule (`bash/`).
 4. **Approved means unchanged.** After a dialog approves a call its input is
    locked (`lockApprovedInput`); another extension changing it fails the call.
 5. **Plan mode writes exactly one project file**, the session plan file;
@@ -21,21 +21,24 @@ it names files and symbols, not line numbers, so it stays true longer.
 6. **Everything the model reads from us is catalogued below**
    ([Model-facing text](#model-facing-text)). Change those strings there, in
    the code and in the pinned tests together.
-7. **Data vs logic.** `modes.ts` is tables only; `utils.ts` analyses commands
-   and paths; `rules.ts` decides; `index.ts` wires pi events, state and dialogs.
+7. **Data vs logic.** `modes/` is tables only; `bash/` analyses commands
+   and paths; `rules/` decides; `index.ts` creates the session state and wires `keeper/`, which holds the events, commands and dialogs.
 
 ## Module map
 
 | Layer | File | Role |
 |---|---|---|
-| Wiring | `extensions/index.ts` | Default export `keeperExtension(pi, {childMode})`: state, event hooks, `ask()` dialog flow, `exit_plan_mode` tool, `/mode` `/plan` `/permissions` `/keeper`, shortcuts, persistence, subagent bridge/relay glue |
+| Wiring | `extensions/index.ts` | Default export `keeperExtension(pi, {childMode})`: creates the state objects of the session and wires the `keeper/` modules, in registration order |
+| Wiring | `extensions/keeper/` | `state.ts` (the state interfaces), `create*` factories (grants, modes, lanes, project and rulebook review, background asks, `ask.ts`, `judge.ts`, `/permissions` and `/keeper` logic) and `register*` functions (events, `exit_plan_mode`, commands, shortcuts). Each gets only the state and functions it uses; none holds module-level state |
 | Wiring | `extensions/child-plan.ts`, `child-default.ts`, `child-auto.ts` | Entry shims for subagent children (`childMode` forced; `child-auto` picks auto or default by whether the child's asks can reach a user: a UI relay, or the parent's mailbox); not in the pi manifest |
-| Data | `extensions/modes.ts` | `MODES` (default/auto/plan: tools, rules, fallback, badge, prompt), `GLOBAL_RULES`, `MODE_CYCLE`, `MODE_ANNOUNCEMENTS`, `PRIVILEGE_REASON`, every command/path table |
+| Data | `extensions/modes/` | `MODES` (default/auto/plan: tools, rules, fallback, badge, prompt), `GLOBAL_RULES`, `MODE_CYCLE`, `MODE_ANNOUNCEMENTS`, `PRIVILEGE_REASON`, every command/path table |
 | Analysis | `extensions/python-hazard.ts`, `script-hazard.ts` | Visible effects of inline code as shell lines for the hazard checks |
-| Decision | `extensions/rules.ts` | `evaluate`, the `Matcher` union, `lockApprovedInput`, `commandOf`/`pathOf` |
-| Analysis | `extensions/utils.ts` | Tokenizer, read-only classifier, dangerous/privileged/secret detection, outside-cwd checks, prefix derivation and pattern ladder, scratch dir |
-| Persistence | `extensions/project-rules.ts` | `.pi/settings.local.json` parse/compile, trust hash store, atomic save |
-| UI | `extensions/settings-panel.ts` | the `/keeper` panel: one tab per section (`flowSections` in `index.ts`) |
+| Decision | `extensions/rules/` | `evaluate`, the `Matcher` union, `lockApprovedInput`, `commandOf`/`pathOf` |
+| Shells | `extensions/utils.ts`, `modes.ts`, `rules.ts`, `project-rules.ts` | Re-export `bash/`, `modes/`, `rules/` and `project-rules/`: `scripts/replay.ts` loads these paths from every tree it compares. New code imports the real files |
+| Analysis | `extensions/program/` | The expander: loops, variables and inline python to the text the rules judge (`expandCommand` in `entry.ts`) |
+| Analysis | `extensions/bash/` | Tokenizer, read-only classifier, dangerous/privileged/secret detection, outside-cwd checks, prefix derivation and pattern ladder, scratch dir |
+| Persistence | `extensions/project-rules/` | `.pi/settings.local.json` parse/compile, trust hash store, atomic save |
+| UI | `extensions/settings-panel.ts` | the `/keeper` panel: one tab per section (`flowSections` in `keeper/settings-values.ts`) |
 | Persistence | `extensions/config.ts` | `<agent dir>/pi-keeper.json` (`readOnlyTools`, `subagentsFollowAuto`, `projectExactCommands`, `backgroundAutoFallback`, `backgroundAsks`, `backgroundAskTimeoutMs`, `backgroundAskPopup`, `projectCommandApprovals`, `projectReadApprovals`, `modeInstructions`, `modeFlashSecs`, `commandColors`), `backgroundAsksEnabled` (setting + env kill switch), parse with defaults and warnings, merge-save for `/keeper` |
 | Prompt | `extensions/child-lane.ts` | `childLaneLine` (the per-lane awareness text appended to every child prompt, computed from mode + relay + actual tools), `childLaneName` (shared with the deny messages), `parentLaneHint` (the one-sentence parent hint: agent roles, background-child behavior, and the workflow-script form that survives a reply which already made a tool call) |
 | UI | `extensions/dialog.ts`, `options.ts`, `title.ts`, `preview.ts`, `attention.ts` | Permission dialog, option lists, styled titles, diff/command preview, bell; the full-command body takes the `commandColors` slot, or pi's highlighter (`builtin-syntax`), or the renderer `pi-shell-highlight` publishes under `Symbol.for("pi.shell-highlight.v1")` via `shell-highlight-bridge.ts`. `shell-highlight` also paints the one-line `bash: <command>` title (a segment carries its language) and a `bash`/`sh` fence in the plan view (`paintShellLines`, `plan-approval.ts`) |
@@ -112,9 +115,9 @@ removes the heartbeat. A request too large to write is denied at once with
 
 ## Rule evaluation
 
-Each mode (`MODES` in `extensions/modes.ts`) is a **fallback action** plus a
+Each mode (`MODES` in `extensions/modes/table.ts`) is a **fallback action** plus a
 list of **rules**. Every rule that matches a tool call contributes its
-action; `evaluate` in `extensions/rules.ts` takes the strictest:
+action; `evaluate` in `extensions/rules/evaluate.ts` takes the strictest:
 **deny > ask > allow**, the usual precedence for allow/ask/deny rule sets. If nothing matches, the fallback
 applies (default: ask, auto: allow, plan: deny). Consequences:
 
@@ -142,7 +145,7 @@ The charts under "Behavior at a glance" draw all three.
 
 ### Behavior at a glance
 
-The charts show what the rule tables in `modes.ts` do. They are drawn as
+The charts show what the rule tables in `modes/` do. They are drawn as
 **layers**, not as an if-chain: `evaluate` takes the strictest matching rule
 (deny, then ask, then allow), so an ask below never has to "wait for" an allow
 above it, and the order of the rules is not behavior. Read each mode chart as
@@ -154,7 +157,7 @@ Every rule group node names its rules as `matcher: <name>` or `tool: <name>`
 (`tool: reads` stands for the read-only built-ins in `READ_TOOLS`). These tags
 are what `tests/unit/mode-charts.test.ts` compares with `MODES` and
 `GLOBAL_RULES`, layer by layer, so a rule added, moved or removed in
-`modes.ts` fails the test until the chart is updated. The test checks names and
+`modes/` fails the test until the chart is updated. The test checks names and
 layers, not arrows: re-read the edges when you change one.
 
 **Evaluation core.**
@@ -332,7 +335,7 @@ A tool runs without a dialog in default and plan when its annotations say
 `readOnlyHint: true` and `destructiveHint` is not `true` (pi reports them via
 `pi.getAllTools()`; hints are cached per tool name and refreshed when MCP
 servers change). A tool without annotations is not read-only. The matcher
-(`NEVER_READ_ONLY_TOOLS` in `rules.ts`) excludes `bash`, `powershell`, `edit`,
+(`NEVER_READ_ONLY_TOOLS` in `rules/body.ts`) excludes `bash`, `powershell`, `edit`,
 `write` and `exit_plan_mode` regardless of claims. The trust is explicit: the
 hints are the tool author's claim and aren't verified, so a server that
 mislabels a write tool gets it run unasked. Any ask or deny rule still wins.
@@ -367,7 +370,7 @@ matches the names in `readOnlyTools` of `<agent dir>/pi-keeper.json`
 `fetch_content`, the `lsp_*` readers and the MCP resource readers). `mcp` (it runs any
 MCP sub-tool, destructive ones included) and `subagent` can't be listed: the
 name hides what runs, so config.ts rejects them with a warning and
-`NEVER_LISTED_TOOLS` in `rules.ts` ignores them anyway. Plan mode used to deny these and tell the model to "add it to the
+`NEVER_LISTED_TOOLS` in `rules/body.ts` ignores them anyway. Plan mode used to deny these and tell the model to "add it to the
 plan", which small models read as a bug, and default mode asked for every
 `lsp_diagnostics` after an edit. The file is global only (a project file could
 let a cloned repo grant itself tools), names are exact and `NEVER_READ_ONLY_TOOLS`
@@ -376,13 +379,13 @@ is unavailable, not that it belongs in the plan.
 
 ## Read-only classification
 
-A mistake here is a silent action, so the classifier is an allowlist that fails closed: every segment of a compound command must pass, and an unknown flag or an unparsed script is not read-only. Allowing a command means allowing a shape of it (`sort` yes, `sort -o` no). Redirects to files and substitution are rejected wholesale by the classifier itself, and so are heredocs and here-strings except as plain data for a line of a few readers (`stripDataFeeds`, `dataLine`); checksum tools are on the list except with `-c`/`--check`. `xargs` never makes an argument-sensitive tool read-only, because the words it appends are not the ones checked. Code: `isReadOnlyCommand` in `extensions/utils.ts`, tables in `extensions/modes.ts`; cases in `tests/unit/utils.test.ts`.
+A mistake here is a silent action, so the classifier is an allowlist that fails closed: every segment of a compound command must pass, and an unknown flag or an unparsed script is not read-only. Allowing a command means allowing a shape of it (`sort` yes, `sort -o` no). Redirects to files and substitution are rejected wholesale by the classifier itself, and so are heredocs and here-strings except as plain data for a line of a few readers (`stripDataFeeds`, `dataLine`); checksum tools are on the list except with `-c`/`--check`. `xargs` never makes an argument-sensitive tool read-only, because the words it appends are not the ones checked. Code: `isReadOnlyCommand` in `extensions/bash/verdict.ts`, tables in `extensions/modes/`; cases in `tests/unit/utils.test.ts`.
 
-**One directory model.** `walkUnits` in `utils.ts` lists every simple command, also inside subshells, substitutions, `sh -c`, `eval` and runners, with the directories it may run in: `cd`, `pushd`, `popd`, `env -C` and the `-C`-style flags of `git`, `make`, `tar` and package managers (`DIR_FLAGS`). A target that is not literal gives an unknown directory. The dangerous, secret, outside-read, write-target and outside-run checks read it; most keep the older flat reading too, which can only add an ask. In an unknown place, a relative name that ends like a secret under home still counts (`endsLikeHomeSecret`). A remembered or project command rule covers a command only when every directory it may work in is in the project, the scratch dir or, for git, a granted repository (`runsAtHome`; [ADR 0004](adr/0004-grants-and-running-elsewhere.md)). One narrow loosening sits on top: a `cd` to a readable directory followed only by directory-neutral readers is no blocker (`readsWhereItLands`); rule coverage and the hazard checks never see it. Cases: `tests/unit/policy-matrix.test.ts`.
+**One directory model.** `walkUnits` in `bash/walk.ts` lists every simple command, also inside subshells, substitutions, `sh -c`, `eval` and runners, with the directories it may run in: `cd`, `pushd`, `popd`, `env -C` and the `-C`-style flags of `git`, `make`, `tar` and package managers (`DIR_FLAGS`). A target that is not literal gives an unknown directory. The dangerous, secret, outside-read, write-target and outside-run checks read it; most keep the older flat reading too, which can only add an ask. In an unknown place, a relative name that ends like a secret under home still counts (`endsLikeHomeSecret`). A remembered or project command rule covers a command only when every directory it may work in is in the project, the scratch dir or, for git, a granted repository (`runsAtHome`; [ADR 0004](adr/0004-grants-and-running-elsewhere.md)). One narrow loosening sits on top: a `cd` to a readable directory followed only by directory-neutral readers is no blocker (`readsWhereItLands`); rule coverage and the hazard checks never see it. Cases: `tests/unit/policy-matrix.test.ts`.
 
-The classifier judges the text as written. A step before it, `programOf` in `extensions/program.ts`, expands a small provable subset of shell into the copies that would run. Each copy is judged by the same rules, the command runs when every copy is read-only or covered, and a prefix grant covers every copy. Allow rules read the expanded text strictly; hazard checks read it more widely ([ADR 0006](adr/0006-unknown-and-inline-code.md)):
+The classifier judges the text as written. A step before it, `programOf` in `extensions/program/`, expands a small provable subset of shell into the copies that would run. Each copy is judged by the same rules, the command runs when every copy is read-only or covered, and a prefix grant covers every copy. Allow rules read the expanded text strictly; hazard checks read it more widely ([ADR 0006](adr/0006-unknown-and-inline-code.md)):
 
-- In default and plan, a scanner or deny matcher reads the expanded text when an allow came through it (`viaP` in `rules.ts`). The secret scanners (`SECRET_SCANNERS`) and project denies read it whenever there is one, so `x=.en; cat "${x}v"` asks in every mode.
+- In default and plan, a scanner or deny matcher reads the expanded text when an allow came through it (`viaP` in `rules/`). The secret scanners (`SECRET_SCANNERS`) and project denies read it whenever there is one, so `x=.en; cat "${x}v"` asks in every mode.
 - In auto, which has no allow rule for an expansion to come through, every hazard check reads it (`everywhere` on the seam), with output redirects kept (`hazard: true`), so `x=push; git $x` and `d=.git; echo > $d/x` ask.
 - After a plain shell expansion (variables and loops only: no python, no `<`), `dangerousBash`, `outsideCwdDestructive` and `secretSearch` judge only the expanded text (`JUDGED_EXPANDED`), which says exactly what runs: `rm -rf cw$n` in a loop runs inside the scratch dir instead of asking as an unresolved delete.
 - In auto, the visible effects of inline python are hazard lines too (below).
@@ -390,24 +393,24 @@ The classifier judges the text as written. A step before it, `programOf` in `ext
 Cases: `tests/unit/program.test.ts`, `tests/unit/shell-expansion.test.ts`.
 
 - **Expanded:** a `for` over at most 16 literal words (`MAX_LOOP_WORDS`, at most 64 unrolled bodies), literal assignments to a lowercase or single-capital name (brackets only inside quotes), `cmd < file` as `cat file | cmd`, and an unquoted heredoc into the scratch dir whose body has no `$`, backtick or backslash (treated as quoted; `cat >> f <<EOF` as `>`).
-- **Glob loops** ask once per session (grant `loopGlobs`, offered by `offerLoopGlobs` in `index.ts` only when a dry run with the grant would allow). Hard limits that always ask: a match starting with `-` (unless the glob starts with `./` or contains `/`), an unquoted name with a space, a write or `cd` earlier, a glob in the scratch dir, a body that is not read-only, more than 64 matches (`MAX_GLOB_WORDS`), or none.
+- **Glob loops** ask once per session (grant `loopGlobs`, offered by `offerLoopGlobs` in `keeper/ask.ts` only when a dry run with the grant would allow). Hard limits that always ask: a match starting with `-` (unless the glob starts with `./` or contains `/`), an unquoted name with a space, a write or `cd` earlier, a glob in the scratch dir, a body that is not read-only, more than 64 matches (`MAX_GLOB_WORDS`), or none.
 - **Inline python** (`python3 -c '...'` or `"..."` when bash passes it on unchanged, `python3 - <<'EOF'`, `cat <<'EOF' | python3 [-]`; `python`, `python3.N` or an absolute path also work, with flags `-uBIEsSq`) is parsed by Python's own `ast` in an isolated interpreter, never run (`extensions/python.ts`). Only allow-listed imports, calls and methods pass. Literal-path reads, non-recursive listings and scratch-dir writes become `cat`/`ls`/`touch` of the same paths, and a recursive name listing (`rglob`, `glob('**/…')`, `os.walk`) becomes `find <root>`: nothing it yields can be folded to a literal, so it never reaches a call that takes a path, and a pattern with a directory part is refused because it could step through a symlink, so the existing read, secret and scratch rules judge them. A `for` over a literal list of names (at most 16, 64 combinations) or over `glob.glob`/`iglob`, `os.listdir`, `Path.glob` or `Path.iterdir` binds the loop variable once per value or, for a listing, to "a match"; the reads become `cat` of the pattern, and the secret, outside-read and symlink checks judge what the pattern matches at check time (dotfile patterns of `listdir`/`iterdir` are expanded against the files present). A write path built from a match asks. A comprehension over a listing, or over a top-level name bound once to one, also adds `ls -- <root> | xargs cat`, so the directory gets the secret walk of a piped list. `yaml`, `sqlite3` and `zipfile` have their own allow-lists per module and per object type (`METHODS`, `check_sql`); `yaml` is modelled without being imported. A `-c` script after a pipe may read `sys.stdin`, and its output may go only to `head` or `tail`. After `cd`, the script's directory must be certain and inside the project or its repository (`pythonRunDir`). `__name__ == "__main__"` is the one allowed dunder. `while` asks once per session (grant `pythonWhile`, `offerPythonWhile`). The first-line tail is limited to `2>&1`, `2>/dev/null`, then `|`, `&&`, `||`, `;` and plain words (no quote, backslash, `#`, `$`, backtick or `<`), so bash cannot move the body or bind a redirect to python. Everything else (unknown import, computed path, recursion that reads, `python3 x.py`, `-m`, a double-quoted `-c` that bash would rewrite, any other script piped into python, an unquoted or `<<-` delimiter, a here-string, python after any other `cd`, a coding declaration or BOM (python decodes file bytes by the cookie, the shell and `-c` do not, so a utf-7 cookie could hide `os.system`), an interpreter inside the run or scratch dir or a pi-keeper temp dir, in a `shims` directory or on a relative `PATH` entry, a `python` that is not Python 3, a `PYTHON*` variable, a shadowing `json.py` in the project dir, no `python3` on PATH) is not expanded and asks.
 - **Arguments and script files:** each script becomes a placeholder command while loops and variables are expanded, so `placePython` analyzes it with the literal `sys.argv` of each copy. `python3 FILE` is found there too and read from disk (`readScript`), or from a `cat > FILE <<'D'` earlier in the line. `Program.modules` lists the directories it would load from.
 - **Asks on purpose:** `while`/`if`/`case`/functions (control flow is not followed), `$( )` and backticks (output can become options or commands), `cd` out of the working directory that more than reads follow, a binding after `&&`/`||` (it may be unset), non-ASCII text in an expanded command, a line continued inside a variable name or operator, and other heredocs and here-strings.
-- **Where the grants go:** `loopGlobs` and `pythonWhile` are session grants, shared with subagents through the relay and snapshot (`index.ts`, `session-grants.ts`).
-- **Loop body rules:** shell keywords are never a prefix, so a `for` that still asks offers its body's command (`patternLadder` over the expanded text, `index.ts`), covering each copy; a loop that cannot be expanded gets the exact-command options.
+- **Where the grants go:** `loopGlobs` and `pythonWhile` are session grants, shared with subagents through the relay and snapshot (`keeper/grants.ts`, `session-grants.ts`).
+- **Loop body rules:** shell keywords are never a prefix, so a `for` that still asks offers its body's command (`patternLadder` over the expanded text, `keeper/ask.ts`), covering each copy; a loop that cannot be expanded gets the exact-command options.
 
 ## Scratch dir, shared temp dirs and links
 
-Plan mode can write only the plan file, which leaves no room for notes or repros, so each session gets a scratch dir (`createScratchDir` and `isInsideScratch` in `extensions/utils.ts`). Writes there are allowed in every mode, and deleting inside it is free while the dir itself stays dangerous: the files are the session's own, and a dialog per `rm` would be noise. It is never deleted, because its files may be wanted.
+Plan mode can write only the plan file, which leaves no room for notes or repros, so each session gets a scratch dir (`createScratchDir` and `isInsideScratch` in `extensions/bash/paths.ts`). Writes there are allowed in every mode, and deleting inside it is free while the dir itself stays dangerous: the files are the session's own, and a dialog per `rm` would be noise. It is never deleted, because its files may be wanted.
 
-Outside plan mode every trusted `/tmp/pi-keeper-*` dir is writable the same way (`isSharedScratchPath`, `Scratch` in `utils.ts`), so a subagent can write where its parent or a sibling pointed it, and the parent can judge a background child's write without knowing the child's own dir. A bare string in `Scratch` still means the session's own dir only; that is what removals, `mv` sources and destructive commands use. Trust is checked on disk: own uid, no group or world write, no symlink or hard link on the way, no protected name below the dir, and no sharing at all for a session whose cwd is under one. The shared form counts only for creating commands (`SHARED_WRITERS`), because a denylist of removing commands misses `rsync --delete`, `ln -f` and the like; `cd` counts only the own dir. A copy into an existing directory is judged on each landing path (`landings`), not on the directory. Because agents write there unasked, analyzed python runs there only when nothing would shadow a module it loads (`shadowProblem`), no other command of the line may write there, and no call still running may (`running` in `index.ts`, `busyDirs`); an interpreter there is never trusted. A path is never judged by its text alone when that differs from where the kernel goes: a `..` that cancels a symlink, a dangling link, and a write through a link made earlier in the same command are not scratch. Calls that run in parallel are checked before any of them runs, so a link made by one call is invisible to another; only an OS sandbox would close that. The analysis assumes bash: a `shellPath` such as zsh reads some of these differently.
+Outside plan mode every trusted `/tmp/pi-keeper-*` dir is writable the same way (`isSharedScratchPath`, `Scratch` in `bash/paths.ts`), so a subagent can write where its parent or a sibling pointed it, and the parent can judge a background child's write without knowing the child's own dir. A bare string in `Scratch` still means the session's own dir only; that is what removals, `mv` sources and destructive commands use. Trust is checked on disk: own uid, no group or world write, no symlink or hard link on the way, no protected name below the dir, and no sharing at all for a session whose cwd is under one. The shared form counts only for creating commands (`SHARED_WRITERS`), because a denylist of removing commands misses `rsync --delete`, `ln -f` and the like; `cd` counts only the own dir. A copy into an existing directory is judged on each landing path (`landings`), not on the directory. Because agents write there unasked, analyzed python runs there only when nothing would shadow a module it loads (`shadowProblem`), no other command of the line may write there, and no call still running may (`running` in `index.ts`, `busyDirs`); an interpreter there is never trusted. A path is never judged by its text alone when that differs from where the kernel goes: a `..` that cancels a symlink, a dangling link, and a write through a link made earlier in the same command are not scratch. Calls that run in parallel are checked before any of them runs, so a link made by one call is invisible to another; only an OS sandbox would close that. The analysis assumes bash: a `shellPath` such as zsh reads some of these differently.
 
 ## Auto mode today
 
 The rules are [ADR 0001](adr/0001-ground-rules.md); this is how the code does it.
 
-Auto is "allow everything, except a fixed ask list": the `ask` rules of `MODES.auto` in `extensions/modes.ts`. Nothing judges the action with a second model, so a match asks at once.
+Auto is "allow everything, except a fixed ask list": the `ask` rules of `MODES.auto` in `extensions/modes/`. Nothing judges the action with a second model, so a match asks at once.
 
 - **The project** is the working directory and its git repository (`isInProject`; never "/", home or its ancestors).
 - **Where auto writes without asking:** scratch and trusted pi-keeper temp dirs, a new entry in `$TMPDIR` or `/tmp` and then what the session created there, deletes included (`isAutoWritable`, `isOwnTemp`, `tempEntries`), the plan file and subagent report dirs.
@@ -464,7 +467,7 @@ Two paths run constantly: a decision on every tool call, and a poll of the empty
 | Session-grant snapshot | `<agent dir>/pi-keeper/session-grants/<sha256(session id)>.json` | Rewritten on every grant change; withdrawn at shutdown or session switch; stale files of dead pids swept at start |
 | Ask mailbox | `<agent dir>/pi-keeper/asks/<sha256(session id)>/{requests,replies,cancels}/<uuid>.json` (dirs 0700, files 0600) | A request lives until answered, cancelled, dropped (child gone), or older than `askTtlMs(backgroundAskTimeoutMs)` (timeout + 1 min, at least `ASK_TTL_MS` = 15 min; then swept after a grace); the files are removed by the child in `finally` |
 | Ask heartbeat | `<askDir>/alive` | Rewritten every 10 s while the server runs; stale after 15 s; removed at `stop()` |
-| Ask server queue, taken map, badge | closure in `ask-server.ts` / `index.ts` (parent only) | Rebuilt at `session_start`; at most `MAX_QUEUE` (100) requests held; the taken map is in memory, so a restarted parent restarts the TTL clock |
+| Ask server queue, taken map, badge | closure in `ask-server.ts`, `asksState` in `index.ts` (parent only) | Rebuilt at `session_start`; at most `MAX_QUEUE` (100) requests held; the taken map is in memory, so a restarted parent restarts the TTL clock |
 | Decision log | session entries `pi-keeper-permission` | In the session file |
 
 ## Workflows
@@ -517,8 +520,8 @@ sentence followed by the plan, and a rejection that says "stop and wait"
 | Rules line | `rulesLine()`, last part of the mode message (a child: the `pi-keeper-rules` message) | Conversation, with the whole block when the user's rules change | The user's own rules and this session's grants |
 | Closing instruction | `MODE_ANNOUNCEMENTS`, last line of the mode message | On a mode switch | Names the next step ("Continue the task.", "Call `exit_plan_mode`…") |
 | Re-entry / left-plan note | `PLAN_REENTRY_NOTE` and the left-plan sentence, in the mode message | Second `/plan` with a plan on disk; leaving plan mode by hand | Read, then update or overwrite; where the plan file is |
-| `exit_plan_mode` description and `commands` parameter | `index.ts` | In the tool list | When to use it, that it reads the file |
-| Approval / feedback / reject / abort / superseded results | `index.ts` (`exit_plan_mode`) | Tool result | Tell the model exactly what happens next. A "keep planning" note names both moves — an edit for a change request, a text answer for a question such as "where is the plan?" — and always asks for the tool again, because the review stays open until the user decides |
+| `exit_plan_mode` description and `commands` parameter | `keeper/exit-plan-tool.ts` | In the tool list | When to use it, that it reads the file |
+| Approval / feedback / reject / abort / superseded results | `keeper/exit-plan-tool.ts` | Tool result | Tell the model exactly what happens next. A "keep planning" note names both moves — an edit for a change request, a text answer for a question such as "where is the plan?" — and always asks for the tool again, because the review stays open until the user decides |
 | Deny reasons | `denyReason`, `PRIVILEGE_REASON`, `rejectionReason` | Tool result of a blocked call | Why, and the alternative |
 | Child prompts | `prompts/child-*.md` | Subagent system prompt | Permission behavior of a child |
 | Rule warning | `prompts/rule-warning.md` via `RULE_WARNING`, filled in by `correctionText()` (`rulebook.ts`) | A hidden `pi-keeper-rule` message, only when a rule fires, once per rule per session | What happened (a rule matched your last message; a warning, not a block), what to do (fix a real violation in your next message, otherwise continue), then the rule's name, description and body |
@@ -553,25 +556,25 @@ Directions to the model are short, positive and name the next step: models as sm
 
 | Change | Edit | Then |
 |---|---|---|
-| A read-only command | `READ_ONLY_BASH_COMMANDS` (or per-tool table) in `modes.ts`; flag rules in `utils.ts` `segmentBlocker` | `utils.test.ts` |
+| A read-only command | `READ_ONLY_BASH_COMMANDS` (or per-tool table) in `modes/read-only-commands.ts`; flag rules in `bash/segment.ts` `segmentBlocker` | `bash-*.test.ts` |
 | A mode's text or the contract | `prompts/<mode>-mode.md` / `prompts/contract.md`, composed in `prompt-blocks.ts` | `prompt-blocks.test.ts`, `modes.test.ts` (length caps), `mode-prompts.test.ts` (every gate is named); never put mode-specific text in the contract — it is the constant prefix |
-| Mode rules | `MODES` in `modes.ts` (new matcher: `Matcher` + `matches` in `rules.ts`) | `rules.test.ts`, `intent.test.ts`; the flowcharts under [Behavior at a glance](#behavior-at-a-glance), which `mode-charts.test.ts` ties to `MODES` and `GLOBAL_RULES` by rule name and layer (re-read the arrows by hand); `npm run check:charts` (in pi-keeper) checks them with Mermaid's own parser |
-| A dialog option | `options.ts`, handler in `index.ts` `ask()` | `dialogs.test.ts` catalogue, guide.md "The dialogs" |
+| Mode rules | `MODES` in `modes/table.ts` (new matcher: `Matcher` + `matches` in `rules/`) | `rules.test.ts`, `intent.test.ts`; the flowcharts under [Behavior at a glance](#behavior-at-a-glance), which `mode-charts.test.ts` ties to `MODES` and `GLOBAL_RULES` by rule name and layer (re-read the arrows by hand); `npm run check:charts` (in pi-keeper) checks them with Mermaid's own parser |
+| A dialog option | `options.ts`, handler in `keeper/ask.ts` `ask()` | `dialogs.test.ts` catalogue, guide.md "The dialogs" |
 | Which other-package tools count as read-only | `readOnlyTools` (default list in `config.ts`) | `config.test.ts`, `session-fixes.test.ts` |
-| A `/keeper` setting | the `flowSettings()` table in `index.ts` (parse/save in `config.ts`) | `config.test.ts`, `subagents.test.ts` |
-| What a child may write | matcher `subagentArtifact` (`rules.ts`, `isSubagentArtifactPath` in `utils.ts`) | `rules.test.ts`, `session-fixes.test.ts` |
-| Plan approval wording | `index.ts` `exit_plan_mode`, `prompts/plan-mode.md` | `flows.test.ts`, `modes.test.ts`, [checklist](#checklist-apply-when-adding-or-editing-any-of-the-above) |
+| A `/keeper` setting | the `flowSettings()` table in `keeper/flow-settings.ts` (parse/save in `config.ts`) | `config.test.ts`, `subagents.test.ts` |
+| What a child may write | matcher `subagentArtifact` (`rules/`, `isSubagentArtifactPath` in `bash/paths.ts`) | `rules.test.ts`, `session-fixes.test.ts` |
+| Plan approval wording | `keeper/exit-plan-tool.ts`, `prompts/plan-mode.md` | `flows.test.ts`, `modes.test.ts`, [checklist](#checklist-apply-when-adding-or-editing-any-of-the-above) |
 | Plan row rendering | `plan-approval.ts` | `plan-approval.test.ts` |
 | Child behavior | `subagents-bridge.ts`, `child-*.md` | `child-relay.test.ts`, `subagents.test.ts` |
 | A child's role, skills or thinking | agent files are pi-subagents' own (`~/.pi/agent/npm/node_modules/pi-subagents/agents/*.md`); what we add is settings: `subagents.agentOverrides.<name>` in `~/.pi/agent/settings.json` (for example `inheritSkills: true` for `scout`/`worker`/`reviewer`) plus `/keeper subagent-thinking` | `thinking.test.ts`, `subagent-thinking.test.ts`; check `agentOverrides` first when a role ignores its agent file — an override wins over every definition, package and builtin alike |
-| What a read outside the cwd may touch | `PathContext.skillDirs` and `isOutsideCwdRead` in `utils.ts`, `skillDirsFromPrompt` (parses the prompt's `<available_skills>`), `runSystemPrompt` in `index.ts` (captured in `before_agent_start`) | `skill-reads.test.ts`, `read-grants.test.ts` (unit), `read-grants.test.ts` (integration: a skill read without a dialog) |
+| What a read outside the cwd may touch | `PathContext.skillDirs` and `isOutsideCwdRead` in `bash/outside-reads.ts`, `skillDirsFromPrompt` (parses the prompt's `<available_skills>`), `runSystemPrompt` in `index.ts` (captured in `before_agent_start`) | `skill-reads.test.ts`, `read-grants.test.ts` (unit), `read-grants.test.ts` (integration: a skill read without a dialog) |
 | Whether an auto parent gets auto children | `subagentsFollowAuto` (`config.ts`), `childModeFor` (`subagents-bridge.ts`), the relay-or-mailbox check in `child-auto.ts` | `subagents-bridge.test.ts`, `subagents.test.ts`, `child-relay.test.ts`, `intent.test.ts` |
-| How a background child asks its parent's user | `remote-relay.ts` (`askParent`, `canAskParent`), the `ask()` branch in `index.ts`, `ask-mailbox.ts` / `ask-server.ts`, `ask-heartbeat.ts` (the parent's `<askDir>/alive` note: a child asks only while it is fresh) | `remote-relay.test.ts`, `ask-heartbeat.test.ts`, `background-asks.test.ts` |
-| Popup policy, badge and `/approvals` | `mayPopUp`, `badgeText`, `openNow` (`ask-server.ts`), `backgroundAskPopup` (`config.ts`), the command in `index.ts` | `ask-server.test.ts`, `background-asks.test.ts` |
+| How a background child asks its parent's user | `remote-relay.ts` (`askParent`, `canAskParent`), the `ask()` branch in `keeper/ask.ts`, `ask-mailbox.ts` / `ask-server.ts`, `ask-heartbeat.ts` (the parent's `<askDir>/alive` note: a child asks only while it is fresh) | `remote-relay.test.ts`, `ask-heartbeat.test.ts`, `background-asks.test.ts` |
+| Popup policy, badge and `/approvals` | `mayPopUp`, `badgeText`, `openNow` (`ask-server.ts`), `backgroundAskPopup` (`config.ts`), the command in `keeper/mode-commands.ts` | `ask-server.test.ts`, `background-asks.test.ts` |
 | Whether a child with no way to ask runs auto instead of default | `backgroundAsks` / `backgroundAutoFallback` (`config.ts`), `relaylessChildMode` (`subagents-bridge.ts`, shared by `child-default.ts`, `child-auto.ts` and the parent's `backgroundChildMode`; read at child launch; the bridge registration is unaffected) | `config.test.ts`, `child-relay.test.ts`, `subagents.test.ts` |
-| What a child is told it may do, and what a denial says | `childLaneLine`/`childLaneName`/`parentLaneHint` (`child-lane.ts`), the child branch of `before_agent_start` and `relaylessChildDeny`/`denyReason` (`index.ts`) | `child-lane.test.ts`, `child-relay.test.ts`, `subagents.test.ts` |
-| A child's thinking level | `subagentThinking` (`config.ts`), `childThinkingLevel`/`maxThinking` (`thinking.ts`), `applyChildThinking` + `currentThinkingLevel` (`index.ts`), the level in `UiRelaySessionRules.thinking` (`ui-relay.ts`, published by `session-grants.ts`) | `thinking.test.ts`, `config.test.ts`, `subagent-thinking.test.ts` (integration) |
-| Whether exact-command dialogs offer a project rule | `projectExactCommands` (`config.ts`), `exactRuleTokens`/`isRememberableExact` (`utils.ts`), the option gate in `index.ts` `ask()`, the exact-entry check in `parseRule` (`project-rules.ts`) | `utils.test.ts`, `project-rules.test.ts`, `dialogs.test.ts`, `intent.test.ts` |
+| What a child is told it may do, and what a denial says | `childLaneLine`/`childLaneName`/`parentLaneHint` (`child-lane.ts`), the child branch of `before_agent_start` and `relaylessChildDeny`/`denyReason` (`keeper/denials.ts`) | `child-lane.test.ts`, `child-relay.test.ts`, `subagents.test.ts` |
+| A child's thinking level | `subagentThinking` (`config.ts`), `childThinkingLevel`/`maxThinking` (`thinking.ts`), `applyChildThinking` + `currentThinkingLevel` (`keeper/thinking-level.ts`), the level in `UiRelaySessionRules.thinking` (`ui-relay.ts`, published by `session-grants.ts`) | `thinking.test.ts`, `config.test.ts`, `subagent-thinking.test.ts` (integration) |
+| Whether exact-command dialogs offer a project rule | `projectExactCommands` (`config.ts`), `exactRuleTokens`/`isRememberableExact` (`bash/prefix-grants.ts`), the option gate in `keeper/ask.ts` `ask()`, the exact-entry check in `parseRule` (`project-rules/parse.ts`) | `bash-*.test.ts`, `project-rules.test.ts`, `dialogs.test.ts`, `intent.test.ts` |
 | A rulebook rule's fields (`description`, `condition`) | `splitFrontmatter` / `parseRuleFile` (`rulebook.ts`), the text in `prompts/rule-warning.md` | `rulebook.test.ts`; a new field is one key in the splitter, and the format is documented in guide.md "The rulebook" |
 | The token budget of injected text | `prompt-blocks.ts` (`estimateTokens`), `scripts/prompt-weight.ts` (`npm run prompt-weight`), the caps in `tests/unit/prompt-weight.test.ts` | run the script, then pin the new numbers and the file to trim |
 | Diagnose a rulebook rule (never fires, fires wrongly, correction cut) | [rulebook.md](rulebook.md) — the debugging tables and the session entries to grep | `npm run rulebook-check`, `npm run rulebook-fires -- --evidence`, `/rules` |

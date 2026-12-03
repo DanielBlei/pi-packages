@@ -13,7 +13,7 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 
 - **Approve with a note:** Shift+Tab approves into per-edit approval, never auto, and does not exist without a TUI, so a "yes, but ..." note costs a round trip.
 
-- **Telemetry gaps:** a dialog wait cannot be told apart from the user being away, `promptVersion` misses lane-line, rules-line and `modes.ts` table changes, and idle cost is measured per poll, not per session.
+- **Telemetry gaps:** a dialog wait cannot be told apart from the user being away, `promptVersion` misses lane-line, rules-line and `modes/` table changes, and idle cost is measured per poll, not per session.
 
 - **`subagent` input is not locked after a gate is approved:** another extension could rewrite it before pi-subagents runs it (see design: "another extension may rewrite tool input after our decision").
 

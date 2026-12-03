@@ -29,4 +29,4 @@
 - A read at a location that cannot be known runs as a read-only command. A
   secret file name still asks.
 
-Code: `isSecretFile`, `readGrantDir` in `extensions/utils.ts`.
+Code: `isSecretFile` in `extensions/bash/paths.ts`, `readGrantDir` in `extensions/bash/outside-reads.ts`.

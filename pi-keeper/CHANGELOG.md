@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-03
 
 ### Added
 
@@ -20,6 +20,12 @@
 
 - The first outside read offers the project grant first, then the session and all-reads grants, in every mode.
   *Offer "always allow in this project" for outside read directories* is now on by default.
+
+### Internal
+
+- The large files are split into small modules (`bash/`, `modes/`, `program/`, `rules/`, `project-rules/`, `keeper/`).
+  Nothing about decisions, prompts, settings or files changes.
+- Biome lints and formats the package.
 
 ## 0.2.0 - 2026-11-29
 

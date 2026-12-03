@@ -22,7 +22,7 @@ Who is trusted, and what each input can do:
 
 pi's own project trust can't protect `.pi/settings.local.json`: projects with
 no risky resources are auto-trusted, so a cloned repo could carry `allow`
-rules that run silently. Hence the gate (`extensions/project-rules.ts`,
+rules that run silently. Hence the gate (`extensions/project-rules/`,
 `loadProjectRules`, `recordTrust`, `fileSignature`):
 
 - `<agent dir>/pi-keeper/trusted-rules.json` maps the file's absolute
