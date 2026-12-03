@@ -39,18 +39,11 @@
 
 import type { ExtensionAPI, ExtensionContext, SessionBoundaryDraft, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import { Key, matchesKey, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { Key, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
-import {
-	BUILTIN_SEARCH_TOOLS,
-	BUILTIN_TOOLS_FLAG,
-	EXIT_PLAN_TOOL,
-	CHILD_PROTOCOL_TOOLS,
-	LAUNCH_TOOLS,
-	SUBAGENT_LAUNCH_TOOL,
-} from "./modes/tool-names.ts";
+import { basename, isAbsolute, resolve } from "node:path";
+import { BUILTIN_SEARCH_TOOLS, BUILTIN_TOOLS_FLAG, EXIT_PLAN_TOOL, CHILD_PROTOCOL_TOOLS, LAUNCH_TOOLS } from "./modes/tool-names.ts";
 import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "./modes/prompts.ts";
 import {
 	GLOBAL_RULES,
@@ -90,8 +83,7 @@ import { launchNestedCalls, launchNestedHazards } from "./rules/launch.ts";
 import { SEVERITY, type Decision, type EvalContext, type ToolHints } from "./rules/types.ts";
 import { PROBLEMS } from "./program/limits.ts";
 import { PYTHON_PROBLEMS } from "./python.ts";
-import { UNCHECKED_TREE, secretUploads } from "./bash/uploads.ts";
-import { tempIdentity, runGrantDirs, workDirsOf, outsideDestructiveTargets } from "./bash/places.ts";
+import { tempIdentity } from "./bash/places.ts";
 import { commandEffects } from "./bash/segment.ts";
 import { createScratchDir, realpathLoose, gitRepoRootOf, isSubagentOutputPath, scratchOf } from "./bash/paths.ts";
 import {
@@ -104,27 +96,23 @@ import {
 	isRememberablePrefix,
 	type PatternChoice,
 } from "./bash/prefix-grants.ts";
-import { globDirectory, outsideCwdReadPaths, readGrantDir, skillDirsFromPrompt } from "./bash/outside-reads.ts";
+import { readGrantDir, skillDirsFromPrompt } from "./bash/outside-reads.ts";
 import { isReadOnlyCommand, fetchGrantHosts, type CoverSource } from "./bash/verdict.ts";
 import { hasRemoval, type PathContext } from "./bash/scan.ts";
-import { outsideCwdBashWrites, newTempEntries } from "./bash/write-judge.ts";
-import { secretSearchHits } from "./bash/search.ts";
+import { newTempEntries } from "./bash/write-judge.ts";
 import { viaRtkToo } from "./bash/prefix.ts";
 import {
 	compilePermissions,
 	readDirRuleFor,
 	fetchRuleFor,
 	parseFetchHost,
-	parseVerbatim,
 	verbatimRuleFor,
 	findMatchingRule,
 	parseAllowedTools,
 	parsePattern,
 	parseRule,
 	RULES_FILE,
-	type ParsedRule,
 	type ProjectPermissions,
-	type RuleList,
 } from "./project-rules/parse.ts";
 import { exactRuleFor, loadProjectRules, removeRule, ruleFor, saveRules, type LoadedRules } from "./project-rules/store.ts";
 import { fileSignature, rulesPath, isInsideDir, sha256 } from "./project-rules/files.ts";
@@ -145,26 +133,24 @@ import {
 } from "./rulebook.ts";
 import { fireText, rulesPanel, rulesText } from "./rules-view.ts";
 import { recordRuleFire, ruleFireCounts } from "./rule-fires.ts";
-import { childModeFor, registerChildMode, type BridgeRegistration } from "./subagents-bridge.ts";
+import { childModeFor, registerChildMode } from "./subagents-bridge.ts";
 import { askDirFor, type AskRequest } from "./ask-mailbox.ts";
-import { askParent, canAskParent, parentListening, type AskParentOptions, type RelayResult } from "./remote-relay.ts";
+import { askParent, canAskParent, parentListening, type AskParentOptions } from "./remote-relay.ts";
 import {
 	askTtlMs,
 	backgroundChildMode,
 	badgeText,
 	startAskServer,
 	stricterMode,
-	type AskServer,
 	type AskServerOptions,
 	type ServerEvent,
 	type Verdict,
 } from "./ask-server.ts";
-import { createRtkRewriter, type CommandRewriter } from "./rtk-rewrite.ts";
+import { createRtkRewriter } from "./rtk-rewrite.ts";
 import { countWork } from "./perf.ts";
 import { isDialogLocked, withDialogLock } from "./dialog-lock.ts";
 import { permissionDialog, selectModeDialog, setPreviewTextColor } from "./dialog.ts";
 import { ccExtensionsStatus, ccSettingsPath, excludeExitPlanMode, type CcExtensionsStatus } from "./cc-extensions-compat.ts";
-import { commandHighlighter } from "./shell-highlight-bridge.ts";
 import {
 	backgroundAsksEnabled,
 	CONFIG_FILE,
@@ -178,7 +164,6 @@ import {
 	PREVIEW_TEXT_COLORS,
 	saveConfig,
 	type BackgroundAskPopup,
-	type KeeperConfig,
 	type PreviewTextColor,
 } from "./config.ts";
 import { settingsPanel, type PanelItem, type PanelResult, type PanelSection } from "./settings-panel.ts";
@@ -197,7 +182,6 @@ import { SessionGrants } from "./session-grant-store.ts";
 import { grantableTool, parseGrantKey, toolCallKey } from "./tool-grants.ts";
 import { findUiRelay, registerUiRelay, type UiRelay } from "./ui-relay.ts";
 import { blankLine, commandLines, dialogTitle, prefixTitle, seg, titleFromPlain, type DialogTitle, type TitleSegment } from "./title.ts";
-import { attentionSequence, type AttentionLabel } from "./attention.ts";
 import {
 	type ChoiceEvent,
 	type ChoiceOutcome,
@@ -239,67 +223,90 @@ import {
 	projectToolGrantLabel,
 	SWITCH_TO_AUTO,
 } from "./options.ts";
-import { DESCRIBE_COMMAND_LIMIT, previewFor, sanitizeForTerminal, type Preview } from "./preview.ts";
+import { DESCRIBE_COMMAND_LIMIT, previewFor, sanitizeForTerminal } from "./preview.ts";
+import {
+	type KeeperState,
+	type ToolCallBlock,
+	type Pattern,
+	patternText,
+	assistantText,
+	type ProjectState,
+	STATUS_KEY,
+	FLASH_KEY,
+	STATE_ENTRY,
+	ASKS_STATUS_KEY,
+	LOAD_RULES,
+	IGNORE_RULES,
+	PLAN_AUTO,
+	PLAN_MANUAL,
+	TYPE_PATTERN,
+	SCOPE_SESSION,
+	SCOPE_PROJECT,
+	WAITING_MESSAGE,
+	MAX_CALL_NOTES,
+	REMOVE,
+	CANCEL,
+	MAX_PLAN_COMMANDS,
+	PLAN_LABEL_COMMANDS_LIMIT,
+	PLAN_ECHO_LIMIT,
+	PLAN_REJECTED_TEXT,
+	PLAN_ABORTED_TEXT,
+	APPROVED_MODE_NOTE,
+	NOT_IN_PLAN_MODE,
+	PLAN_REENTRY_NOTE,
+	hasContent,
+	plansDir,
+	makePlanFilePath,
+	askHint,
+	describeParts,
+	workGrantOffer,
+	readGrantDirsOf,
+	describe,
+	parseMode,
+	type AskSubject,
+	type AskUI,
+} from "./keeper/shared.ts";
+import {
+	attention,
+	userDialog,
+	relayUi,
+	shareGrant,
+	secretCallLabel,
+	isModeShortcut,
+	deny,
+	unansweredClause,
+	projectVerbatimOf,
+	rewritableBashInput,
+} from "./keeper/pure.ts";
+import {
+	LISTS,
+	type PermissionEntry,
+	distinctLabels,
+	type FlowSetting,
+	settingValues,
+	settingUsage,
+	MODE_FLASH_CHOICES,
+	modeFlashChoice,
+	highlighterLoaded,
+	flowSections,
+	flowSettingText,
+} from "./keeper/settings-values.ts";
+import type { CrossSessionState } from "./keeper/state.ts";
+import type { LaneState } from "./keeper/state.ts";
+import type { SettingsState } from "./keeper/state.ts";
+import type { RulebookState } from "./keeper/state.ts";
+import type { ProjectRulesState } from "./keeper/state.ts";
+import type { ModeState } from "./keeper/state.ts";
+import type { CallsState } from "./keeper/state.ts";
+import type { RunState } from "./keeper/state.ts";
+import type { GrantedState } from "./keeper/state.ts";
+import type { PublicationState } from "./keeper/state.ts";
+import type { ScratchState } from "./keeper/state.ts";
+import type { AsksState } from "./keeper/state.ts";
+import type { DialogsState } from "./keeper/state.ts";
 
-interface KeeperState {
-	mode: ModeName;
-	/** Session plan file (created on first entry into plan mode). */
-	planFilePath?: string;
-}
-
-interface ToolCallBlock {
-	block: true;
-	reason: string;
-	terminate?: boolean;
-}
-
-/** A command pattern to remember: a token prefix, or the whole command when `exact`. */
-interface Pattern {
-	tokens: readonly string[];
-	exact: boolean;
-}
-
-/** `git commit *`, or `npm test (exact)`. */
-function patternText(p: Pattern): string {
-	return p.exact ? `${p.tokens.join(" ")} (exact)` : `${p.tokens.join(" ")} *`;
-}
-
-/**
- * The text blocks of an assistant message, joined. pi exposes no extractor, so
- * this is the one place a `turn_end` payload turns into the text the rulebook
- * matches; anything that is not an assistant message yields "".
- */
-function assistantText(message: unknown): string {
-	const content =
-		(message as { role?: unknown; content?: unknown }).role === "assistant" ? (message as { content?: unknown }).content : undefined;
-	if (!Array.isArray(content)) return "";
-	return content
-		.filter(
-			(block): block is { type: "text"; text: string } =>
-				typeof block === "object" &&
-				block !== null &&
-				(block as { type?: unknown }).type === "text" &&
-				typeof (block as { text?: unknown }).text === "string",
-		)
-		.map((block) => block.text)
-		.join("\n")
-		.trim();
-}
-
-/** A project rules file as last read, with the permissions it yields. */
-interface ProjectState {
-	file: string;
-	/** Stat signature when read; a change triggers a re-read. */
-	signature: string;
-	loaded: LoadedRules;
-	permissions: ProjectPermissions;
-}
-
-/**
- * Trusted rtk rewriter for approved bash commands, probed once at load.
- * Null when rtk is unavailable — approved commands then run unrewritten.
- */
-let rewriter: CommandRewriter | null = null;
+/** Set in one session and read in others of the same process: one object per loaded copy of this module. */
+const crossSession: CrossSessionState = { rewriter: null, runSystemPrompt: undefined, runSkillDirs: undefined, parentThinking: undefined };
 
 /**
  * Short hash of the text the model is told about modes and permissions (the
@@ -311,216 +318,21 @@ const PROMPT_VERSION = sha256(
 	[CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS)].join("\n"),
 ).slice(0, 12);
 
-/**
- * The system prompt of the current run, captured in `before_agent_start` (a
- * run can rebuild it). Its `<available_skills>` block names the skill files
- * the model was told to read, so those directories are readable
- * (`skillDirsFromPrompt`, `utils.ts`). Undefined outside a run: a read then
- * falls back to `ctx.getSystemPrompt()` once.
- */
-let runSystemPrompt: string | undefined;
-/** The parsed skill directories, cached by the prompt text they came from. */
-let runSkillDirs: { prompt: string; dirs: string[] } | undefined;
-
-/**
- * This session's thinking level, as published to children
- * (`subagent-thinking: follow` runs a child at the higher of its own level
- * and this one). Undefined until a level is known.
- */
-let parentThinking: ThinkingLevelName | undefined;
-
 /** The skill directories named by `prompt`, recomputed only when the prompt text changes. */
 function skillDirsOf(prompt: string): readonly string[] {
-	if (runSkillDirs?.prompt !== prompt) runSkillDirs = { prompt, dirs: skillDirsFromPrompt(prompt) };
-	return runSkillDirs.dirs;
+	if (crossSession.runSkillDirs?.prompt !== prompt) crossSession.runSkillDirs = { prompt, dirs: skillDirsFromPrompt(prompt) };
+	return crossSession.runSkillDirs.dirs;
 }
 
 /** The current run's system prompt, or the harness's current one when no run has started yet. */
 function currentSystemPrompt(ctx: ExtensionContext): string {
-	if (runSystemPrompt !== undefined) return runSystemPrompt;
+	if (crossSession.runSystemPrompt !== undefined) return crossSession.runSystemPrompt;
 	try {
 		return ctx.getSystemPrompt();
 	} catch {
 		// no prompt to read means no skill exemption: the read asks, which is the safe direction
 		return "";
 	}
-}
-
-const STATUS_KEY = "pi-keeper-mode";
-/** The widget that shows the mode for a moment after a switch (above the prompt). */
-const FLASH_KEY = "pi-keeper-mode-flash";
-const STATE_ENTRY = "pi-keeper";
-/** Status line showing how many background approvals wait. */
-const ASKS_STATUS_KEY = "pi-keeper-asks";
-
-const LOAD_RULES = "Load them";
-const IGNORE_RULES = "Ignore for this session";
-
-const PLAN_AUTO = "Yes, in auto mode";
-const PLAN_MANUAL = "Yes, approving each edit";
-
-const TYPE_PATTERN = "Type a pattern\u2026";
-const SCOPE_SESSION = "For this session";
-const SCOPE_PROJECT = "Always in this project";
-const WAITING_MESSAGE = "Waiting for approval\u2026";
-/** Most remembered "why it ran" notes (tool rows older than this lose their badge). */
-const MAX_CALL_NOTES = 200;
-const REMOVE = "Remove";
-const CANCEL = "Cancel";
-/** Most commands read from one exit_plan_mode call. */
-const MAX_PLAN_COMMANDS = 50;
-/** Longest list of commands in the plan-approval option label (the title has all of them). */
-const PLAN_LABEL_COMMANDS_LIMIT = 70;
-/** Most plan characters echoed to the model in the approval result (the plan file has the rest). */
-const PLAN_ECHO_LIMIT = 100_000;
-const PLAN_REJECTED_TEXT =
-	"The user turned the plan down without comment. It was NOT approved and plan mode is still active. Stop here and wait for the user's next instruction.";
-const PLAN_ABORTED_TEXT =
-	"The plan review was cut off before the user decided. The plan was NOT approved and plan mode is still active. Stop here and wait for the user's next instruction.";
-/** One sentence on how edits behave after approval, by the mode the plan runs in. */
-const APPROVED_MODE_NOTE: Record<"auto" | "default", string> = {
-	auto: "Edits and commands run without asking; only dangerous commands, protected paths, outside-the-project changes and secrets still ask.",
-	default: "Each file edit or command outside the pre-approved ones shows the user a prompt; that is expected, so keep going.",
-};
-const NOT_IN_PLAN_MODE =
-	"Plan mode is not active, so there is nothing to exit. This tool only ends plan mode once a plan is written. If a plan was already approved, carry on with the work.";
-/** Appended to the plan-mode announcement when the plan file already has a plan (a second /plan in the session). */
-const PLAN_REENTRY_NOTE =
-	"This session already has a plan file with content. Read it first. Same task: update it and drop stale or done sections (some checkboxes may be ticked). Different task: overwrite it with a fresh plan. Edit the plan file before every exit_plan_mode call.";
-
-const ASK_HINTS: Partial<Record<string, string>> = {
-	dangerousBash: "Flagged as a potentially dangerous command.",
-	protectedPath: "Protected path (repository or tool configuration).",
-	outsideCwd: "Outside the working directory.",
-	outsideCwdRead: "Reads outside the working directory.",
-	outsideCwdBashWrite: "Writes outside the working directory.",
-	outsideCwdDestructive: "Deletes or overwrites outside the working directory, or a target that can't be checked.",
-	outsideCwdRun: "Runs in a directory outside the working directory.",
-	secretSearch: "A recursive search could read secret files (.env, private keys, credential files) that git does not track.",
-	secretUpload: "Uploads a secret file (.env, private key, credential file).",
-	unapprovedBash: "Plan mode: approve only if it is needed to gather context for the plan.",
-	projectAsk: `Matches an ask rule in ${RULES_FILE}, or the file cannot be read or is not valid JSON (then every shell command asks until it is fixed).`,
-	projectAskTool: `Matches an ask rule for this tool in ${RULES_FILE}.`,
-	secretFile: "May expose secrets (.env, private keys, credential files).",
-	secretBash: "May expose secrets (.env, private keys, credential files).",
-};
-
-/** Whether a file exists and holds more than whitespace. */
-/** Tells the model a plan file that is not on disk yet must be created, not read (a read of it fails with ENOENT). */
-function hasContent(file: string): boolean {
-	try {
-		return readFileSync(file, "utf8").trim() !== "";
-	} catch {
-		return false;
-	}
-}
-
-function plansDir(): string {
-	return join(getAgentDir(), "plans");
-}
-
-/** `<project>-<date>-<time>-<rand>.md` under ~/.pi/agent/plans. */
-function makePlanFilePath(cwd: string): string {
-	const now = new Date();
-	const pad = (n: number): string => String(n).padStart(2, "0");
-	const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-	const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-	const rand = Math.random().toString(16).slice(2, 6);
-	const project = basename(cwd).replace(/[^A-Za-z0-9._-]/g, "_") || "project";
-	return join(plansDir(), `${project}-${date}-${time}-${rand}.md`);
-}
-
-/** The ask hint for a matcher; names the file for the secret searches and uploads. */
-function askHint(match: string | undefined, command: string, paths: PathContext, detail?: string): string | undefined {
-	if (match === undefined) return undefined;
-	// a launch call that will run a command or write a file: name it, the call description does not
-	if (match === "launchNested") return detail === undefined ? undefined : `The child leaves this behind: ${detail}.`;
-	if (match === "secretSearch") {
-		const hit = secretSearchHits(command, paths)[0];
-		if (hit?.why === "secret") return `A recursive search would read the secret file \`${hit.path}\`.`;
-		if (hit?.why === "limit") return `A recursive search over \`${hit.path}\` is too large to check for secret files.`;
-		if (hit?.why === "unchecked") return "A recursive search path can't be checked for secret files.";
-	}
-	if (match === "secretUpload") {
-		const file = secretUploads(command, paths)[0];
-		if (file?.endsWith(UNCHECKED_TREE))
-			return `Uploads \`${file.slice(0, -UNCHECKED_TREE.length)}\`, which may hold secret files: it is too large or unreadable to check.`;
-		if (file !== undefined) return `Uploads the secret file \`${file}\`.`;
-	}
-	return ASK_HINTS[match];
-}
-
-/**
- * Label, main part and — when the main part is a whole shell command — its language.
- * The main part (command, path, arguments) is what the dialog styles as a command; only a
- * real command gets a language, so the placeholder for a truncated command stays prose.
- */
-function describeParts(call: ToolCall): { label: string; main: string; lang?: string } {
-	if (call.toolName === "bash" || call.toolName === "powershell") {
-		const command = commandOf(call.input);
-		const lang = call.toolName === "powershell" ? "powershell" : "bash";
-		return command.length > DESCRIBE_COMMAND_LIMIT
-			? { label: `${call.toolName}: `, main: "(full command shown below)" }
-			: { label: `${call.toolName}: `, main: command, lang };
-	}
-	// a workflow child: name the agent and the first line of its task, not the whole call input
-	if (call.toolName === SUBAGENT_LAUNCH_TOOL) {
-		const input = call.input as { key?: unknown; agent?: unknown; task?: unknown } | undefined;
-		const key = typeof input?.key === "string" && input.key !== "" ? input.key : "child";
-		const agent = typeof input?.agent === "string" && input.agent !== "" ? input.agent : "";
-		const task = typeof input?.task === "string" ? input.task.trim().split("\n")[0] : "";
-		const what = [agent, task].filter((part) => part !== "").join(" · ");
-		return {
-			label: `${key} (${agent === "" ? "subagent" : agent}): `,
-			main: what.length > DESCRIBE_COMMAND_LIMIT ? `${what.slice(0, DESCRIBE_COMMAND_LIMIT)}\u2026` : what,
-		};
-	}
-	const path = pathOf(call.input);
-	if (path !== "") return { label: `${call.toolName} `, main: path };
-	const args = JSON.stringify(call.input ?? {});
-	return { label: `${call.toolName} `, main: args.length > 200 ? `${args.slice(0, 200)}…` : args };
-}
-/** The directories a "work in <dir>/" grant would name for an ask about an outside run, write or delete. */
-function workGrantOffer(call: ToolCall, match: string | undefined, paths: PathContext): string[] | undefined {
-	if (match === "outsideCwd") {
-		const path = pathOf(call.input);
-		return workDirsOf([path.startsWith("~") ? path : resolve(paths.cwd, path)], paths);
-	}
-	if (call.toolName !== "bash") return undefined;
-	const command = commandOf(call.input);
-	if (match === "outsideCwdRun") return runGrantDirs(command, paths);
-	if (match === "outsideCwdBashWrite") return workDirsOf(outsideCwdBashWrites(command, paths), paths);
-	if (match === "outsideCwdDestructive") return workDirsOf(outsideDestructiveTargets(command, paths), paths, true);
-	return undefined;
-}
-
-/** The directories an outside read would grant: one per path the call reads. Undefined when none can be named or any is too broad ("/", the home dir). */
-function readGrantDirsOf(call: ToolCall, paths: PathContext): string[] | undefined {
-	const targets = call.toolName === "bash" ? outsideCwdReadPaths(commandOf(call.input), paths) : [pathOf(call.input)];
-	if (targets.length === 0) return undefined;
-	const dirs = new Set<string>();
-	for (const target of targets) {
-		// a glob names its directory; a file whose name holds a glob character is itself
-		const dir =
-			readGrantDir(target, paths.cwd) ??
-			(call.toolName === "bash" && globDirectory(target) !== undefined
-				? readGrantDir(globDirectory(target) ?? target, paths.cwd)
-				: undefined);
-		if (dir === undefined) return undefined;
-		dirs.add(dir);
-	}
-	return [...dirs];
-}
-
-/** Short human-readable description of a tool call, for dialogs and reasons. */
-function describe(call: ToolCall): string {
-	const { label, main } = describeParts(call);
-	return `${label}${main}`;
-}
-
-function parseMode(value: unknown): ModeName | undefined {
-	if (value === "accept-edits") return "auto"; // renamed; migrate old sessions
-	return typeof value === "string" && Object.hasOwn(MODES, value) ? (value as ModeName) : undefined;
 }
 
 /** Options of the child entry files (child-plan.ts, child-default.ts); pi itself calls the extension with just `pi`. */
@@ -565,109 +377,96 @@ export default function keeperExtension(
 	// Probe rtk once; until it resolves (or if unavailable) approved
 	// commands simply run unrewritten.
 	void createRtkRewriter(pi).then((probe) => {
-		rewriter = probe;
+		crossSession.rewriter = probe;
 	});
 
-	let currentMode: ModeName = childMode ?? "default";
-	/** Parent only: the registration that makes subagent children load this extension. */
-	let bridge: BridgeRegistration | undefined;
-	/** Parent only: the UI relay published for in-process subagent children. */
-	let relayReg: { dispose(): void } | undefined;
-	/** Parent only: answers the asks of background subagent children (ask-server.ts), and the context its callbacks use (rebound like the relay's). */
-	let askServer: AskServer | undefined;
-	let askCtx: ExtensionContext | undefined;
-	let planFilePath: string | undefined;
-	/** Last state written to the session, to append only on change. */
-	let persistedState: string | undefined;
-	/** Serializes permission dialogs (parallel tool calls). */
-	let dialogQueue: Promise<unknown> = Promise.resolve();
-	/** Project rules, re-read when the file changes (also mid-run). */
-	let projectState: ProjectState | undefined;
-	/** Rules fired this session, by name: the session entries are the truth, this is the fast copy (the rulebook itself is read once per turn and per prompt, see syncRulebook). */
-	let firedRules = new Set<string>();
-	/** Project rule files the user loaded or ignored this session (one key for the set), and whose problems were shown. */
-	let rulebookReviewKey: string | undefined;
-	let rulebookIgnoredKey: string | undefined;
-	let rulebookWarnedKey: string | undefined;
-	/** Rulebook files the user loaded this session, by path → content hash: their trust when the store cannot be written. */
-	const rulebookApproved = new Map<string, string>();
-	/** Fires in this run that asked for a continuation (bounded by RULES_PER_RUN_CAP). */
-	let runFires = 0;
-	/** Rules files (file + hash) the user loaded or ignored this session, and whose warnings were shown. */
-	let approvedKey: string | undefined;
-	let ignoredKey: string | undefined;
-	let warnedKey: string | undefined;
-	/** This session's scratch dir, created on first need and kept after exit; a new session gets a new one. */
-	let scratchDir: string | undefined;
-	/** This session's command, read and fetch grants; see session-grant-store.ts. */
-	const grants = new SessionGrants();
-	/** "Yes, allow all edits this session" (default mode): reset on session_start, like the grants. */
-	let sessionEdits = false;
-	/** Parent only: the session whose grants are published for background children, and what was last written. */
-	let grantsSessionId: string | undefined;
-	let publishedGrants: string | undefined;
-	/** Parent only: this session's cwd, shared with children as their anchor (child-cwd.ts). */
-	let sessionCwd: string | undefined;
-	/** Child only: why its cwd is refused (then it is locked down), memoized by cwd and anchor. */
-	let cwdCheck: { key: string; problem: string | undefined } | undefined;
-	/** Child only: its asks go to the parent's mailbox (relay-less, background asks on, a live parent snapshot). Frozen at session_start with the lane line. */
-	let parentAsks = false;
-	/** Set by No: later asks in the same run are rejected without a dialog. */
-	let rejectedThisRun = false;
-	/** `allowed-tools` grants of the workflow command (prompt template) now running; cleared at agent_end and on the next user input. */
-	let commandGrant: { name: string; rules: ParsedRule[] } | undefined;
-	/** Why a bash call ran without a dialog, by toolCallId, for the tool-row badge. */
-	const callNotes = new Map<string, string>();
-	/** Tool annotations by name; refilled on a miss and on session/MCP changes. */
-	let hintsCache = new Map<string, ToolHints | undefined>();
-	/** `<agent dir>/pi-keeper.json`, re-read on session_start (defaults when absent). */
-	let config: KeeperConfig = loadConfig(getAgentDir());
-	setPreviewTextColor(config.commandColors);
+	const modeState: ModeState = {
+		current: childMode ?? "default",
+		planFilePath: undefined,
+		persisted: undefined,
+		note: "",
+		flashTimer: undefined,
+		workingMessageSet: false,
+	};
+	const asksState: AsksState = {
+		bridge: undefined,
+		relayReg: undefined,
+		server: undefined,
+		ctx: undefined,
+		parentAsks: false,
+	};
 
-	/**
-	 * Who a call is judged and asked as. The session's own calls, and the calls of
-	 * an in-process child (which runs this code in its own instance, its asks
-	 * relayed to the parent's UI), use selfSubject(). A background child runs in
-	 * another process: its asks arrive in the parent as requests (ask-server.ts)
-	 * and are judged by remoteSubject(), the same as an in-process child with a
-	 * relay would be, but with the parent's grants and UI. Decisions, dialog,
-	 * grants and telemetry are one code path for all three; the subject says
-	 * what differs.
-	 */
-	interface AskSubject {
-		/** The mode the call is judged in. */
-		readonly mode: ModeName;
-		/** A subagent child's call: no switch to auto, no exact-command grant, "subagent" in the title. */
-		readonly child: boolean;
-		/** Where the call runs: the cwd checks, project rules, previews and project saves use it. */
-		readonly cwd: string;
-		/** The scratch dir the call may write, if the subject has one. */
-		readonly scratchDir: string | undefined;
-		readonly planFile: string | undefined;
-		/** The parent's UI relay, for an in-process child: its grants are also written through to the parent. */
-		readonly relay: UiRelay | undefined;
-		/** The dialog surface; undefined = nobody to ask (the ask is denied). */
-		readonly ui: AskUI | undefined;
-		/** Closes the dialog when aborted. */
-		readonly signal: AbortSignal | undefined;
-		/** Set for a background child's request: answered in this session, grants go straight to it, and "No" never stops the parent's run. */
-		readonly remote: { readonly label: string; readonly receivedAt: number } | undefined;
-	}
+	const dialogsState: DialogsState = {
+		queue: Promise.resolve(),
+	};
+	const projectRulesState: ProjectRulesState = {
+		state: undefined,
+		approvedKey: undefined,
+		ignoredKey: undefined,
+		warnedKey: undefined,
+	};
+	const rulebookState: RulebookState = {
+		fired: new Set<string>(),
+		reviewKey: undefined,
+		ignoredKey: undefined,
+		warnedKey: undefined,
+		approved: new Map<string, string>(),
+		runFires: 0,
+	};
+
+	const scratchState: ScratchState = {
+		dir: undefined,
+	};
+	const grantState: GrantedState = {
+		grants: new SessionGrants(),
+		edits: false,
+	};
+
+	const publicationState: PublicationState = {
+		sessionId: undefined,
+		published: undefined,
+		cwd: undefined,
+	};
+
+	const laneState: LaneState = {
+		cwdCheck: undefined,
+		line: undefined,
+		hint: undefined,
+		realCwds: new Map<string, string>(),
+	};
+
+	const runState: RunState = {
+		rejectedThisRun: false,
+		commandGrant: undefined,
+	};
+
+	const callsState: CallsState = {
+		callNotes: new Map<string, string>(),
+		creating: new Map<string, readonly string[]>(),
+		running: new Map<string, { writes: readonly (string | undefined)[]; modules: readonly string[] }>(),
+	};
+	const settingsState: SettingsState = {
+		hintsCache: new Map<string, ToolHints | undefined>(),
+		config: loadConfig(getAgentDir()),
+		ccPromptSession: undefined,
+	};
+
+	setPreviewTextColor(settingsState.config.commandColors);
 
 	/** This session's own subject (live: the mode and scratch dir may change while a dialog is open). */
 	function selfSubject(ctx: ExtensionContext): AskSubject {
 		const relay = childMode !== undefined ? findUiRelay() : undefined;
 		return {
 			get mode() {
-				return currentMode;
+				return modeState.current;
 			},
 			child: childMode !== undefined,
 			cwd: ctx.cwd,
 			get scratchDir() {
-				return scratchDir;
+				return scratchState.dir;
 			},
 			get planFile() {
-				return planFilePath;
+				return modeState.planFilePath;
 			},
 			relay,
 			// a child asks through the relay or not at all; the parent through its own UI, when it has one
@@ -693,17 +492,17 @@ export default function keeperExtension(
 		const shared = subject.remote === undefined ? sharedRules() : undefined;
 		// ...and the project's trusted Read(<dir>/**) rules (realpath-checked again: the file is user-editable)
 		const dirs = [
-			...grants.outsideReadDirs,
+			...grantState.grants.outsideReadDirs,
 			...(shared?.outsideReadDirs ?? []),
 			...project.readDirs.flatMap((dir) => readGrantDir(dir, "/") ?? []),
 		];
 		// fetch grants: this session's, the parent's (a child), and the project's trusted Fetch(<host>) rules
-		const hosts = [...grants.fetchHosts, ...(shared?.fetchHosts ?? []), ...project.fetchHosts];
+		const hosts = [...grantState.grants.fetchHosts, ...(shared?.fetchHosts ?? []), ...project.fetchHosts];
 		// git repos granted in this session, and the parent's (a child): git in them is judged like git in the cwd's repo
-		const gitRepos = [...grants.gitRepos, ...(shared?.gitRepos ?? [])];
+		const gitRepos = [...grantState.grants.gitRepos, ...(shared?.gitRepos ?? [])];
 		// directories granted for running commands in; running covers reading there
-		const runDirs = [...grants.runDirs, ...(shared?.runDirs ?? [])];
-		const secretCalls = [...grants.secretCalls, ...(shared?.secretCalls ?? [])];
+		const runDirs = [...grantState.grants.runDirs, ...(shared?.runDirs ?? [])];
+		const secretCalls = [...grantState.grants.secretCalls, ...(shared?.secretCalls ?? [])];
 		return {
 			cwd: subject.cwd,
 			agentDir: getAgentDir(),
@@ -721,26 +520,24 @@ export default function keeperExtension(
 
 	/** The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. */
 	function ensureScratch(): string | undefined {
-		if (scratchDir === undefined) {
+		if (scratchState.dir === undefined) {
 			try {
-				scratchDir = createScratchDir();
+				scratchState.dir = createScratchDir();
 			} catch {
 				// no scratch dir: scratch rules stay inactive
 			}
 		}
-		return scratchDir;
+		return scratchState.dir;
 	}
 
 	function scratchLine(): string {
 		const dir = ensureScratch();
 		if (dir === undefined) return "";
 		// a default child whose asks reach no one can write nowhere else: its lane line says to stage deliverables here
-		const stagesHere = childMode === "default" && findUiRelay() === undefined && !parentAsks;
+		const stagesHere = childMode === "default" && findUiRelay() === undefined && !asksState.parentAsks;
 		return `Scratch dir: ${dir}\nYou may create and edit files there in any mode (notes, repros, cloned references).${stagesHere ? "" : " Don't put deliverables there."}`;
 	}
 
-	/** The child lane line, memoized: a child's mode, relay and tools are fixed for its session. */
-	let laneCache: { key: string; line: string } | undefined;
 	/** Child only: why this child's cwd is refused, or undefined (see child-cwd.ts). */
 	function cwdProblem(ctx: ExtensionContext): string | undefined {
 		if (childMode === undefined) return undefined;
@@ -748,10 +545,10 @@ export default function keeperExtension(
 		// the env names a parent session: a missing anchor then means its grants are unreadable. Fail closed
 		// only in auto, where nothing else stops work outside the project; in default and plan the child's
 		// asks are denied anyway, and a nested child (whose parent publishes no snapshot) keeps reading.
-		const parentExpected = currentMode === "auto" && (process.env[PARENT_SESSION_ENV] ?? "") !== "";
+		const parentExpected = modeState.current === "auto" && (process.env[PARENT_SESSION_ENV] ?? "") !== "";
 		const key = `${ctx.cwd}\0${anchor ?? ""}\0${parentExpected}`;
-		if (cwdCheck?.key !== key) cwdCheck = { key, problem: childCwdProblem(ctx.cwd, anchor, undefined, parentExpected) };
-		return cwdCheck.problem;
+		if (laneState.cwdCheck?.key !== key) laneState.cwdCheck = { key, problem: childCwdProblem(ctx.cwd, anchor, undefined, parentExpected) };
+		return laneState.cwdCheck.problem;
 	}
 
 	function laneLine(ctx: ExtensionContext): string {
@@ -762,34 +559,41 @@ export default function keeperExtension(
 		}
 		const relay = findUiRelay() !== undefined;
 		const tools = pi.getActiveTools();
-		const key = `${childMode}:${relay}:${parentAsks}:${tools.join(",")}`;
-		if (laneCache?.key !== key)
-			laneCache = { key, line: childLaneLine({ mode: childMode, relay, parentAsks: !relay && parentAsks, activeTools: tools }) };
-		return laneCache.line;
+		const key = `${childMode}:${relay}:${asksState.parentAsks}:${tools.join(",")}`;
+		if (laneState.line?.key !== key)
+			laneState.line = {
+				key,
+				line: childLaneLine({ mode: childMode, relay, parentAsks: !relay && asksState.parentAsks, activeTools: tools }),
+			};
+		return laneState.line.line;
 	}
 
-	/** The one-sentence parent hint about the children this session can launch, memoized the same way. */
-	let hintCache: { key: string; line: string } | undefined;
 	function laneHint(): string {
 		if (childMode !== undefined || !LAUNCH_TOOLS.some((name) => pi.getActiveTools().includes(name))) return "";
-		const asks = backgroundAsksEnabled(config);
-		const key = `${currentMode}:${config.backgroundAutoFallback}:${asks}`;
-		if (hintCache?.key !== key) hintCache = { key, line: parentLaneHint(currentMode, config.backgroundAutoFallback, asks) };
-		return hintCache.line;
+		const asks = backgroundAsksEnabled(settingsState.config);
+		const key = `${modeState.current}:${settingsState.config.backgroundAutoFallback}:${asks}`;
+		if (laneState.hint?.key !== key)
+			laneState.hint = { key, line: parentLaneHint(modeState.current, settingsState.config.backgroundAutoFallback, asks) };
+		return laneState.hint.line;
 	}
 
 	const keyOf = (loaded: LoadedRules): string => `${loaded.file}:${loaded.hash ?? ""}`;
 	/** allow rules apply only for a hash we recorded or the user approved; a file changed mid-run is untrusted. */
-	const allowActive = (loaded: LoadedRules): boolean => loaded.trusted || approvedKey === keyOf(loaded);
+	const allowActive = (loaded: LoadedRules): boolean => loaded.trusted || projectRulesState.approvedKey === keyOf(loaded);
 
 	function syncProject(ctx: { cwd: string }): ProjectState {
 		countWork("projectSync");
 		const file = rulesPath(ctx.cwd);
 		const signature = fileSignature(file);
-		if (projectState?.file === file && projectState.signature === signature) return projectState;
+		if (projectRulesState.state?.file === file && projectRulesState.state.signature === signature) return projectRulesState.state;
 		const loaded = loadProjectRules(ctx.cwd, getAgentDir());
-		projectState = { file, signature, loaded, permissions: compilePermissions(loaded.rules, allowActive(loaded), loaded.broken) };
-		return projectState;
+		projectRulesState.state = {
+			file,
+			signature,
+			loaded,
+			permissions: compilePermissions(loaded.rules, allowActive(loaded), loaded.broken),
+		};
+		return projectRulesState.state;
 	}
 
 	/** Warn about malformed entries; ask whether to load allow rules we haven't seen. */
@@ -800,8 +604,8 @@ export default function keeperExtension(
 			...loaded.rules.warnings,
 			...(loaded.broken === undefined ? [] : [`every shell command asks until the file is fixed: ${loaded.broken}`]),
 		];
-		if (ctx.hasUI && problems.length > 0 && warnedKey !== key) {
-			warnedKey = key;
+		if (ctx.hasUI && problems.length > 0 && projectRulesState.warnedKey !== key) {
+			projectRulesState.warnedKey = key;
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ignored in ${loaded.file}:\n${problems.join("\n")}`), "warning");
 		}
 		// command, read and fetch rules all take effect only once the file is trusted
@@ -812,7 +616,7 @@ export default function keeperExtension(
 			...loaded.rules.allowVerbatim,
 			...loaded.rules.allowTools,
 		];
-		if (allow.length === 0 || allowActive(loaded) || ignoredKey === key || !ctx.hasUI) return;
+		if (allow.length === 0 || allowActive(loaded) || projectRulesState.ignoredKey === key || !ctx.hasUI) return;
 		const shown = allow.slice(0, 20).map((r) => `  ${r.text}`);
 		if (allow.length > 20) shown.push(`  …and ${allow.length - 20} more`);
 		attention(ctx, "pi: rules need review");
@@ -831,7 +635,7 @@ export default function keeperExtension(
 		);
 		if (choice === LOAD_RULES) {
 			logRulesReview(pi, "load", allow.length);
-			approvedKey = key;
+			projectRulesState.approvedKey = key;
 			try {
 				recordTrust(getAgentDir(), loaded.file, loaded.hash ?? "");
 			} catch (error) {
@@ -841,9 +645,9 @@ export default function keeperExtension(
 			ctx.ui.notify(`Loaded ${allow.length} allow rule${allow.length === 1 ? "" : "s"} from ${RULES_FILE}`, "info");
 		} else {
 			logRulesReview(pi, "ignore", allow.length);
-			ignoredKey = key;
+			projectRulesState.ignoredKey = key;
 		}
-		projectState = undefined;
+		projectRulesState.state = undefined;
 	}
 
 	/**
@@ -856,7 +660,7 @@ export default function keeperExtension(
 		countWork("rulebookSync");
 		const agentDir = getAgentDir();
 		const trust = (file: string): string | undefined => {
-			const approved = rulebookApproved.get(file);
+			const approved = rulebookState.approved.get(file);
 			if (approved !== undefined) return approved;
 			try {
 				return trustedHash(agentDir, file);
@@ -872,12 +676,12 @@ export default function keeperExtension(
 		const book = syncRulebook(ctx);
 		const key = book.untrusted.map((entry) => `${entry.file}:${entry.hash}`).join("|");
 		const warned = `${key}#${book.problems.map((p) => `${p.file}:${p.problem}`).join("|")}`;
-		if (ctx.hasUI && book.problems.length > 0 && rulebookWarnedKey !== warned) {
-			rulebookWarnedKey = warned;
+		if (ctx.hasUI && book.problems.length > 0 && rulebookState.warnedKey !== warned) {
+			rulebookState.warnedKey = warned;
 			const lines = book.problems.map((p) => `${basename(p.file)}: ${p.problem}`);
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: skipped in the rulebook:\n${lines.join("\n")}`), "warning");
 		}
-		if (book.untrusted.length === 0 || rulebookReviewKey === key || rulebookIgnoredKey === key || !ctx.hasUI) return;
+		if (book.untrusted.length === 0 || rulebookState.reviewKey === key || rulebookState.ignoredKey === key || !ctx.hasUI) return;
 		const shown = book.untrusted.slice(0, 8).map((entry) => `  ${basename(entry.file)}`);
 		if (book.untrusted.length > shown.length) shown.push(`  …and ${book.untrusted.length - shown.length} more`);
 		attention(ctx, "pi: rules need review");
@@ -897,7 +701,7 @@ export default function keeperExtension(
 		if (choice === LOAD_RULES) {
 			let failure: string | undefined;
 			for (const entry of book.untrusted) {
-				rulebookApproved.set(entry.file, entry.hash);
+				rulebookState.approved.set(entry.file, entry.hash);
 				try {
 					recordTrust(getAgentDir(), entry.file, entry.hash);
 				} catch (error) {
@@ -906,13 +710,13 @@ export default function keeperExtension(
 				}
 			}
 			if (failure !== undefined) ctx.ui.notify(sanitizeForTerminal(failure), "warning");
-			rulebookReviewKey = key;
+			rulebookState.reviewKey = key;
 			ctx.ui.notify(
 				`Loaded ${book.untrusted.length === 1 ? "1 rulebook rule" : `${book.untrusted.length} rulebook rules`} from this project`,
 				"info",
 			);
 		} else {
-			rulebookIgnoredKey = key;
+			rulebookState.ignoredKey = key;
 		}
 	}
 
@@ -934,21 +738,21 @@ export default function keeperExtension(
 	/** This session's own grants (a parent's; what it relays and publishes to its children). */
 	function ownGrants(cwd: string | undefined): SessionGitRules {
 		return {
-			prefixes: grants.prefixes,
-			exact: grants.exact,
-			edits: sessionEdits,
-			outsideReads: grants.outsideReadsAllowed,
-			outsideReadDirs: grants.outsideReadDirs,
-			fetchHosts: grants.fetchHosts,
-			gitRepos: grants.gitRepos,
-			runDirs: grants.runDirs,
-			secretCalls: grants.secretCalls,
-			tempEntries: grants.tempEntries,
-			loopGlobs: grants.loopGlobs,
-			pythonWhile: grants.pythonWhile,
-			tools: grants.tools,
+			prefixes: grantState.grants.prefixes,
+			exact: grantState.grants.exact,
+			edits: grantState.edits,
+			outsideReads: grantState.grants.outsideReadsAllowed,
+			outsideReadDirs: grantState.grants.outsideReadDirs,
+			fetchHosts: grantState.grants.fetchHosts,
+			gitRepos: grantState.grants.gitRepos,
+			runDirs: grantState.grants.runDirs,
+			secretCalls: grantState.grants.secretCalls,
+			tempEntries: grantState.grants.tempEntries,
+			loopGlobs: grantState.grants.loopGlobs,
+			pythonWhile: grantState.grants.pythonWhile,
+			tools: grantState.grants.tools,
 			...(cwd !== undefined ? { cwd } : {}),
-			...(parentThinking !== undefined ? { thinking: parentThinking } : {}),
+			...(crossSession.parentThinking !== undefined ? { thinking: crossSession.parentThinking } : {}),
 		};
 	}
 
@@ -972,11 +776,11 @@ export default function keeperExtension(
 	 * `follow`, leaves the child at its own level.
 	 */
 	function applyChildThinking(ctx: ExtensionContext): void {
-		if (childMode === undefined || config.subagentThinking === "role") return;
+		if (childMode === undefined || settingsState.config.subagentThinking === "role") return;
 		const parent = sharedRules()?.thinking;
 		if (!isThinkingLevel(parent)) return;
 		const own = currentThinkingLevel(ctx);
-		const next = childThinkingLevel(own, parent, config.subagentThinking);
+		const next = childThinkingLevel(own, parent, settingsState.config.subagentThinking);
 		if (next === undefined || next === own) return;
 		try {
 			pi.setThinkingLevel(next);
@@ -987,12 +791,12 @@ export default function keeperExtension(
 
 	/** Parent only: publish this session's grants for its background children when they changed. */
 	function syncGrants(): void {
-		if (childMode !== undefined || grantsSessionId === undefined) return;
-		const rules = ownGrants(sessionCwd);
+		if (childMode !== undefined || publicationState.sessionId === undefined) return;
+		const rules = ownGrants(publicationState.cwd);
 		const json = JSON.stringify(rules);
-		if (json === publishedGrants) return;
-		publishGrants(getAgentDir(), grantsSessionId, rules);
-		publishedGrants = json;
+		if (json === publicationState.published) return;
+		publishGrants(getAgentDir(), publicationState.sessionId, rules);
+		publicationState.published = json;
 	}
 
 	function evalContext(ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): EvalContext {
@@ -1006,26 +810,26 @@ export default function keeperExtension(
 		const project = syncProject(subject).permissions;
 		return {
 			...pathContext(ctx, subject, project),
-			remembered: shared === undefined ? grants.prefixes : [...grants.prefixes, ...shared.prefixes],
-			rememberedExact: shared === undefined ? grants.exact : [...grants.exact, ...shared.exact],
+			remembered: shared === undefined ? grantState.grants.prefixes : [...grantState.grants.prefixes, ...shared.prefixes],
+			rememberedExact: shared === undefined ? grantState.grants.exact : [...grantState.grants.exact, ...shared.exact],
 			// an exact-command grant and a workflow command's grants are the parent user's own: a child never sees them;
 			// the project's trusted BashExact entries apply everywhere (strictest wins in rules.ts)
-			rememberedVerbatim: [...(remote ? [] : grants.verbatim), ...(project.allow.verbatim ?? [])],
-			readOnlyTools: config.readOnlyTools,
-			tempEntries: [...grants.tempEntries, ...(shared?.tempEntries ?? [])],
-			outsideReadsAllowed: grants.outsideReadsAllowed || (shared?.outsideReads ?? false),
-			sessionEdits: sessionEdits || (shared?.edits ?? false),
+			rememberedVerbatim: [...(remote ? [] : grantState.grants.verbatim), ...(project.allow.verbatim ?? [])],
+			readOnlyTools: settingsState.config.readOnlyTools,
+			tempEntries: [...grantState.grants.tempEntries, ...(shared?.tempEntries ?? [])],
+			outsideReadsAllowed: grantState.grants.outsideReadsAllowed || (shared?.outsideReads ?? false),
+			sessionEdits: grantState.edits || (shared?.edits ?? false),
 			// a background request is judged in the parent, with the parent's own grant (the request carries none)
-			loopGlobs: grants.loopGlobs || shared?.loopGlobs === true,
-			pythonWhile: grants.pythonWhile || shared?.pythonWhile === true,
+			loopGlobs: grantState.grants.loopGlobs || shared?.loopGlobs === true,
+			pythonWhile: grantState.grants.pythonWhile || shared?.pythonWhile === true,
 			// tool grants: this session's, and the parent's for an in-process or background child (a background request is judged in the parent with its own)
-			busyDirs: remote ? [] : [...running.values()].flatMap((entry) => entry.writes),
-			toolGrants: shared?.tools === undefined ? grants.tools : [...grants.tools, ...shared.tools],
+			busyDirs: remote ? [] : [...callsState.running.values()].flatMap((entry) => entry.writes),
+			toolGrants: shared?.tools === undefined ? grantState.grants.tools : [...grantState.grants.tools, ...shared.tools],
 			project,
 			commandGrants: remote ? { prefixes: [], exact: [] } : grantPatterns(),
 			annotationsOf: hintsOf,
 			// a child inherits the bridge from its parent's snapshot
-			subagentBridge: subject.child || bridge?.isCurrent() === true,
+			subagentBridge: subject.child || asksState.bridge?.isCurrent() === true,
 			child: subject.child,
 		};
 	}
@@ -1037,12 +841,12 @@ export default function keeperExtension(
 	 */
 	function syncBridge(ctx: ExtensionContext): void {
 		if (childMode !== undefined) return;
-		const wanted = childModeFor(currentMode, config.subagentsFollowAuto);
-		if (bridge?.childMode === wanted && bridge.isCurrent()) return;
-		bridge?.dispose();
-		bridge = undefined;
+		const wanted = childModeFor(modeState.current, settingsState.config.subagentsFollowAuto);
+		if (asksState.bridge?.childMode === wanted && asksState.bridge.isCurrent()) return;
+		asksState.bridge?.dispose();
+		asksState.bridge = undefined;
 		try {
-			bridge = registerChildMode(ctx.sessionManager.getSessionId(), wanted);
+			asksState.bridge = registerChildMode(ctx.sessionManager.getSessionId(), wanted);
 		} catch {
 			// no session id: stays unregistered
 		}
@@ -1050,24 +854,17 @@ export default function keeperExtension(
 
 	/** The running workflow command's grants as prefix/exact token lists. */
 	function grantPatterns(): { prefixes: string[][]; exact: string[][] } {
-		const rules = commandGrant?.rules ?? [];
+		const rules = runState.commandGrant?.rules ?? [];
 		return { prefixes: rules.filter((r) => !r.exact).map((r) => r.tokens), exact: rules.filter((r) => r.exact).map((r) => r.tokens) };
 	}
 
 	/** Annotations a tool declares (MCP hints), cached per name. */
 	function hintsOf(toolName: string): ToolHints | undefined {
-		if (!hintsCache.has(toolName)) {
-			hintsCache = new Map(pi.getAllTools().map((tool) => [tool.name, tool.annotations]));
-			if (!hintsCache.has(toolName)) hintsCache.set(toolName, undefined);
+		if (!settingsState.hintsCache.has(toolName)) {
+			settingsState.hintsCache = new Map(pi.getAllTools().map((tool) => [tool.name, tool.annotations]));
+			if (!settingsState.hintsCache.has(toolName)) settingsState.hintsCache.set(toolName, undefined);
 		}
-		return hintsCache.get(toolName);
-	}
-
-	/** Ring the terminal (BEL + desktop notification) when a dialog needs the user. TUI only; fixed label text. */
-	function attention(ctx: ExtensionContext, label: AttentionLabel): void {
-		if (ctx.mode !== "tui") return;
-		const sequence = attentionSequence(label);
-		if (sequence !== "") process.stdout.write(sequence);
+		return settingsState.hintsCache.get(toolName);
 	}
 
 	/** Show "Waiting for approval…" in the working row while `run` (a dialog) is open; restores the default after. */
@@ -1081,26 +878,6 @@ export default function keeperExtension(
 		}
 	}
 
-	/** A dialog the user asked for (a command): taken in turn, after any approval already on screen, which it would otherwise replace. */
-	function userDialog<T>(ctx: ExtensionContext, open: () => Promise<T>): Promise<T | undefined> {
-		if (isDialogLocked()) ctx.ui.notify("An approval is waiting; this opens after it.", "info");
-		return withDialogLock(open, ctx.signal);
-	}
-
-	/** The dialog surface a permission ask uses: this session's own UI, or the parent's via the relay. */
-	interface AskUI {
-		/** `recheck` runs once the dialog lock is reached: true when the call is now allowed, and the dialog is skipped (see permissionDialog). */
-		dialog(
-			title: DialogTitle,
-			preview: Preview | undefined,
-			options: string[],
-			escLabel: string,
-			recheck?: () => boolean,
-		): Promise<string | undefined>;
-		input(title: string): Promise<string | undefined>;
-		notify(message: string, type: "info" | "warning" | "error"): void;
-	}
-
 	/** The session's own UI. */
 	function ctxUi(ctx: ExtensionContext): AskUI {
 		return {
@@ -1108,24 +885,6 @@ export default function keeperExtension(
 				permissionDialog(ctx, title, preview, options, escLabel, undefined, (data) => runModeShortcut(data, ctx), recheck),
 			input: (title) => withDialogLock(() => ctx.ui.input(title, undefined, { signal: ctx.signal }), ctx.signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
-		};
-	}
-
-	/** A child's dialogs, relayed to the parent's UI. Every call fails closed: a relay error is an unanswered dialog (reject), notifications are dropped. */
-	function relayUi(relay: UiRelay, ctx: ExtensionContext): AskUI {
-		return {
-			dialog: (title, preview, options, escLabel, recheck) =>
-				relay
-					.select({ title: title.plain, lines: title.lines, options, preview, escLabel, signal: ctx.signal, recheck })
-					.catch(() => undefined),
-			input: (title) => relay.input({ title, signal: ctx.signal }).catch(() => undefined),
-			notify: (message, type) => {
-				try {
-					relay.notify(message, type);
-				} catch {
-					// a dropped notification must not fail the ask
-				}
-			},
 		};
 	}
 
@@ -1137,10 +896,10 @@ export default function keeperExtension(
 	 */
 	function syncRelay(ctx: ExtensionContext): void {
 		if (childMode !== undefined) return;
-		relayReg?.dispose();
-		relayReg = undefined;
+		asksState.relayReg?.dispose();
+		asksState.relayReg = undefined;
 		if (!ctx.hasUI) return;
-		relayReg = registerUiRelay({
+		asksState.relayReg = registerUiRelay({
 			version: 1,
 			sessionId: ctx.sessionManager.getSessionId(),
 			async select(request) {
@@ -1176,18 +935,18 @@ export default function keeperExtension(
 			grantRunDirs: (dirs) => addRunDirs(dirs),
 			grantSecretCalls: (keys) => addSecretCalls(keys),
 			grantLoopGlobs: () => {
-				grants.allowLoopGlobs();
+				grantState.grants.allowLoopGlobs();
 				syncGrants();
 			},
 			grantPythonWhile: () => {
-				grants.allowPythonWhile();
+				grantState.grants.allowPythonWhile();
 				syncGrants();
 			},
 			grantTool: (key) => addToolGrant(key),
 			rememberSession: (patterns) => rememberForSession(patterns),
 			setSessionFlag: (flag) => {
-				if (flag === "edits") sessionEdits = true;
-				else grants.allowOutsideReads();
+				if (flag === "edits") grantState.edits = true;
+				else grantState.grants.allowOutsideReads();
 				syncGrants();
 				refreshStatus(ctx);
 			},
@@ -1204,21 +963,17 @@ export default function keeperExtension(
 	 * workflow grants), and a cwd outside this session's project is locked out
 	 * exactly as cwdProblem() locks such a child.
 	 */
-	/**
-	 * The request's cwd as a realpath, cached: the cwd gate resolves symlinks, so the
-	 * project rules read and written must be at the same place (`/x/link/..` is not `/x`).
-	 */
-	const realCwds = new Map<string, string>();
+
 	function realCwdOf(cwd: string): string {
-		let real = realCwds.get(cwd);
+		let real = laneState.realCwds.get(cwd);
 		if (real === undefined) {
 			try {
 				real = realpathSync(cwd);
 			} catch {
 				real = cwd;
 			}
-			if (realCwds.size >= 64) realCwds.clear();
-			realCwds.set(cwd, real);
+			if (laneState.realCwds.size >= 64) laneState.realCwds.clear();
+			laneState.realCwds.set(cwd, real);
 		}
 		return real;
 	}
@@ -1228,7 +983,10 @@ export default function keeperExtension(
 	 * pick, or the mode the child says it runs in when that is stricter (it may have fallen back).
 	 */
 	function bgChildMode(request: AskRequest): ChildMode {
-		return stricterMode(backgroundChildMode(currentMode, { ...config, backgroundAsks: backgroundAsksEnabled(config) }), request.childMode);
+		return stricterMode(
+			backgroundChildMode(modeState.current, { ...settingsState.config, backgroundAsks: backgroundAsksEnabled(settingsState.config) }),
+			request.childMode,
+		);
 	}
 
 	function remoteSubject(
@@ -1261,7 +1019,7 @@ export default function keeperExtension(
 
 	/** The ask server's judge: allow and deny are answered without a dialog. */
 	function judgeRemote(request: AskRequest): Verdict {
-		const ctx = askCtx;
+		const ctx = asksState.ctx;
 		const mode = bgChildMode(request);
 		if (ctx === undefined) return { action: "deny", mode, matcher: null };
 		const decision = remoteDecision(request, ctx, remoteSubject(request, mode));
@@ -1280,7 +1038,7 @@ export default function keeperExtension(
 	 * server replies; No or Esc denies this call only.
 	 */
 	async function askRemote(request: AskRequest, signal: AbortSignal, receivedAt: number): Promise<"allow" | "deny"> {
-		const ctx = askCtx;
+		const ctx = asksState.ctx;
 		if (ctx === undefined) return "deny";
 		const prefix = `Background subagent ${sanitizeForTerminal(request.childLabel)}:`;
 		const ui: AskUI = {
@@ -1350,22 +1108,22 @@ export default function keeperExtension(
 	/** Parent only: (re)start the server for this session's mailbox; any earlier one is stopped and its pending requests denied. */
 	function startAsks(ctx: ExtensionContext): void {
 		// turning asks off says why to the waiting children; any other restart is the session's end
-		stopAsks(backgroundAsksEnabled(config) ? undefined : "asks-turned-off");
+		stopAsks(backgroundAsksEnabled(settingsState.config) ? undefined : "asks-turned-off");
 		if (childMode !== undefined) return;
 		// nobody to answer (pi -p, json mode): write no heartbeat, so children see no listening parent and fall back at launch
 		if (!ctx.hasUI) return;
 		// no server, no heartbeat: children then deny at once instead of waiting for a parent that will not answer
-		if (!backgroundAsksEnabled(config)) return;
+		if (!backgroundAsksEnabled(settingsState.config)) return;
 		let dir: string;
 		try {
 			dir = askDirFor(getAgentDir(), ctx.sessionManager.getSessionId());
 		} catch {
 			return; // no session id: no mailbox
 		}
-		askCtx = ctx;
-		const current = (): ExtensionContext => askCtx ?? ctx;
-		askServer = startAskServer({
-			ttlMs: () => askTtlMs(config.backgroundAskTimeoutMs), // read per poll: /keeper can change it while asks wait
+		asksState.ctx = ctx;
+		const current = (): ExtensionContext => asksState.ctx ?? ctx;
+		asksState.server = startAskServer({
+			ttlMs: () => askTtlMs(settingsState.config.backgroundAskTimeoutMs), // read per poll: /keeper can change it while asks wait
 			...askServerSeams,
 			dir,
 			judge: judgeRemote,
@@ -1375,7 +1133,7 @@ export default function keeperExtension(
 			// getEditorText is optional here: a pi without it counts as an empty editor
 			editorEmpty: () => (current().ui.getEditorText?.() ?? "").trim() === "",
 			dialogBusy: isDialogLocked,
-			popup: () => config.backgroundAskPopup,
+			popup: () => settingsState.config.backgroundAskPopup,
 			attention: () => attention(current(), "pi: permission needed"),
 			badge: (count) => {
 				if (current().hasUI) current().ui.setStatus(ASKS_STATUS_KEY, count > 0 ? badgeText(count) : undefined);
@@ -1392,9 +1150,9 @@ export default function keeperExtension(
 	 * "asks-turned-off" when background asks are turned off (startAsks passes it on that restart).
 	 */
 	function stopAsks(reason?: "asks-turned-off"): void {
-		askServer?.stop(reason);
-		askServer = undefined;
-		askCtx = undefined;
+		asksState.server?.stop(reason);
+		asksState.server = undefined;
+		asksState.ctx = undefined;
 	}
 
 	/**
@@ -1406,7 +1164,7 @@ export default function keeperExtension(
 		for (const dir of dirs) {
 			if (typeof dir !== "string" || !isAbsolute(dir)) continue;
 			const real = readGrantDir(dir, "/");
-			if (real !== undefined) grants.addReadDir(real);
+			if (real !== undefined) grantState.grants.addReadDir(real);
 		}
 		syncGrants();
 	}
@@ -1419,7 +1177,7 @@ export default function keeperExtension(
 		for (const root of roots) {
 			if (typeof root !== "string" || !isAbsolute(root)) continue;
 			const real = gitRepoRootOf(root);
-			if (real !== undefined) grants.addGitRepo(real);
+			if (real !== undefined) grantState.grants.addGitRepo(real);
 		}
 		syncGrants();
 	}
@@ -1429,41 +1187,13 @@ export default function keeperExtension(
 		for (const dir of dirs) {
 			if (typeof dir !== "string" || !isAbsolute(dir)) continue;
 			const real = readGrantDir(dir, "/");
-			if (real !== undefined) grants.addRunDir(real);
+			if (real !== undefined) grantState.grants.addRunDir(real);
 		}
 		syncGrants();
 	}
 
-	/**
-	 * A session grant has one owner, so that removing it removes it: a subagent hands it to its parent and keeps no
-	 * copy of its own; the session itself (or a child whose parent can't take it) holds it here.
-	 */
-	function shareGrant(toParent: (() => void) | undefined, keep: () => void): void {
-		if (toParent !== undefined) {
-			try {
-				toParent();
-				return;
-			} catch {
-				// the parent could not take it: hold it here
-			}
-		}
-		keep();
-	}
-
-	/** A `secretCallKey` for /permissions: the tool and command or file, and the mode and directory that tell two apart. */
-	function secretCallLabel(key: string): { what: string; where: string } {
-		try {
-			const [fallback, tool, ...what] = JSON.parse(key) as string[];
-			const mode = Object.entries(MODES).find(([, m]) => m.permissions.fallback === fallback)?.[0];
-			const dir = what.length > 1 ? `, in ${what[0]}` : "";
-			return { what: `${tool} ${what.at(-1) ?? ""}`, where: ` (${mode ?? fallback} mode${dir})` };
-		} catch {
-			return { what: key, where: "" };
-		}
-	}
-
 	function addSecretCalls(keys: readonly string[]): void {
-		for (const key of keys) if (typeof key === "string") grants.addSecretCall(key);
+		for (const key of keys) if (typeof key === "string") grantState.grants.addSecretCall(key);
 		syncGrants();
 	}
 
@@ -1471,7 +1201,7 @@ export default function keeperExtension(
 	function addFetchHosts(hosts: readonly string[]): void {
 		for (const host of hosts) {
 			const parsed = typeof host === "string" ? parseFetchHost(fetchRuleFor(host)) : undefined;
-			if (parsed !== undefined && !("error" in parsed)) grants.addFetchHost(parsed.host);
+			if (parsed !== undefined && !("error" in parsed)) grantState.grants.addFetchHost(parsed.host);
 		}
 		syncGrants();
 	}
@@ -1479,13 +1209,13 @@ export default function keeperExtension(
 	/** Add a tool grant key (deduplicated). Checked again like addFetchHosts: a child's relay call arrives from outside. */
 	function addToolGrant(key: string): void {
 		const parsed = typeof key === "string" ? parseGrantKey(key) : undefined;
-		if (parsed !== undefined && !("error" in parsed)) grants.addTool(parsed.key);
+		if (parsed !== undefined && !("error" in parsed)) grantState.grants.addTool(parsed.key);
 		syncGrants();
 	}
 
 	function noteCall(toolCallId: string, note: string): void {
-		callNotes.set(toolCallId, note);
-		if (callNotes.size > MAX_CALL_NOTES) callNotes.delete(callNotes.keys().next().value as string);
+		callsState.callNotes.set(toolCallId, note);
+		if (callsState.callNotes.size > MAX_CALL_NOTES) callsState.callNotes.delete(callsState.callNotes.keys().next().value as string);
 	}
 
 	function decide(call: ToolCall, ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): Decision {
@@ -1525,20 +1255,17 @@ export default function keeperExtension(
 		return strictest;
 	}
 
-	/** The note of the switch that produced the current mode ("" when it needs none). */
-	let modeNote = "";
-
 	/** The mode part of the message: everything that changes when the mode changes. A child has none. */
 	function modeMessageText(): string {
 		if (childMode !== undefined) return ""; // fixed, and it belongs in front of the agent's own text
 		return modeBlock({
-			modeText: MODES[currentMode].prompt,
-			mode: currentMode,
-			planFile: currentMode === "plan" ? planFilePath : undefined,
+			modeText: MODES[modeState.current].prompt,
+			mode: modeState.current,
+			planFile: modeState.current === "plan" ? modeState.planFilePath : undefined,
 			laneHint: laneHint(),
 			scratch: scratchLine(),
-			notes: modeNote,
-			tail: MODE_ANNOUNCEMENTS[currentMode],
+			notes: modeState.note,
+			tail: MODE_ANNOUNCEMENTS[modeState.current],
 		});
 	}
 
@@ -1548,7 +1275,7 @@ export default function keeperExtension(
 		if (childMode !== undefined && laneLine(ctx).startsWith("Your lane: locked.")) return "";
 		return rulesBlock(
 			rulesLine({
-				mode: childMode ?? currentMode,
+				mode: childMode ?? modeState.current,
 				project: syncProject(ctx).permissions,
 				session: childMode === undefined ? ownGrants(undefined) : sharedRules(),
 			}),
@@ -1585,26 +1312,26 @@ export default function keeperExtension(
 	}
 
 	function persistState(): void {
-		const state: KeeperState = { mode: currentMode, planFilePath };
+		const state: KeeperState = { mode: modeState.current, planFilePath: modeState.planFilePath };
 		const serialized = JSON.stringify(state);
-		if (serialized === persistedState) return;
+		if (serialized === modeState.persisted) return;
 		pi.appendEntry(STATE_ENTRY, state);
-		persistedState = serialized;
+		modeState.persisted = serialized;
 	}
 
 	function refreshStatus(ctx: ExtensionContext): void {
 		ctx.ui.setStatus(
 			STATUS_KEY,
-			config.modeStatus ? formatModeStatus(ctx.ui.theme, currentMode, sessionEdits && currentMode === "default") : undefined,
+			settingsState.config.modeStatus
+				? formatModeStatus(ctx.ui.theme, modeState.current, grantState.edits && modeState.current === "default")
+				: undefined,
 		);
 	}
 
-	let flashTimer: ReturnType<typeof setTimeout> | undefined;
-
 	/** Remove the mode line and its timer. The context may be stale at shutdown; a failed clear is harmless. */
 	function clearFlash(ctx: ExtensionContext): void {
-		if (flashTimer !== undefined) clearTimeout(flashTimer);
-		flashTimer = undefined;
+		if (modeState.flashTimer !== undefined) clearTimeout(modeState.flashTimer);
+		modeState.flashTimer = undefined;
 		try {
 			if (ctx.hasUI) ctx.ui.setWidget(FLASH_KEY, undefined);
 		} catch {
@@ -1612,24 +1339,18 @@ export default function keeperExtension(
 		}
 	}
 
-	/**
-	 * The working row reads `<icon> <badge> · Working` in plan and auto mode (default mode keeps
-	 * pi's own text), so the mode is in front of you while a run is active. It stays set between
-	 * runs: pi shows it only while streaming. Off by default (`modeWorkingRow`).
-	 */
-	let workingMessageSet = false;
 	function syncWorkingMessage(ctx: ExtensionContext, force = false): void {
 		if (!ctx.hasUI) return;
 		try {
-			if (childMode !== undefined || currentMode === "default" || !config.modeWorkingRow) {
+			if (childMode !== undefined || modeState.current === "default" || !settingsState.config.modeWorkingRow) {
 				// nothing to show: undo only what this function set (or what a dialog overwrote)
-				if (workingMessageSet || force) ctx.ui.setWorkingMessage();
-				workingMessageSet = false;
+				if (modeState.workingMessageSet || force) ctx.ui.setWorkingMessage();
+				modeState.workingMessageSet = false;
 				return;
 			}
-			const { color, icon, badge } = MODES[currentMode];
+			const { color, icon, badge } = MODES[modeState.current];
 			ctx.ui.setWorkingMessage(`${ctx.ui.theme.fg(color, `${icon} ${badge}`)} \u00b7 Working`);
-			workingMessageSet = true;
+			modeState.workingMessageSet = true;
 		} catch {
 			// a stale context at shutdown; the row is gone with it
 		}
@@ -1639,24 +1360,24 @@ export default function keeperExtension(
 	function flashMode(mode: ModeName, ctx: ExtensionContext): void {
 		clearFlash(ctx);
 		// a run is active: the working row carries the mode instead of a line above the prompt
-		if (!ctx.hasUI || config.modeFlashSecs <= 0 || !ctx.isIdle()) return;
+		if (!ctx.hasUI || settingsState.config.modeFlashSecs <= 0 || !ctx.isIdle()) return;
 		const { color, icon, badge } = MODES[mode];
 		ctx.ui.setWidget(FLASH_KEY, [ctx.ui.theme.fg(color, `${icon} ${badge}`)]);
-		flashTimer = setTimeout(() => clearFlash(ctx), config.modeFlashSecs * 1000);
-		flashTimer.unref?.();
+		modeState.flashTimer = setTimeout(() => clearFlash(ctx), settingsState.config.modeFlashSecs * 1000);
+		modeState.flashTimer.unref?.();
 	}
 
 	function applyMode(mode: ModeName, ctx: ExtensionContext, options: { announce: boolean }): void {
-		const previousMode = currentMode;
-		currentMode = mode;
+		const previousMode = modeState.current;
+		modeState.current = mode;
 		// A child's mode is fixed: no tool swap, plan file, status, state entry or announcement
 		if (childMode !== undefined) return;
 		const definition = MODES[mode];
 
 		// One plan file per session, created on first entry into plan mode
 		// and kept afterwards (execution ticks off its checkboxes).
-		if (mode === "plan" && planFilePath === undefined) {
-			planFilePath = makePlanFilePath(ctx.cwd);
+		if (mode === "plan" && modeState.planFilePath === undefined) {
+			modeState.planFilePath = makePlanFilePath(ctx.cwd);
 		}
 		if (mode === "plan") mkdirSync(plansDir(), { recursive: true });
 
@@ -1679,13 +1400,13 @@ export default function keeperExtension(
 		// it, because a message sent while idle either is buffered unpersisted (nextTurn) or would
 		// repeat the block (steer).
 		if (options.announce && previousMode !== mode) {
-			modeNote = switchNote(previousMode, mode);
+			modeState.note = switchNote(previousMode, mode);
 			if (ctx.isIdle()) return;
-			if (config.modeInstructions === "prompt") {
+			if (settingsState.config.modeInstructions === "prompt") {
 				// the text is in the system prompt, recomposed on the next prompt: steer a short
 				// announcement for the rest of this run, not the whole block again
-				const planLine = mode === "plan" && planFilePath !== undefined ? `\n${planFileLine(planFilePath)}` : "";
-				const note = modeNote === "" ? "" : `\n${modeNote}`;
+				const planLine = mode === "plan" && modeState.planFilePath !== undefined ? `\n${planFileLine(modeState.planFilePath)}` : "";
+				const note = modeState.note === "" ? "" : `\n${modeState.note}`;
 				pi.sendMessage(
 					{ customType: "pi-keeper-mode-change", content: `Mode changed: ${MODE_CHANGE_NOTICES[mode]}${planLine}${note}`, display: false },
 					{ deliverAs: "steer" },
@@ -1699,19 +1420,16 @@ export default function keeperExtension(
 
 	/** The note a switch adds: re-entering plan mode with an existing plan, or leaving it by hand. */
 	function switchNote(previousMode: ModeName, mode: ModeName): string {
-		if (mode === "plan") return planFilePath !== undefined && hasContent(planFilePath) ? PLAN_REENTRY_NOTE : "";
-		return previousMode === "plan" && planFilePath !== undefined && hasContent(planFilePath)
-			? `The plan file is at ${planFilePath} if you need it.`
+		if (mode === "plan") return modeState.planFilePath !== undefined && hasContent(modeState.planFilePath) ? PLAN_REENTRY_NOTE : "";
+		return previousMode === "plan" && modeState.planFilePath !== undefined && hasContent(modeState.planFilePath)
+			? `The plan file is at ${modeState.planFilePath} if you need it.`
 			: "";
 	}
 
 	/** The mode after the current one in the cycle. */
 	function nextMode(): ModeName {
-		return MODE_CYCLE[(MODE_CYCLE.indexOf(currentMode) + 1) % MODE_CYCLE.length];
+		return MODE_CYCLE[(MODE_CYCLE.indexOf(modeState.current) + 1) % MODE_CYCLE.length];
 	}
-
-	/** The keys the mode shortcuts use, matched inside custom UI that replaces pi's editor. */
-	const isModeShortcut = (data: string): boolean => matchesKey(data, Key.alt("m")) || matchesKey(data, Key.ctrlShift("m"));
 
 	/** Runs the mode cycle for a shortcut pressed inside custom UI; true when the key was consumed. */
 	const runModeShortcut = (data: string, ctx: ExtensionContext): boolean => {
@@ -1731,32 +1449,28 @@ export default function keeperExtension(
 
 	/** Reset closure state, then restore the current branch's last state. */
 	function restoreState(ctx: ExtensionContext): void {
-		currentMode = "default";
-		planFilePath = undefined;
+		modeState.current = "default";
+		modeState.planFilePath = undefined;
 		// A fresh session in default mode needs no state entry
-		persistedState = JSON.stringify({ mode: "default" });
+		modeState.persisted = JSON.stringify({ mode: "default" });
 
 		const entries = ctx.sessionManager.getBranch() as Array<{ type: string; customType?: string; data?: unknown }>;
 		const last = entries.filter((e) => e.type === "custom" && e.customType === STATE_ENTRY).pop();
 		const data = last?.data as Partial<KeeperState> | undefined;
 		const mode = parseMode(data?.mode);
 		if (mode !== undefined) {
-			currentMode = mode;
+			modeState.current = mode;
 			// only a plan file inside the plans dir: anything else would be writable in every mode
 			const restored = typeof data?.planFilePath === "string" ? data.planFilePath : undefined;
-			planFilePath = restored !== undefined && isInsideDir(restored, plansDir()) ? restored : undefined;
-			persistedState = JSON.stringify({ mode: data?.mode, planFilePath });
+			modeState.planFilePath = restored !== undefined && isInsideDir(restored, plansDir()) ? restored : undefined;
+			modeState.persisted = JSON.stringify({ mode: data?.mode, planFilePath: modeState.planFilePath });
 		}
 		// A fork-context child copies the parent's state entries: ignore them (never auto, no plan file)
 		if (childMode !== undefined) {
-			currentMode = childMode;
-			planFilePath = undefined;
+			modeState.current = childMode;
+			modeState.planFilePath = undefined;
 		}
-		applyMode(currentMode, ctx, { announce: false });
-	}
-
-	function deny(reason: string, terminate = false): ToolCallBlock {
-		return { block: true, reason, terminate };
+		applyMode(modeState.current, ctx, { announce: false });
 	}
 
 	function denyReason(call: ToolCall, decision: Decision): string {
@@ -1770,15 +1484,15 @@ export default function keeperExtension(
 			const what = decision.detail === undefined ? "part of the child's own work" : `(${decision.detail})`;
 			// a shell command is denied for being dangerous; a write, because only the plan file may change
 			const shell = decision.detail?.startsWith("bash: ") === true;
-			if (currentMode === "plan" && decision.rule.action === "deny") {
+			if (modeState.current === "plan" && decision.rule.action === "deny") {
 				return shell
-					? `Plan mode is active: the workflow child's own command ${what} is dangerous and is never run while planning. Put this step in the plan file (${planFilePath ?? "not created yet"}); do not retry it.`
-					: `Plan mode is active: only the plan file (${planFilePath ?? "not created yet"}) can be changed, so the workflow child's own write ${what} is blocked. Put it in the plan instead; do not retry it.`;
+					? `Plan mode is active: the workflow child's own command ${what} is dangerous and is never run while planning. Put this step in the plan file (${modeState.planFilePath ?? "not created yet"}); do not retry it.`
+					: `Plan mode is active: only the plan file (${modeState.planFilePath ?? "not created yet"}) can be changed, so the workflow child's own write ${what} is blocked. Put it in the plan instead; do not retry it.`;
 			}
-			return `"${description}" is blocked in ${currentMode} mode: the workflow child's own step ${what} is not allowed here. Do not retry it; change the call or tell the user what you needed.`;
+			return `"${description}" is blocked in ${modeState.current} mode: the workflow child's own step ${what} is not allowed here. Do not retry it; change the call or tell the user what you needed.`;
 		}
 		if (decision.rule?.match === "projectDeny") {
-			const rule = findMatchingRule(projectState?.permissions.deny ?? [], commandOf(call.input));
+			const rule = findMatchingRule(projectRulesState.state?.permissions.deny ?? [], commandOf(call.input));
 			return `"${description}" is blocked by the project rule ${rule?.text ?? "(deny)"} in ${RULES_FILE}. Do not retry it; tell the user if it is needed.`;
 		}
 		if (decision.rule?.match === "projectDenyTool") {
@@ -1791,21 +1505,21 @@ export default function keeperExtension(
 		}
 		if (childMode !== undefined) {
 			if (decision.rule?.match === "dangerousBash") {
-				return `"${description}" is a dangerous command: it is never run in your lane (${childLaneName(childMode, findUiRelay() !== undefined, parentAsks)}). Do not retry it and do not probe variants. Say what you needed and why in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
+				return `"${description}" is a dangerous command: it is never run in your lane (${childLaneName(childMode, findUiRelay() !== undefined, asksState.parentAsks)}). Do not retry it and do not probe variants. Say what you needed and why in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
 			}
-			return `"${description}" is not allowed in your lane (${childLaneName(childMode, findUiRelay() !== undefined, parentAsks)}). Do not retry it and do not probe another tool or path. Say what you needed and why in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
+			return `"${description}" is not allowed in your lane (${childLaneName(childMode, findUiRelay() !== undefined, asksState.parentAsks)}). Do not retry it and do not probe another tool or path. Say what you needed and why in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
 		}
-		if (currentMode === "plan" && decision.rule?.match === "dangerousBash") {
-			return `Plan mode is active: "${description}" is dangerous and is never run while planning. Put this step in the plan file (${planFilePath ?? "not created yet"}); do not retry it.`;
+		if (modeState.current === "plan" && decision.rule?.match === "dangerousBash") {
+			return `Plan mode is active: "${description}" is dangerous and is never run while planning. Put this step in the plan file (${modeState.planFilePath ?? "not created yet"}); do not retry it.`;
 		}
-		if (currentMode === "plan") {
+		if (modeState.current === "plan") {
 			// a step the plan can carry out later: edits, writes, shell. Any other tool is just unavailable while planning
 			if (call.toolName === "edit" || call.toolName === "write" || call.toolName === "bash" || call.toolName === "powershell") {
-				return `Plan mode is active: only the plan file (${planFilePath ?? "not created yet"}) can be changed. "${description}" was blocked; add it to the plan instead and do not retry it.`;
+				return `Plan mode is active: only the plan file (${modeState.planFilePath ?? "not created yet"}) can be changed. "${description}" was blocked; add it to the plan instead and do not retry it.`;
 			}
 			return `Plan mode is active: the \`${call.toolName}\` tool is not available while planning. Do not retry it; carry on with reading, searching and read-only commands, or tell the user what you could not look up.`;
 		}
-		return `"${description}" is not allowed in ${currentMode} mode. Do not retry it; use another approach, or tell the user what you needed and why.`;
+		return `"${description}" is not allowed in ${modeState.current} mode. Do not retry it; use another approach, or tell the user what you needed and why.`;
 	}
 
 	/**
@@ -1819,24 +1533,13 @@ export default function keeperExtension(
 		const article = childMode === "auto" ? "an" : "a";
 		const clause = why === undefined ? "" : ` (${why})`;
 		if (childMode === "plan") {
-			return `"${description}" is denied${clause}: you are ${article} ${childLaneName("plan", false, parentAsks)}, and non-read-only commands, first reads outside the working directory and secrets are denied for every path — do not retry it or probe another tool or path. Put it in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
+			return `"${description}" is denied${clause}: you are ${article} ${childLaneName("plan", false, asksState.parentAsks)}, and non-read-only commands, first reads outside the working directory and secrets are denied for every path — do not retry it or probe another tool or path. Put it in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
 		}
 		if (childMode === "default") {
 			const stage = why === undefined ? "; stage it in the scratch dir instead" : "";
-			return `"${description}" is denied${clause}: you are ${article} ${childLaneName("default", false, parentAsks)}, and every mutation is denied for every path — do not retry it or probe another tool or path${stage}. Put it in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
+			return `"${description}" is denied${clause}: you are ${article} ${childLaneName("default", false, asksState.parentAsks)}, and every mutation is denied for every path — do not retry it or probe another tool or path${stage}. Put it in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
 		}
-		return `"${description}" is denied${clause}: you are ${article} ${childLaneName("auto", false, parentAsks)}, and dangerous commands, secrets, protected and outside paths are denied fail-closed — do not retry it or probe variants. Put it in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
-	}
-
-	/** Why a background ask got no answer, as a clause for relaylessChildDeny. */
-	function unansweredClause(result: RelayResult): string {
-		if (result.decision === "cancelled") return "the ask to the parent's user was cancelled";
-		if (result.reason === "timeout") return "the parent's user did not answer in time";
-		if (result.reason === "error") return "the parent could not be reached";
-		if (result.reason === "no-ui") return "the parent session has no interactive user";
-		if (result.reason === "asks-turned-off") return "background asks were turned off in the parent session";
-		if (result.reason === "request-size") return "the request is too large to send to the parent";
-		return "the parent session has ended";
+		return `"${description}" is denied${clause}: you are ${article} ${childLaneName("auto", false, asksState.parentAsks)}, and dangerous commands, secrets, protected and outside paths are denied fail-closed — do not retry it or probe variants. Put it in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
 	}
 
 	/**
@@ -1863,7 +1566,7 @@ export default function keeperExtension(
 				cwd: subject.cwd,
 				label: ctx.sessionManager.getSessionName?.() ?? `subagent ${process.pid}`,
 				signal: ctx.signal,
-				timeoutMs: config.backgroundAskTimeoutMs,
+				timeoutMs: settingsState.config.backgroundAskTimeoutMs,
 				parentAlive: () => parentListening(getAgentDir()),
 				...relaySeams,
 			},
@@ -1945,7 +1648,7 @@ export default function keeperExtension(
 
 	/** Whether to offer the project read rule: reading `dirs` is all the ask is about (never beside a write, a run or a secret). */
 	function offerProjectRead(call: ToolCall, dirs: readonly string[] | undefined, ctx: ExtensionContext, subject: AskSubject): boolean {
-		if (dirs === undefined || !config.projectReadApprovals) return false;
+		if (dirs === undefined || !settingsState.config.projectReadApprovals) return false;
 		try {
 			const evalCtx = evalContext(ctx, subject);
 			return (
@@ -1983,7 +1686,7 @@ export default function keeperExtension(
 			subject.child &&
 			subject.remote === undefined &&
 			childMode !== undefined &&
-			canAskParent(config, getAgentDir())
+			canAskParent(settingsState.config, getAgentDir())
 		) {
 			return askTheParent(call, decision, ctx, toolCallId, subject);
 		}
@@ -2001,7 +1704,10 @@ export default function keeperExtension(
 			});
 			if (subject.child)
 				return deny(
-					relaylessChildDeny(description, parentAsks && backgroundAsksEnabled(config) ? "the parent session has ended" : undefined),
+					relaylessChildDeny(
+						description,
+						asksState.parentAsks && backgroundAsksEnabled(settingsState.config) ? "the parent session has ended" : undefined,
+					),
 				);
 			return deny(
 				`"${description}" requires user approval, but no interactive user is available. Do not retry it. Continue with the parts of the task that need no approval, and say in your reply what you needed and why.`,
@@ -2042,7 +1748,7 @@ export default function keeperExtension(
 				: `Yes, and don't ask again for ${commands} this session${subject.child ? ", for me and my subagents" : ""}${prefixes.some(viaRtkToo) ? " (also via rtk)" : ""}${scope}`;
 		// project allow rules don't apply in plan mode, so only default offers them
 		const projectLabel =
-			config.projectCommandApprovals && prefixes !== undefined && subject.mode === "default"
+			settingsState.config.projectCommandApprovals && prefixes !== undefined && subject.mode === "default"
 				? `Yes, and always allow ${commands} in this project${scope}`
 				: undefined;
 		// one segment needing approval: let the user pick the granularity (same conditions as the session option)
@@ -2068,7 +1774,7 @@ export default function keeperExtension(
 		// Gated on exactCommand, like REMEMBER_EXACT. Without a token rule (quoted text, a loop), the exact text itself is saved.
 		// Not for a program-running flag or a write outside the project: the session option only.
 		const projectExactAllowed =
-			config.projectExactCommands && exactCommand && !runsProgramOrWritesOutside(commandOf(call.input), ctx, subject);
+			settingsState.config.projectExactCommands && exactCommand && !runsProgramOrWritesOutside(commandOf(call.input), ctx, subject);
 		const projectExactCommandsTokens = projectExactAllowed ? projectExactCommandsTokensOf(commandOf(call.input), ctx, subject) : undefined;
 		const projectExactVerbatim =
 			projectExactAllowed && projectExactCommandsTokens === undefined ? projectVerbatimOf(commandOf(call.input)) : undefined;
@@ -2112,13 +1818,16 @@ export default function keeperExtension(
 			projectReadGrantLabel:
 				grantDirs === undefined || !offerProjectRead(call, grantDirs, ctx, subject) ? undefined : projectReadGrantLabel(grantDirs),
 			fetchGrantLabel: hostGrant === undefined ? undefined : fetchGrantLabel(hostGrant),
-			projectFetchGrantLabel: hostGrant === undefined || !config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),
+			projectFetchGrantLabel:
+				hostGrant === undefined || !settingsState.config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),
 			gitGrantLabel: gitRoots === undefined ? undefined : gitGrantLabel(gitRoots),
 			runGrantLabel: runDirs === undefined ? undefined : runGrantLabel(runDirs),
 			secretGrant: secretKey !== undefined,
 			toolGrantLabel: toolOffer === undefined ? undefined : toolGrantLabel(toolOffer.key, toolOffer.risky, subject.child),
 			projectToolGrantLabel:
-				toolOffer === undefined || !config.projectCommandApprovals ? undefined : projectToolGrantLabel(toolOffer.key, toolOffer.risky),
+				toolOffer === undefined || !settingsState.config.projectCommandApprovals
+					? undefined
+					: projectToolGrantLabel(toolOffer.key, toolOffer.risky),
 			hasLadder: ladder !== undefined,
 			child: subject.child,
 			// a background child's reply carries no text back, so there is nowhere for feedback to go
@@ -2218,7 +1927,7 @@ export default function keeperExtension(
 		if ((choice === ALLOW_EDITS || choice === ALLOW_EDITS_SHARED) && primary.includes(choice)) {
 			report("allow-edits", { grant: { kind: "edits" } });
 			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("edits"), () => {
-				sessionEdits = true;
+				grantState.edits = true;
 				syncGrants();
 			});
 			refreshStatus(ctx);
@@ -2231,7 +1940,7 @@ export default function keeperExtension(
 		if ((choice === ALLOW_LOOP_GLOBS || choice === ALLOW_LOOP_GLOBS_SHARED) && primary.includes(choice)) {
 			report("remember-session", { remembered: "loops over globs", scope: "session", grant: { kind: "loop-globs" } });
 			shareGrant(relay?.grantLoopGlobs === undefined ? undefined : () => relay.grantLoopGlobs?.(), () => {
-				grants.allowLoopGlobs();
+				grantState.grants.allowLoopGlobs();
 				syncGrants();
 			});
 			ui.notify(
@@ -2243,7 +1952,7 @@ export default function keeperExtension(
 		if ((choice === ALLOW_PYTHON_WHILE || choice === ALLOW_PYTHON_WHILE_SHARED) && primary.includes(choice)) {
 			report("remember-session", { remembered: "python while loops", scope: "session", grant: { kind: "python-while" } });
 			shareGrant(relay?.grantPythonWhile === undefined ? undefined : () => relay.grantPythonWhile?.(), () => {
-				grants.allowPythonWhile();
+				grantState.grants.allowPythonWhile();
 				syncGrants();
 			});
 			ui.notify(
@@ -2260,7 +1969,7 @@ export default function keeperExtension(
 		if (choice === ALLOW_OUTSIDE_READS) {
 			report("outside-reads", { grant: { kind: "outside-reads" } });
 			shareGrant(relay === undefined ? undefined : () => relay.setSessionFlag("outsideReads"), () => {
-				grants.allowOutsideReads();
+				grantState.grants.allowOutsideReads();
 				syncGrants();
 			});
 			ui.notify("Reads outside the working directory allowed for this session. Secrets still ask.", "info");
@@ -2275,7 +1984,7 @@ export default function keeperExtension(
 			);
 			return undefined;
 		}
-		if (grantDirs !== undefined && config.projectReadApprovals && choice === projectReadGrantLabel(grantDirs)) {
+		if (grantDirs !== undefined && settingsState.config.projectReadApprovals && choice === projectReadGrantLabel(grantDirs)) {
 			report("project-read-approvals");
 			saveReadDirsToProject(subject, ui, grantDirs);
 			return undefined;
@@ -2291,7 +2000,7 @@ export default function keeperExtension(
 			);
 			return undefined;
 		}
-		if (hostGrant !== undefined && config.projectCommandApprovals && choice === projectFetchGrantLabel(hostGrant)) {
+		if (hostGrant !== undefined && settingsState.config.projectCommandApprovals && choice === projectFetchGrantLabel(hostGrant)) {
 			report("project-fetch-hosts");
 			saveFetchHostsToProject(subject, ui, hostGrant);
 			return undefined;
@@ -2343,7 +2052,11 @@ export default function keeperExtension(
 			);
 			return undefined;
 		}
-		if (toolOffer !== undefined && config.projectCommandApprovals && choice === projectToolGrantLabel(toolOffer.key, toolOffer.risky)) {
+		if (
+			toolOffer !== undefined &&
+			settingsState.config.projectCommandApprovals &&
+			choice === projectToolGrantLabel(toolOffer.key, toolOffer.risky)
+		) {
 			report("remember-project", { remembered: toolOffer.key, scope: "project" });
 			saveToolToProject(subject, ui, toolOffer.key, relay);
 			return undefined;
@@ -2416,13 +2129,13 @@ export default function keeperExtension(
 		// No, Esc, or aborted
 		report("reject");
 		// a background child's No ends that call only: it has no run of the parent's to stop
-		if (subject.remote === undefined) rejectedThisRun = true;
+		if (subject.remote === undefined) runState.rejectedThisRun = true;
 		return deny(rejectionReason(description, subject.child), true);
 	}
 
 	function rememberVerbatim(command: string): void {
 		const key = verbatimKey(command);
-		grants.addVerbatim(key);
+		grantState.grants.addVerbatim(key);
 	}
 
 	function rememberForSession(patterns: readonly Pattern[]): void {
@@ -2431,7 +2144,7 @@ export default function keeperExtension(
 		const relay = childMode !== undefined ? findUiRelay() : undefined;
 		shareGrant(relay === undefined ? undefined : () => relay.rememberSession(patterns), () => {
 			for (const p of patterns) {
-				grants.addPattern(p.tokens, p.exact);
+				grantState.grants.addPattern(p.tokens, p.exact);
 			}
 			syncGrants();
 		});
@@ -2445,16 +2158,16 @@ export default function keeperExtension(
 			{
 				label,
 				badge: label,
-				prefixes: shared === undefined ? grants.prefixes : [...grants.prefixes, ...shared.prefixes],
-				exact: shared === undefined ? grants.exact : [...grants.exact, ...shared.exact],
+				prefixes: shared === undefined ? grantState.grants.prefixes : [...grantState.grants.prefixes, ...shared.prefixes],
+				exact: shared === undefined ? grantState.grants.exact : [...grantState.grants.exact, ...shared.exact],
 			},
 		];
 		if (subject.mode === "default") {
 			const { allow } = syncProject(subject).permissions;
 			sources.push({ label: "allowed in this project", badge: "allowed by project rule", prefixes: allow.prefixes, exact: allow.exact });
-			if (commandGrant !== undefined && subject.remote === undefined) {
+			if (runState.commandGrant !== undefined && subject.remote === undefined) {
 				const granted = grantPatterns();
-				const named = `allowed by /${commandGrant.name}`;
+				const named = `allowed by /${runState.commandGrant.name}`;
 				sources.push({ label: named, badge: named, ...granted });
 			}
 		}
@@ -2465,7 +2178,7 @@ export default function keeperExtension(
 	function allowNote(call: ToolCall, decision: Decision, ctx: ExtensionContext): string | undefined {
 		if (call.toolName === "bash" && decision.rule?.match === "rememberedVerbatim") {
 			// the session list and the project's BashExact entries share this matcher: say which one
-			return grants.verbatim.includes(verbatimKey(commandOf(call.input)))
+			return grantState.grants.verbatim.includes(verbatimKey(commandOf(call.input)))
 				? "allowed for this session: exact command"
 				: "allowed by this project's exact-command rule";
 		}
@@ -2510,13 +2223,6 @@ export default function keeperExtension(
 		return effects?.includes("write") === true && deriveCommandPrefixes(command, pc) === undefined;
 	}
 
-	/** The exact command text for a project `BashExact(...)` rule, when the file can hold it (no control characters); undefined otherwise. */
-	function projectVerbatimOf(command: string): string | undefined {
-		const key = verbatimKey(command);
-		const parsed = parseVerbatim(verbatimRuleFor(key));
-		return parsed === undefined || "error" in parsed ? undefined : key;
-	}
-
 	/**
 	 * Write `BashExact(<command text>)` to the project file and tell the user.
 	 * Like saveToProject: if the file holds unreviewed rules, or the write
@@ -2526,7 +2232,7 @@ export default function keeperExtension(
 		const { loaded } = syncProject(where);
 		try {
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", [verbatimRuleFor(command)], allowActive(loaded) ? loaded.hash : undefined);
-			projectState = undefined;
+			projectRulesState.state = undefined;
 			if (saved.trusted) {
 				ui.notify(`Saved to ${RULES_FILE} as this exact text, character for character (default mode only; /permissions lists it)`, "info");
 			} else {
@@ -2556,7 +2262,7 @@ export default function keeperExtension(
 		try {
 			const entries = patterns.map((p) => (p.exact ? exactRuleFor(p.tokens) : ruleFor(p.tokens)));
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", entries, allowActive(loaded) ? loaded.hash : undefined);
-			projectState = undefined;
+			projectRulesState.state = undefined;
 			if (saved.trusted) {
 				ui.notify(`Saved to ${RULES_FILE}: ${names} (default mode only; /permissions lists them)`, "info");
 			} else {
@@ -2581,7 +2287,7 @@ export default function keeperExtension(
 		const shown = dirs.map((d) => sanitizeForTerminal(`${d}/`)).join(", ");
 		try {
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", dirs.map(readDirRuleFor), allowActive(loaded) ? loaded.hash : undefined);
-			projectState = undefined;
+			projectRulesState.state = undefined;
 			if (saved.trusted) {
 				ui.notify(`Saved to ${RULES_FILE}: reads from ${shown}. Secrets still ask; /permissions lists and removes it.`, "info");
 			} else {
@@ -2609,7 +2315,7 @@ export default function keeperExtension(
 			shareGrant(relay?.grantTool === undefined ? undefined : () => relay.grantTool?.(key), () => addToolGrant(key));
 		try {
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", [key], allowActive(loaded) ? loaded.hash : undefined);
-			projectState = undefined;
+			projectRulesState.state = undefined;
 			if (saved.trusted) {
 				ui.notify(`Saved to ${RULES_FILE}: ${key}; /permissions lists and removes it.`, "info");
 			} else {
@@ -2633,7 +2339,7 @@ export default function keeperExtension(
 		const shown = hosts.map((h) => sanitizeForTerminal(h)).join(", ");
 		try {
 			const saved = saveRules(where.cwd, getAgentDir(), "allow", hosts.map(fetchRuleFor), allowActive(loaded) ? loaded.hash : undefined);
-			projectState = undefined;
+			projectRulesState.state = undefined;
 			if (saved.trusted) {
 				ui.notify(`Saved to ${RULES_FILE}: fetches from ${shown}; /permissions lists and removes it.`, "info");
 			} else {
@@ -2723,12 +2429,6 @@ export default function keeperExtension(
 		return `The user rejected "${description}". Stop and wait for the user's instructions.`;
 	}
 
-	/** True when the input is an unlocked bash call object with a command. */
-	function rewritableBashInput(input: unknown): boolean {
-		const command = (input as { command?: unknown } | undefined)?.command;
-		return typeof command === "string" && Object.isExtensible(input);
-	}
-
 	const judgeToolCall = async (event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallBlock | undefined> => {
 		const call: ToolCall = { toolName: event.toolName, input: event.input };
 		const decideAt = performance.now();
@@ -2741,7 +2441,7 @@ export default function keeperExtension(
 		const decision: Decision = lockedOut
 			? { action: "deny", rule: { tools: [call.toolName], match: "childCwdLocked", action: "deny" } }
 			: decided;
-		logDecision(pi, "decide", event.toolCallId, call, currentMode, decision, performance.now() - decideAt);
+		logDecision(pi, "decide", event.toolCallId, call, modeState.current, decision, performance.now() - decideAt);
 		if (lockedOut) {
 			return deny(
 				`"${describe(call)}" is denied: you are locked — ${locked}. Do not retry it or probe another tool or path. Report this, and ask the parent to relaunch you inside its project (contact_supervisor, reason "need_decision", if it is available).`,
@@ -2753,18 +2453,18 @@ export default function keeperExtension(
 			return;
 		}
 		if (decision.action === "deny") {
-			if (ctx.hasUI) ctx.ui.notify(sanitizeForTerminal(`Blocked in ${currentMode}: ${describe(call)}`), "warning");
+			if (ctx.hasUI) ctx.ui.notify(sanitizeForTerminal(`Blocked in ${modeState.current}: ${describe(call)}`), "warning");
 			return deny(denyReason(call, decision), decision.rule?.match === "privilegedBash");
 		}
 
 		// Serialize dialogs; re-decide after waiting (an earlier answer may
 		// have switched mode or remembered a command).
-		const run = dialogQueue.then(async () => {
+		const run = dialogsState.queue.then(async () => {
 			const redecideAt = performance.now();
 			const current = decide(call, ctx);
 			const redecideMs = performance.now() - redecideAt;
 			if (current.action !== decision.action || current.rule?.match !== decision.rule?.match) {
-				logDecision(pi, "redecide", event.toolCallId, call, currentMode, current, redecideMs);
+				logDecision(pi, "redecide", event.toolCallId, call, modeState.current, current, redecideMs);
 			}
 			if (current.action === "allow") {
 				const note = allowNote(call, current, ctx);
@@ -2773,11 +2473,11 @@ export default function keeperExtension(
 			}
 			if (current.action === "deny") return deny(denyReason(call, current), current.rule?.match === "privilegedBash");
 			// No stops the turn: parallel calls queued behind it get no dialog
-			if (rejectedThisRun) {
+			if (runState.rejectedThisRun) {
 				logChoice(pi, {
 					toolCallId: event.toolCallId,
 					tool: call.toolName,
-					mode: currentMode,
+					mode: modeState.current,
 					target: targetOf(call),
 					matcher: current.rule?.match ?? null,
 					options: { primary: [], secondary: [] },
@@ -2791,15 +2491,15 @@ export default function keeperExtension(
 			// latency; it is applied only after approval. The rules and the
 			// dialog itself saw the original command — what the user approved.
 			const rewrite =
-				rewriter !== null && call.toolName === "bash" && rewritableBashInput(event.input)
-					? rewriter.rewrite(commandOf(call.input), ctx.signal).catch(() => null)
+				crossSession.rewriter !== null && call.toolName === "bash" && rewritableBashInput(event.input)
+					? crossSession.rewriter.rewrite(commandOf(call.input), ctx.signal).catch(() => null)
 					: null;
 			// Inside the dialog lock, a parallel call (a child's, relayed here) may have just been granted
 			// for this session or project: judge again, and skip the dialog when it is now allowed.
 			const recheck = (): boolean => {
 				const again = decide(call, ctx);
 				if (again.action !== "allow") return false;
-				logDecision(pi, "redecide", event.toolCallId, call, currentMode, again);
+				logDecision(pi, "redecide", event.toolCallId, call, modeState.current, again);
 				return true;
 			};
 			const verdict = await ask(call, current, ctx, event.toolCallId, undefined, recheck);
@@ -2823,12 +2523,9 @@ export default function keeperExtension(
 			}
 			return verdict;
 		});
-		dialogQueue = run.catch(() => undefined);
+		dialogsState.queue = run.catch(() => undefined);
 		return run;
 	};
-
-	/** Temp entries a call was about to create, by call id, until it has run. */
-	const creating = new Map<string, readonly string[]>();
 
 	/** Remember the temp entries an allowed call is about to create, so auto keeps writing there. */
 	function rememberTempEntries(call: ToolCall, ctx: ExtensionContext, toolCallId: string): void {
@@ -2839,17 +2536,14 @@ export default function keeperExtension(
 		const program = call.toolName === "bash" ? programOf(commandOf(call.input), paths, true) : undefined;
 		const names = newTempEntries(program?.text, path, paths);
 		if (names.length === 0) return;
-		for (const name of names) grants.addTempEntry(name);
-		creating.set(toolCallId, names);
+		for (const name of names) grantState.grants.addTempEntry(name);
+		callsState.creating.set(toolCallId, names);
 		syncGrants();
 	}
 
-	/** Calls that may still be running: where each may write (undefined: anywhere), and the directories its analyzed python loads from. */
-	const running = new Map<string, { writes: readonly (string | undefined)[]; modules: readonly string[] }>();
-
 	function rememberRunning(call: ToolCall, ctx: ExtensionContext, toolCallId: string): void {
 		const entry = runningEntry(call, ctx);
-		if (entry.writes.length > 0 || entry.modules.length > 0) running.set(toolCallId, entry);
+		if (entry.writes.length > 0 || entry.modules.length > 0) callsState.running.set(toolCallId, entry);
 	}
 
 	function runningEntry(call: ToolCall, ctx: ExtensionContext): { writes: readonly (string | undefined)[]; modules: readonly string[] } {
@@ -2863,33 +2557,37 @@ export default function keeperExtension(
 
 	/** Parallel calls are all judged before any of them runs: a write into what an analyzed script loads is not a free one. */
 	function writesUnderRunningScript(call: ToolCall, ctx: ExtensionContext): boolean {
-		const modules = [...running.values()].flatMap((entry) => entry.modules);
+		const modules = [...callsState.running.values()].flatMap((entry) => entry.modules);
 		if (modules.length === 0) return false;
 		return runningEntry(call, ctx).writes.some((path) => path === undefined || modules.some((dir) => path.startsWith(`${dir}/`)));
 	}
 
 	for (const event of ["tool_execution_end", "tool_result"] as const)
-		(pi.on as (name: string, fn: (e: { toolCallId: string }) => undefined) => void)(event, (e) => void running.delete(e.toolCallId));
-	pi.on("turn_end", () => running.clear());
+		(pi.on as (name: string, fn: (e: { toolCallId: string }) => undefined) => void)(
+			event,
+			(e) => void callsState.running.delete(e.toolCallId),
+		);
+	pi.on("turn_end", () => callsState.running.clear());
 
 	// a call that was blocked or aborted never ran and gets no tool_result: drop what it was going to create,
 	// unless another call still waiting names it too. After a tool_result there is nothing left to do here.
 	pi.on("tool_execution_end", (event) => {
-		const names = creating.get(event.toolCallId);
+		const names = callsState.creating.get(event.toolCallId);
 		if (names === undefined) return;
-		creating.delete(event.toolCallId);
-		const waiting = new Set([...creating.values()].flat());
+		callsState.creating.delete(event.toolCallId);
+		const waiting = new Set([...callsState.creating.values()].flat());
 		// a bare name is unsettled; one bound to a file by an earlier call stays
-		for (const name of names) if (!waiting.has(name) && grants.tempEntries.includes(name)) grants.settleTempEntry(name, undefined);
+		for (const name of names)
+			if (!waiting.has(name) && grantState.grants.tempEntries.includes(name)) grantState.grants.settleTempEntry(name, undefined);
 		syncGrants();
 	});
 
 	// once it has run: bind each entry to the file it made, so a later file of the same name is not the session's
 	pi.on("tool_result", (event) => {
-		const names = creating.get(event.toolCallId);
+		const names = callsState.creating.get(event.toolCallId);
 		if (names === undefined) return undefined;
-		creating.delete(event.toolCallId);
-		for (const name of names) grants.settleTempEntry(name, tempIdentity(name));
+		callsState.creating.delete(event.toolCallId);
+		for (const name of names) grantState.grants.settleTempEntry(name, tempIdentity(name));
 		syncGrants();
 		return undefined;
 	});
@@ -2921,7 +2619,7 @@ export default function keeperExtension(
 		dim: (text: string) => string = (text) => text;
 		render(width: number): string[] {
 			const lines = this.inner.render(width);
-			const note = callNotes.get(this.toolCallId);
+			const note = callsState.callNotes.get(this.toolCallId);
 			return note === undefined ? lines : [...lines, truncateToWidth(this.dim(`  ${note}`), width)];
 		}
 		invalidate(): void {
@@ -3032,8 +2730,8 @@ export default function keeperExtension(
 				...(extra.terminate === true ? { terminate: true } : {}),
 			});
 
-			if (currentMode !== "plan" || planFilePath === undefined) return result(NOT_IN_PLAN_MODE, true);
-			const planFile = planFilePath;
+			if (modeState.current !== "plan" || modeState.planFilePath === undefined) return result(NOT_IN_PLAN_MODE, true);
+			const planFile = modeState.planFilePath;
 			let plan = "";
 			try {
 				plan = readFileSync(planFile, "utf8").trim();
@@ -3103,7 +2801,7 @@ export default function keeperExtension(
 					// announce: false — the superseded result below tells the model, like the approve path.
 					switchMode(nextMode(), ctx, { announce: false });
 					// refused (a subagent child's mode is fixed): back to the review, draft and row intact
-					if (currentMode === "plan") {
+					if (modeState.current === "plan") {
 						draft = choice.feedback;
 						row = choice.row;
 						continue;
@@ -3131,9 +2829,9 @@ export default function keeperExtension(
 			}
 
 			// the mode may have been switched while the selector was open: do not undo that
-			if (currentMode !== "plan") {
+			if (modeState.current !== "plan") {
 				return result(
-					`The mode changed to ${currentMode} while the plan was being reviewed, so the plan was neither approved nor rejected. Do not call ${EXIT_PLAN_TOOL} again. Follow the ${currentMode} mode instructions and continue the user's task; the plan file is ${planFile}.`,
+					`The mode changed to ${modeState.current} while the plan was being reviewed, so the plan was neither approved nor rejected. Do not call ${EXIT_PLAN_TOOL} again. Follow the ${modeState.current} mode instructions and continue the user's task; the plan file is ${planFile}.`,
 					false,
 					snapshot("superseded"),
 				);
@@ -3232,7 +2930,7 @@ export default function keeperExtension(
 	async function selectMode(ctx: ExtensionContext): Promise<void> {
 		if (!ctx.hasUI) {
 			const { loaded } = syncProject(ctx);
-			const lines = [`Current mode: ${MODES[currentMode].badge}`];
+			const lines = [`Current mode: ${MODES[modeState.current].badge}`];
 			if (loaded.exists) {
 				const { allow, ask, deny, readDirs, fetchHosts, allowVerbatim, allowTools, askTools, denyTools } = loaded.rules;
 				const state =
@@ -3240,7 +2938,7 @@ export default function keeperExtension(
 						? ""
 						: allowActive(loaded)
 							? " (loaded)"
-							: ignoredKey === keyOf(loaded)
+							: projectRulesState.ignoredKey === keyOf(loaded)
 								? " (ignored this session)"
 								: " (awaiting review)";
 				lines.push(
@@ -3255,10 +2953,11 @@ export default function keeperExtension(
 				}
 			}
 			const session = [
-				...grants.prefixes.map((tokens) => patternText({ tokens, exact: false })),
-				...grants.exact.map((tokens) => patternText({ tokens, exact: true })),
+				...grantState.grants.prefixes.map((tokens) => patternText({ tokens, exact: false })),
+				...grantState.grants.exact.map((tokens) => patternText({ tokens, exact: true })),
 			];
-			if (grants.verbatim.length > 0) session.push(`${grants.verbatim.length} exact command${grants.verbatim.length === 1 ? "" : "s"}`);
+			if (grantState.grants.verbatim.length > 0)
+				session.push(`${grantState.grants.verbatim.length} exact command${grantState.grants.verbatim.length === 1 ? "" : "s"}`);
 			if (session.length > 0) lines.push(`Session rules: ${session.join(", ")}`);
 			lines.push("/permissions lists, removes and adds rules");
 			lines.push(`Usage: /mode [${MODE_CYCLE.join("|")}]`);
@@ -3273,9 +2972,9 @@ export default function keeperExtension(
 					badge: MODES[m].badge,
 					color: MODES[m].color,
 					description: MODES[m].description,
-					current: m === currentMode,
+					current: m === modeState.current,
 				})),
-				`Current mode: ${MODES[currentMode].icon} ${MODES[currentMode].badge}\nPick a mode (Esc keeps it)`,
+				`Current mode: ${MODES[modeState.current].icon} ${MODES[modeState.current].badge}\nPick a mode (Esc keeps it)`,
 				ctx.signal,
 				(data) => runModeShortcut(data, ctx),
 			),
@@ -3286,25 +2985,28 @@ export default function keeperExtension(
 
 	/** `/plan` while planning: the plan file's path and content. */
 	function showPlan(ctx: ExtensionContext): void {
-		if (planFilePath === undefined || !hasContent(planFilePath)) {
-			ctx.ui.notify(sanitizeForTerminal(`No plan yet. Plan file: ${planFilePath ?? "(none)"}`), "info");
+		if (modeState.planFilePath === undefined || !hasContent(modeState.planFilePath)) {
+			ctx.ui.notify(sanitizeForTerminal(`No plan yet. Plan file: ${modeState.planFilePath ?? "(none)"}`), "info");
 			return;
 		}
-		ctx.ui.notify(sanitizeForTerminal(`Plan file: ${planFilePath}\n\n${readFileSync(planFilePath, "utf8").trim()}`), "info");
+		ctx.ui.notify(
+			sanitizeForTerminal(`Plan file: ${modeState.planFilePath}\n\n${readFileSync(modeState.planFilePath, "utf8").trim()}`),
+			"info",
+		);
 	}
 
 	/** `/plan open`: edit the plan file in pi's editor (any mode); changed text is written back. */
 	async function openPlan(ctx: ExtensionContext): Promise<void> {
-		if (planFilePath === undefined || !existsSync(planFilePath)) {
+		if (modeState.planFilePath === undefined || !existsSync(modeState.planFilePath)) {
 			ctx.ui.notify("No plan file in this session", "info");
 			return;
 		}
-		const plan = readFileSync(planFilePath, "utf8");
+		const plan = readFileSync(modeState.planFilePath, "utf8");
 		const revised = await userDialog(ctx, () => ctx.ui.editor("Edit plan", plan));
 		// the external editor strips a trailing newline: compare without it
 		if (revised === undefined || revised.trimEnd() === plan.trimEnd()) return;
 		try {
-			writeFileSync(planFilePath, `${revised.trim()}\n`);
+			writeFileSync(modeState.planFilePath, `${revised.trim()}\n`);
 			ctx.ui.notify("Plan updated", "info");
 		} catch (error) {
 			ctx.ui.notify(`Could not save the edited plan: ${(error as Error).message}`, "error");
@@ -3315,9 +3017,9 @@ export default function keeperExtension(
 		pi.registerCommand("approvals", {
 			description: "Open the permission asks that background subagents are waiting on",
 			handler: async (_args, ctx) => {
-				askCtx = ctx;
-				askServer?.tick(); // pick up what arrived since the last poll
-				if ((askServer?.openNow() ?? 0) === 0) ctx.ui.notify("No background approvals waiting.", "info");
+				asksState.ctx = ctx;
+				asksState.server?.tick(); // pick up what arrived since the last poll
+				if ((asksState.server?.openNow() ?? 0) === 0) ctx.ui.notify("No background approvals waiting.", "info");
 			},
 		});
 	}
@@ -3332,14 +3034,12 @@ export default function keeperExtension(
 				return;
 			}
 			if (text === "open") return openPlan(ctx);
-			if (text === "" && currentMode === "plan") return showPlan(ctx);
+			if (text === "" && modeState.current === "plan") return showPlan(ctx);
 			switchMode("plan", ctx);
 			// busy agent: queue as a follow-up instead of failing
 			if (text !== "") pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
 		},
 	});
-
-	const LISTS: readonly RuleList[] = ["allow", "ask", "deny"];
 
 	// The rulebook (rulebook.ts): behaviour rules that fire on the model's finished
 	// answer. Read-only, so it lists and explains; permission rules are /permissions.
@@ -3347,7 +3047,7 @@ export default function keeperExtension(
 		description: "List the rulebook rules (behaviour rules that fire on a bad answer) and their fires; /rules <name> shows one",
 		getArgumentCompletions: (prefix) => {
 			const wanted = prefix.trim().toLowerCase();
-			const book = childMode === undefined ? syncRulebook({ cwd: sessionCwd ?? process.cwd() }) : undefined;
+			const book = childMode === undefined ? syncRulebook({ cwd: publicationState.cwd ?? process.cwd() }) : undefined;
 			const items = (book?.rules ?? [])
 				.filter((rule) => rule.name.toLowerCase().startsWith(wanted))
 				.map((rule) => ({ value: rule.name, label: rule.name, description: rule.description }));
@@ -3359,7 +3059,7 @@ export default function keeperExtension(
 			const wanted = args.trim().toLowerCase();
 			const stored = ruleFireCounts(getAgentDir(), ctx.cwd);
 			const lifetime = new Map(book.rules.map((r) => [r.name, (r.kind === "user" ? stored.user : stored.project)[r.name] ?? 0]));
-			const fires = (name: string): string => fireText(lifetime.get(name) ?? 0, firedRules.has(name));
+			const fires = (name: string): string => fireText(lifetime.get(name) ?? 0, rulebookState.fired.has(name));
 			if (wanted !== "") {
 				const rule = book.rules.find((r) => r.name.toLowerCase() === wanted);
 				if (rule === undefined) {
@@ -3399,7 +3099,7 @@ export default function keeperExtension(
 				return;
 			}
 			// a TUI gets the coloured view (rules-view.ts); anything else the plain listing
-			const view = { rules: book.rules, untrusted: book.untrusted, problems: book.problems, fired: firedRules, lifetime };
+			const view = { rules: book.rules, untrusted: book.untrusted, problems: book.problems, fired: rulebookState.fired, lifetime };
 			if (ctx.mode === "tui") {
 				await rulesPanel(ctx, view);
 				return;
@@ -3408,44 +3108,25 @@ export default function keeperExtension(
 		},
 	});
 
-	/** One line per rule and flag, with what removing it does. */
-	interface PermissionEntry {
-		label: string;
-		/** The confirmation's title when `label` is cut short. */
-		detail?: string;
-		remove: () => void;
-	}
-
-	/** The select hands back only the picked text, so entries that read the same are numbered. */
-	function distinctLabels(labels: readonly string[]): string[] {
-		const taken = new Set<string>();
-		return labels.map((label) => {
-			let distinct = label;
-			for (let n = 2; taken.has(distinct); n++) distinct = `${label} #${n}`;
-			taken.add(distinct);
-			return distinct;
-		});
-	}
-
 	function permissionEntries(ctx: ExtensionContext): PermissionEntry[] {
 		const entries: PermissionEntry[] = [];
 		for (const exact of [false, true]) {
-			for (const tokens of [...(exact ? grants.exact : grants.prefixes)]) {
+			for (const tokens of [...(exact ? grantState.grants.exact : grantState.grants.prefixes)]) {
 				entries.push({
 					label: `[session] ${patternText({ tokens, exact })}`,
-					remove: () => grants.removePattern(tokens, exact),
+					remove: () => grantState.grants.removePattern(tokens, exact),
 				});
 			}
 		}
-		for (const key of [...grants.verbatim]) {
+		for (const key of [...grantState.grants.verbatim]) {
 			entries.push({
 				label: `[session] exact command: ${sanitizeForTerminal(key.length > 100 ? `${key.slice(0, 100)}\u2026` : key)}`,
 				...(key.length > 100 ? { detail: `[session] exact command: ${key}` } : {}),
-				remove: () => grants.removeVerbatim(key),
+				remove: () => grantState.grants.removeVerbatim(key),
 			});
 		}
-		if (commandGrant !== undefined) {
-			const grant = commandGrant;
+		if (runState.commandGrant !== undefined) {
+			const grant = runState.commandGrant;
 			for (const rule of [...grant.rules]) {
 				entries.push({
 					label: `[command /${grant.name}] ${patternString(rule.tokens, rule.exact)} (this run only)`,
@@ -3455,108 +3136,108 @@ export default function keeperExtension(
 				});
 			}
 		}
-		if (sessionEdits) {
+		if (grantState.edits) {
 			entries.push({
 				label: "[session] edits in the working directory allowed (default mode)",
 				remove: () => {
-					sessionEdits = false;
+					grantState.edits = false;
 					syncGrants();
 					refreshStatus(ctx);
 				},
 			});
 		}
-		for (const dir of [...grants.outsideReadDirs]) {
+		for (const dir of [...grantState.grants.outsideReadDirs]) {
 			entries.push({
 				label: `[session] reads from ${sanitizeForTerminal(dir)}/ allowed`,
 				remove: () => {
-					grants.removeReadDir(dir);
+					grantState.grants.removeReadDir(dir);
 					syncGrants();
 				},
 			});
 		}
-		for (const host of [...grants.fetchHosts]) {
+		for (const host of [...grantState.grants.fetchHosts]) {
 			entries.push({
 				label: `[session] fetches from ${sanitizeForTerminal(host)} allowed`,
 				remove: () => {
-					grants.removeFetchHost(host);
+					grantState.grants.removeFetchHost(host);
 					syncGrants();
 				},
 			});
 		}
-		for (const key of [...grants.secretCalls]) {
+		for (const key of [...grantState.grants.secretCalls]) {
 			const { what, where } = secretCallLabel(key);
 			const shown = sanitizeForTerminal(what);
 			entries.push({
 				label: `[session] secret allowed for: ${shown.length > 120 ? `${shown.slice(0, 120)}\u2026` : shown}${sanitizeForTerminal(where)}`,
 				...(shown.length > 120 ? { detail: `[session] secret allowed for: ${what}${where}` } : {}),
 				remove: () => {
-					grants.removeSecretCall(key);
+					grantState.grants.removeSecretCall(key);
 					syncGrants();
 				},
 			});
 		}
-		for (const dir of [...grants.runDirs]) {
+		for (const dir of [...grantState.grants.runDirs]) {
 			entries.push({
 				label: `[session] work in ${sanitizeForTerminal(dir)}/ allowed`,
 				remove: () => {
-					grants.removeRunDir(dir);
+					grantState.grants.removeRunDir(dir);
 					syncGrants();
 				},
 			});
 		}
-		for (const repo of [...grants.gitRepos]) {
+		for (const repo of [...grantState.grants.gitRepos]) {
 			entries.push({
 				label: `[session] git in ${sanitizeForTerminal(repo)}/ allowed`,
 				remove: () => {
-					grants.removeGitRepo(repo);
+					grantState.grants.removeGitRepo(repo);
 					syncGrants();
 				},
 			});
 		}
-		for (const key of [...grants.tools]) {
+		for (const key of [...grantState.grants.tools]) {
 			entries.push({
 				label: `[session] ${sanitizeForTerminal(key)} allowed`,
 				remove: () => {
-					grants.removeTool(key);
+					grantState.grants.removeTool(key);
 					syncGrants();
 				},
 			});
 		}
-		if (grants.loopGlobs) {
+		if (grantState.grants.loopGlobs) {
 			entries.push({
 				label: "[session] Loops over globs: allowed this session",
 				remove: () => {
-					grants.revokeLoopGlobs();
+					grantState.grants.revokeLoopGlobs();
 					syncGrants();
 				},
 			});
 		}
-		if (grants.pythonWhile) {
+		if (grantState.grants.pythonWhile) {
 			entries.push({
 				label: "[session] Python while loops: allowed this session",
 				remove: () => {
-					grants.revokePythonWhile();
+					grantState.grants.revokePythonWhile();
 					syncGrants();
 				},
 			});
 		}
-		if (grants.outsideReadsAllowed) {
+		if (grantState.grants.outsideReadsAllowed) {
 			entries.push({
 				label: "[session] reads outside the working directory allowed",
 				remove: () => {
-					grants.revokeOutsideReads();
+					grantState.grants.revokeOutsideReads();
 					syncGrants();
 				},
 			});
 		}
 		const { loaded } = syncProject(ctx);
-		const state = allowActive(loaded) ? "" : ignoredKey === keyOf(loaded) ? " (ignored)" : " (awaiting review)";
+		const state = allowActive(loaded) ? "" : projectRulesState.ignoredKey === keyOf(loaded) ? " (ignored)" : " (awaiting review)";
 		for (const rule of loaded.rules.fetchHosts) {
 			entries.push({
 				label: `[project allow] ${sanitizeForTerminal(rule.text)} (curl/wget GETs)${state}`,
 				remove: () => {
 					const result = removeRule(ctx.cwd, getAgentDir(), "allow", rule.text, allowActive(loaded) ? loaded.hash : undefined);
-					projectState = undefined;
+					projectRulesState.state = undefined;
 					if (!result.removed) ctx.ui.notify(`${rule.text} is no longer in ${RULES_FILE}`, "warning");
 				},
 			});
@@ -3571,7 +3252,7 @@ export default function keeperExtension(
 					label: `[project ${list}] ${sanitizeForTerminal(rule.text)} (tool)${list === "allow" ? state : ""}`,
 					remove: () => {
 						const result = removeRule(ctx.cwd, getAgentDir(), list, rule.text, allowActive(loaded) ? loaded.hash : undefined);
-						projectState = undefined;
+						projectRulesState.state = undefined;
 						if (!result.removed) ctx.ui.notify(`${rule.text} is no longer in ${RULES_FILE}`, "warning");
 					},
 				});
@@ -3582,7 +3263,7 @@ export default function keeperExtension(
 				label: `[project allow] ${sanitizeForTerminal(rule.text)} (exact text)${state}`,
 				remove: () => {
 					const result = removeRule(ctx.cwd, getAgentDir(), "allow", rule.text, allowActive(loaded) ? loaded.hash : undefined);
-					projectState = undefined;
+					projectRulesState.state = undefined;
 					if (!result.removed) ctx.ui.notify(`${rule.text} is no longer in ${RULES_FILE}`, "warning");
 				},
 			});
@@ -3592,7 +3273,7 @@ export default function keeperExtension(
 				label: `[project allow] ${rule.text} (reads; secrets still ask)${state}`,
 				remove: () => {
 					const result = removeRule(ctx.cwd, getAgentDir(), "allow", rule.text, allowActive(loaded) ? loaded.hash : undefined);
-					projectState = undefined;
+					projectRulesState.state = undefined;
 					if (!result.removed) ctx.ui.notify(`${rule.text} is no longer in ${RULES_FILE}`, "warning");
 				},
 			});
@@ -3603,7 +3284,7 @@ export default function keeperExtension(
 					label: `[project ${list}] ${rule.text}${list === "allow" ? state : ""}`,
 					remove: () => {
 						const result = removeRule(ctx.cwd, getAgentDir(), list, rule.text, allowActive(loaded) ? loaded.hash : undefined);
-						projectState = undefined;
+						projectRulesState.state = undefined;
 						if (!result.removed) ctx.ui.notify(`${rule.text} is no longer in ${RULES_FILE}`, "warning");
 						else if (!result.trusted)
 							ctx.ui.notify(
@@ -3633,7 +3314,7 @@ export default function keeperExtension(
 		const { loaded } = syncProject(ctx);
 		try {
 			const saved = saveRules(ctx.cwd, getAgentDir(), list, [parsed.text], allowActive(loaded) ? loaded.hash : undefined);
-			projectState = undefined;
+			projectRulesState.state = undefined;
 			const exactNote = parsed.exact ? " (matches only this exact command; end with ` *` for a prefix)" : "";
 			const trustNote = saved.trusted || list !== "allow" ? "" : "\nThe file holds unreviewed rules, so allow rules stay under review.";
 			ctx.ui.notify(
@@ -3712,82 +3393,18 @@ export default function keeperExtension(
 		},
 	});
 
-	/**
-	 * A setting `/keeper` manages: one entry per setting, so more can
-	 * be added by extending the table below. Values persist in
-	 * `<agent dir>/pi-keeper.json`. `kind` says how it is set: a
-	 * toggle (`on|off`), one of fixed choices, or a duration.
-	 */
-	type FlowSetting = {
-		/** Argument name: `/keeper <key> <value>`. */
-		readonly key: string;
-		/** The panel's left column: what the setting is, without its value. */
-		name(): string;
-		/** Selector line and headless listing, with the current value. */
-		label(): string;
-		/** What the setting does; shown in the selector and the headless listing. */
-		readonly summary: string;
-	} & (
-		| {
-				readonly kind: "toggle";
-				value(): boolean;
-				/** Persist and apply the value; an error message when it failed. */
-				set(value: boolean, ctx: ExtensionContext): string | undefined;
-		  }
-		| {
-				readonly kind: "choice";
-				readonly choices: readonly string[];
-				value(): string;
-				/** True while the value is the built-in default, so choosing that same value still saves it. */
-				unsaved?(): boolean;
-				set(value: string, ctx: ExtensionContext): string | undefined;
-		  }
-		| {
-				readonly kind: "duration";
-				/** Offered by completions and the selector, in the form the user may type (`5m`). */
-				readonly presets: readonly string[];
-				/** Accepted range, ms; typing anything outside it is an error, not a clamp. */
-				readonly min: number;
-				readonly max: number;
-				value(): number;
-				set(value: number, ctx: ExtensionContext): string | undefined;
-		  }
-	);
-
-	/** What can be typed after the key, for completions and usage lines. */
-	function settingValues(setting: FlowSetting): readonly string[] {
-		return setting.kind === "toggle" ? ["on", "off"] : setting.kind === "choice" ? setting.choices : setting.presets;
-	}
-
-	/** The usage text after the key: `<on|off>`, `<idle|always|badge>`, `<duration, e.g. 90s, 5m, 2m30s>`. */
-	function settingUsage(setting: FlowSetting): string {
-		return setting.kind === "duration"
-			? `<duration: ${formatDuration(setting.min)} to ${formatDuration(setting.max)}, e.g. 90s, 5m, 2m30s>`
-			: `<${settingValues(setting).join("|")}>`;
-	}
-
-	/** The mode flash's panel choices, and the one nearest to a value that was hand-edited into the file. */
-	const MODE_FLASH_CHOICES = ["off", "1s", "2s", "3s", "5s"] as const;
-	function modeFlashChoice(secs: number): string {
-		if (secs <= 0) return "off";
-		return MODE_FLASH_CHOICES.slice(1).reduce((best, choice) =>
-			Math.abs(Number.parseFloat(choice) - secs) < Math.abs(Number.parseFloat(best) - secs) ? choice : best,
-		);
-	}
 	function modeFlashNote(): string {
-		const secs = config.modeFlashSecs;
+		const secs = settingsState.config.modeFlashSecs;
 		return secs <= 0 ? "off" : `${secs} s`;
 	}
-
-	/** Whether pi-shell-highlight's highlighter is registered now (read at each use, so a later load counts). */
-	const highlighterLoaded = (): boolean => commandHighlighter() !== undefined;
 
 	/** The command color as the panel and the listings show it: the value in effect, and how it got there. */
 	function commandColorsNote(): string {
 		const loaded = highlighterLoaded();
-		if (config.commandColors === undefined) return loaded ? "shell-highlight (default)" : "dim (default; pi-shell-highlight not installed)";
-		if (config.commandColors === "shell-highlight" && !loaded) return "shell-highlight (not installed: using dim)";
-		return config.commandColors;
+		if (settingsState.config.commandColors === undefined)
+			return loaded ? "shell-highlight (default)" : "dim (default; pi-shell-highlight not installed)";
+		if (settingsState.config.commandColors === "shell-highlight" && !loaded) return "shell-highlight (not installed: using dim)";
+		return settingsState.config.commandColors;
 	}
 
 	/** pi-cc-extensions: pi lists its `/ccstyle` command (the fact the status check trusts most). */
@@ -3798,19 +3415,16 @@ export default function keeperExtension(
 		);
 	}
 
-	/** Once per session: the id of the session the pi-cc-extensions dialog was offered in. */
-	let ccPromptSession: string | undefined;
-
 	/**
 	 * Parent sessions with a UI, once per session: a dialog when pi-cc-extensions hides the plan
 	 * approval and nothing has fixed it. It takes the dialog lock, so it never replaces an open
 	 * permission dialog. Scheduled from session_start, so startup does not wait for the user.
 	 */
 	async function offerCcExtensionsFix(ctx: ExtensionContext): Promise<void> {
-		if (!config.ccExtensionsPrompt) return;
+		if (!settingsState.config.ccExtensionsPrompt) return;
 		const id = ctx.sessionManager.getSessionId();
-		if (ccPromptSession === id || ccExtensionsStatusNow() !== "needs-fix") return;
-		ccPromptSession = id;
+		if (settingsState.ccPromptSession === id || ccExtensionsStatusNow() !== "needs-fix") return;
+		settingsState.ccPromptSession = id;
 		const path = sanitizeForTerminal(ccSettingsPath(getAgentDir()));
 		const APPLY = `Apply the fix to ${path}`;
 		const EDITOR = "Put a prompt for the agent in the editor";
@@ -3836,7 +3450,7 @@ export default function keeperExtension(
 		} else if (picked === NEVER) {
 			const problem = saveConfig(getAgentDir(), { ccExtensionsPrompt: false });
 			if (problem !== undefined) ctx.ui.notify(sanitizeForTerminal(problem), "error");
-			else config = { ...config, ccExtensionsPrompt: false };
+			else settingsState.config = { ...settingsState.config, ccExtensionsPrompt: false };
 		}
 	}
 
@@ -3846,15 +3460,15 @@ export default function keeperExtension(
 			{
 				kind: "toggle",
 				key: "subagents-follow-auto",
-				value: () => config.subagentsFollowAuto,
+				value: () => settingsState.config.subagentsFollowAuto,
 				name: () => "Subagents follow auto mode",
-				label: () => `Subagents follow auto mode: ${config.subagentsFollowAuto ? "on" : "off"}`,
+				label: () => `Subagents follow auto mode: ${settingsState.config.subagentsFollowAuto ? "on" : "off"}`,
 				summary:
 					"On (default): when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In plan mode subagents are always read-only.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { subagentsFollowAuto: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, subagentsFollowAuto: value };
+					settingsState.config = { ...settingsState.config, subagentsFollowAuto: value };
 					syncBridge(ctx); // the next launch picks up the new child mode
 					return undefined;
 				},
@@ -3862,60 +3476,61 @@ export default function keeperExtension(
 			{
 				kind: "toggle",
 				key: "project-exact-commands",
-				value: () => config.projectExactCommands,
+				value: () => settingsState.config.projectExactCommands,
 				name: () => "Allow exact commands in project",
-				label: () => `Offer "always allow in this project" for exact commands: ${config.projectExactCommands ? "on" : "off"}`,
+				label: () => `Offer "always allow in this project" for exact commands: ${settingsState.config.projectExactCommands ? "on" : "off"}`,
 				summary:
 					'On: for a command no prefix can safely cover (an interpreter call such as `python3 x.py`), the dialog also offers "always allow" for that exact command, in the current project only, saved to .pi/settings.local.json. Off: such a command can be allowed for this session at most.',
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { projectExactCommands: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, projectExactCommands: value };
+					settingsState.config = { ...settingsState.config, projectExactCommands: value };
 					return undefined;
 				},
 			},
 			{
 				kind: "toggle",
 				key: "project-command-approvals",
-				value: () => config.projectCommandApprovals,
+				value: () => settingsState.config.projectCommandApprovals,
 				name: () => "Allow commands in project",
-				label: () => `Offer "always allow in this project" for commands: ${config.projectCommandApprovals ? "on" : "off"}`,
+				label: () => `Offer "always allow in this project" for commands: ${settingsState.config.projectCommandApprovals ? "on" : "off"}`,
 				summary:
 					"On: the command dialog also offers \"always allow\" for the command's prefix (for example `npm test *`) and for fetch hosts, in the current project only. It is saved to this project's .pi/settings.local.json; other projects still ask. Off: command approvals last for one call or this session.",
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { projectCommandApprovals: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, projectCommandApprovals: value };
+					settingsState.config = { ...settingsState.config, projectCommandApprovals: value };
 					return undefined;
 				},
 			},
 			{
 				kind: "toggle",
 				key: "project-read-approvals",
-				value: () => config.projectReadApprovals,
+				value: () => settingsState.config.projectReadApprovals,
 				name: () => "Allow read dirs in project",
-				label: () => `Offer "always allow in this project" for outside read directories: ${config.projectReadApprovals ? "on" : "off"}`,
+				label: () =>
+					`Offer "always allow in this project" for outside read directories: ${settingsState.config.projectReadApprovals ? "on" : "off"}`,
 				summary:
 					'Reads inside the current project never ask. On: when the agent reads a directory outside the project, the dialog also offers "always allow reading from that directory while working in this project", saved to this project\'s .pi/settings.local.json; other projects still ask, and secret files still ask. Off: an outside directory can be allowed once or for this session.',
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { projectReadApprovals: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, projectReadApprovals: value };
+					settingsState.config = { ...settingsState.config, projectReadApprovals: value };
 					return undefined;
 				},
 			},
 			{
 				kind: "toggle",
 				key: "background-asks",
-				value: () => config.backgroundAsks,
+				value: () => settingsState.config.backgroundAsks,
 				name: () => "Background subagents can ask you",
-				label: () => `Background subagents can ask you: ${config.backgroundAsks ? "on" : "off"}`,
+				label: () => `Background subagents can ask you: ${settingsState.config.backgroundAsks ? "on" : "off"}`,
 				summary:
 					"On: a background subagent's permission ask opens a dialog here. Off: its asks are denied, and \"Run auto when a background subagent can't ask\" sets its mode.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { backgroundAsks: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, backgroundAsks: value };
+					settingsState.config = { ...settingsState.config, backgroundAsks: value };
 					// the ask server (and its heartbeat) runs only while asks are on; pending asks are denied when it stops
 					startAsks(ctx);
 					// child entry files read the config at child launch, so no syncBridge here
@@ -3926,17 +3541,17 @@ export default function keeperExtension(
 				kind: "choice",
 				key: "subagent-thinking",
 				choices: SUBAGENT_THINKING_MODES,
-				value: () => config.subagentThinking,
+				value: () => settingsState.config.subagentThinking,
 				name: () => "Subagent thinking",
-				label: () => `Subagent thinking: ${config.subagentThinking}`,
+				label: () => `Subagent thinking: ${settingsState.config.subagentThinking}`,
 				summary:
 					"follow: each subagent thinks at its own level or this session's, whichever is higher. role: it keeps the level from its agent file.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { subagentThinking: value as SubagentThinkingMode });
 					if (problem !== undefined) return problem;
-					config = { ...config, subagentThinking: value as SubagentThinkingMode };
+					settingsState.config = { ...settingsState.config, subagentThinking: value as SubagentThinkingMode };
 					// a parent publishes its level to children through the relay/snapshot
-					parentThinking = currentThinkingLevel(ctx);
+					crossSession.parentThinking = currentThinkingLevel(ctx);
 					syncGrants();
 					return undefined;
 				},
@@ -3944,15 +3559,15 @@ export default function keeperExtension(
 			{
 				kind: "toggle",
 				key: "background-auto-fallback",
-				value: () => config.backgroundAutoFallback,
+				value: () => settingsState.config.backgroundAutoFallback,
 				name: () => "Auto when background can't ask",
-				label: () => `Run auto when a background subagent can't ask: ${config.backgroundAutoFallback ? "on" : "off"}`,
+				label: () => `Run auto when a background subagent can't ask: ${settingsState.config.backgroundAutoFallback ? "on" : "off"}`,
 				summary:
 					"Only for a background subagent that can't ask you. On: it runs in auto; dangerous commands, secrets and protected paths are still denied. Off: it runs in default, so its asks are denied.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { backgroundAutoFallback: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, backgroundAutoFallback: value };
+					settingsState.config = { ...settingsState.config, backgroundAutoFallback: value };
 					// child-default.ts / child-auto.ts read the config at child
 					// launch, so no syncBridge here (unlike subagents-follow-auto)
 					return undefined;
@@ -3962,15 +3577,15 @@ export default function keeperExtension(
 				kind: "choice",
 				key: "background-ask-popup",
 				choices: POPUP_MODES,
-				value: () => config.backgroundAskPopup,
+				value: () => settingsState.config.backgroundAskPopup,
 				name: () => "When background asks pop up",
-				label: () => `When background asks pop up: ${config.backgroundAskPopup}`,
+				label: () => `When background asks pop up: ${settingsState.config.backgroundAskPopup}`,
 				summary:
 					"always (default): as soon as no other dialog is open. idle: when this session is idle; until then a badge shows and /approvals opens it. badge: only through /approvals.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { backgroundAskPopup: value as BackgroundAskPopup });
 					if (problem !== undefined) return problem;
-					config = { ...config, backgroundAskPopup: value as BackgroundAskPopup };
+					settingsState.config = { ...settingsState.config, backgroundAskPopup: value as BackgroundAskPopup };
 					// the ask server reads the policy at every poll; nothing to restart
 					return undefined;
 				},
@@ -3981,14 +3596,14 @@ export default function keeperExtension(
 				presets: ["1m", "2m", "5m", "10m", "15m", "30m"],
 				min: MIN_BACKGROUND_ASK_TIMEOUT_MS,
 				max: MAX_BACKGROUND_ASK_TIMEOUT_MS,
-				value: () => config.backgroundAskTimeoutMs,
+				value: () => settingsState.config.backgroundAskTimeoutMs,
 				name: () => "Background ask timeout",
-				label: () => `Background ask timeout: ${formatDuration(config.backgroundAskTimeoutMs)}`,
+				label: () => `Background ask timeout: ${formatDuration(settingsState.config.backgroundAskTimeoutMs)}`,
 				summary: "How long a background subagent waits for your answer before its ask is denied: 10s to 30m, for example 90s, 5m or 2m30s.",
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { backgroundAskTimeoutMs: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, backgroundAskTimeoutMs: value };
+					settingsState.config = { ...settingsState.config, backgroundAskTimeoutMs: value };
 					// the ask server reads its limit at every poll; child entry files read the config at child launch
 					return undefined;
 				},
@@ -3997,8 +3612,8 @@ export default function keeperExtension(
 				kind: "choice",
 				key: "command-colors",
 				choices: PREVIEW_TEXT_COLORS,
-				value: () => effectiveCommandColors(config.commandColors, highlighterLoaded()),
-				unsaved: () => config.commandColors === undefined,
+				value: () => effectiveCommandColors(settingsState.config.commandColors, highlighterLoaded()),
+				unsaved: () => settingsState.config.commandColors === undefined,
 				name: () => "Command colors",
 				label: () => `Command colors in the dialog: ${commandColorsNote()}`,
 				summary:
@@ -4006,23 +3621,23 @@ export default function keeperExtension(
 				set(value) {
 					const problem = saveConfig(getAgentDir(), { commandColors: value as PreviewTextColor });
 					if (problem !== undefined) return problem;
-					config = { ...config, commandColors: value as PreviewTextColor };
-					setPreviewTextColor(config.commandColors); // the next dialog uses it, no reload
+					settingsState.config = { ...settingsState.config, commandColors: value as PreviewTextColor };
+					setPreviewTextColor(settingsState.config.commandColors); // the next dialog uses it, no reload
 					return undefined;
 				},
 			},
 			{
 				kind: "toggle",
 				key: "mode-status",
-				value: () => config.modeStatus,
+				value: () => settingsState.config.modeStatus,
 				name: () => "Mode in the footer",
-				label: () => `Mode in the footer: ${config.modeStatus ? "on" : "off"}`,
+				label: () => `Mode in the footer: ${settingsState.config.modeStatus ? "on" : "off"}`,
 				summary:
 					"Shows the current mode (default, auto, plan) in the footer status line. Off hides it; the mode still applies, and the mode line after a switch and Alt+M work as before.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { modeStatus: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, modeStatus: value };
+					settingsState.config = { ...settingsState.config, modeStatus: value };
 					if (ctx.hasUI && childMode === undefined) refreshStatus(ctx); // the footer follows at once
 					return undefined;
 				},
@@ -4030,15 +3645,15 @@ export default function keeperExtension(
 			{
 				kind: "toggle",
 				key: "mode-working-row",
-				value: () => config.modeWorkingRow,
+				value: () => settingsState.config.modeWorkingRow,
 				name: () => "Mode in the working row",
-				label: () => `Mode in the working row: ${config.modeWorkingRow ? "on" : "off"}`,
+				label: () => `Mode in the working row: ${settingsState.config.modeWorkingRow ? "on" : "off"}`,
 				summary:
 					'While the agent works in plan or auto mode, the working row reads "\u00bb auto \u00b7 Working" so the mode is in front of you. Off by default: the footer already shows the mode. Default mode keeps pi\'s own text.',
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { modeWorkingRow: value });
 					if (problem !== undefined) return problem;
-					config = { ...config, modeWorkingRow: value };
+					settingsState.config = { ...settingsState.config, modeWorkingRow: value };
 					syncWorkingMessage(ctx); // the working row follows at once
 					return undefined;
 				},
@@ -4047,7 +3662,7 @@ export default function keeperExtension(
 				kind: "choice",
 				key: "mode-flash",
 				choices: MODE_FLASH_CHOICES,
-				value: () => modeFlashChoice(config.modeFlashSecs),
+				value: () => modeFlashChoice(settingsState.config.modeFlashSecs),
 				name: () => "Mode line after a switch",
 				label: () => `Mode line after a switch: ${modeFlashNote()}`,
 				summary:
@@ -4056,45 +3671,10 @@ export default function keeperExtension(
 					const secs = value === "off" ? 0 : Number.parseFloat(value);
 					const problem = saveConfig(getAgentDir(), { modeFlashSecs: secs });
 					if (problem !== undefined) return problem;
-					config = { ...config, modeFlashSecs: secs }; // the next switch uses it, no reload
+					settingsState.config = { ...settingsState.config, modeFlashSecs: secs }; // the next switch uses it, no reload
 					syncWorkingMessage(ctx); // the working row follows at once
 					return undefined;
 				},
-			},
-		];
-	}
-
-	/**
-	 * The `/keeper` panel's tabs. Every setting of `flowSettings` appears in
-	 * exactly one section, in the order listed here; the headless listing and the
-	 * completions stay flat (and keep the array's order).
-	 */
-	function flowSections(): { id: string; label: string; groups: { label: string; keys: readonly string[] }[] }[] {
-		return [
-			{
-				id: "settings",
-				label: "Settings",
-				groups: [
-					{ label: "Project approvals", keys: ["project-command-approvals", "project-read-approvals", "project-exact-commands"] },
-					{ label: "Dialog & mode line", keys: ["command-colors", "mode-flash", "mode-status", "mode-working-row"] },
-				],
-			},
-			{
-				id: "subagents",
-				label: "Subagents",
-				groups: [
-					{
-						label: "",
-						keys: [
-							"subagents-follow-auto",
-							"background-asks",
-							"background-auto-fallback",
-							"subagent-thinking",
-							"background-ask-popup",
-							"background-ask-timeout",
-						],
-					},
-				],
 			},
 		];
 	}
@@ -4128,13 +3708,6 @@ export default function keeperExtension(
 				? { groups: section.groups.map((g) => ({ label: g.label, items: rows(g.keys) })) }
 				: {}),
 		}));
-	}
-
-	/** The value a setting shows: on/off, the choice, or the duration. */
-	function flowSettingText(setting: FlowSetting): string {
-		if (setting.kind === "toggle") return setting.value() ? "on" : "off";
-		if (setting.kind === "duration") return formatDuration(setting.value());
-		return setting.value();
 	}
 
 	/**
@@ -4322,18 +3895,18 @@ export default function keeperExtension(
 		// The rules file may have changed (the model can edit it): review again
 		await reviewProject(ctx);
 		// A new user prompt starts a new run: earlier rejections no longer apply
-		rejectedThisRun = false;
-		runFires = 0;
+		runState.rejectedThisRun = false;
+		rulebookState.runFires = 0;
 		// A project rulebook file needs the same one-time review as its permission rules
 		await reviewRules(ctx);
 		// The skills the prompt names (the parent's and a child's inherited catalog) are
 		// readable for this run, and for any child launched from it
-		runSystemPrompt = event.systemPrompt;
+		crossSession.runSystemPrompt = event.systemPrompt;
 		if (childMode === undefined) {
 			// the level a child should follow can change between runs (model switch, Alt+T)
 			const level = currentThinkingLevel(ctx);
-			if (level !== undefined && level !== parentThinking) {
-				parentThinking = level;
+			if (level !== undefined && level !== crossSession.parentThinking) {
+				crossSession.parentThinking = level;
 				syncGrants();
 			}
 		}
@@ -4348,7 +3921,7 @@ export default function keeperExtension(
 			const delivery = currentDelivery(ctx);
 			return { systemPrompt: `${prompt}\n\n${event.systemPrompt}`, ...(delivery === undefined ? {} : { message: delivery }) };
 		}
-		if (config.modeInstructions === "prompt") {
+		if (settingsState.config.modeInstructions === "prompt") {
 			// Escape hatch (7-14B models follow rules better in the system prompt): the old
 			// placement, paid for with a prompt change on every switch. The text is composed
 			// fresh every time, not from the delivery tracking: a mid-run steer (applyMode)
@@ -4371,7 +3944,7 @@ export default function keeperExtension(
 	// check on the next prompt.
 	pi.on("session_compact", async (_event, ctx) => {
 		// prompt placement: the text is in the system prompt, which a compaction keeps
-		if (childMode === undefined && config.modeInstructions === "prompt") return;
+		if (childMode === undefined && settingsState.config.modeInstructions === "prompt") return;
 		const delivery = currentDelivery(ctx);
 		if (delivery !== undefined && !ctx.isIdle()) pi.sendMessage(delivery, { deliverAs: "steer" });
 	});
@@ -4380,10 +3953,10 @@ export default function keeperExtension(
 	// "rejected: wait for instructions" state. Input sent by extensions doesn't.
 	pi.on("input", async (event, ctx) => {
 		if (event.source !== "extension") {
-			rejectedThisRun = false;
+			runState.rejectedThisRun = false;
 			// Input queued while a run is active belongs to that run: it neither ends nor starts a grant
 			if (event.streamingBehavior === undefined) {
-				commandGrant = undefined;
+				runState.commandGrant = undefined;
 				startWorkflowGrant(event.text, ctx);
 			}
 		}
@@ -4409,12 +3982,12 @@ export default function keeperExtension(
 			const { rules, warnings } = parseAllowedTools(frontmatter["allowed-tools"]);
 			if (warnings.length > 0 && ctx.hasUI) ctx.ui.notify(sanitizeForTerminal(`/${name}: allowed-tools ${warnings.join("; ")}`), "warning");
 			if (rules.length === 0) return;
-			commandGrant = { name, rules };
+			runState.commandGrant = { name, rules };
 			if (ctx.hasUI) {
 				const shown = rules.map((r) => patternString(r.tokens, r.exact)).join(", ");
 				ctx.ui.notify(
 					sanitizeForTerminal(
-						`/${name} may run without asking during this run: ${shown}${currentMode === "default" ? "" : " (applies in default mode only)"}`,
+						`/${name} may run without asking during this run: ${shown}${modeState.current === "default" ? "" : " (applies in default mode only)"}`,
 					),
 					"info",
 				);
@@ -4426,15 +3999,15 @@ export default function keeperExtension(
 
 	// The grants last for one run
 	pi.on("agent_end", async (_event, ctx) => {
-		commandGrant = undefined;
+		runState.commandGrant = undefined;
 		// the run is over: background approvals that waited for it may open now
-		if (askServer !== undefined) {
-			askCtx = ctx;
-			askServer.runEnded();
+		if (asksState.server !== undefined) {
+			asksState.ctx = ctx;
+			asksState.server.runEnded();
 		}
 	});
 	pi.on("mcp_servers_change", async () => {
-		hintsCache = new Map();
+		settingsState.hintsCache = new Map();
 	});
 
 	// The rulebook (rulebook.ts). `turn_end` is the one hook that carries the model's
@@ -4452,7 +4025,7 @@ export default function keeperExtension(
 		const text = assistantText(event.message);
 		if (text === "") return;
 		const book = syncRulebook(ctx);
-		const fired = matchRules(book.rules, text, firedRules);
+		const fired = matchRules(book.rules, text, rulebookState.fired);
 		if (fired.length === 0) return;
 		const at = new Date().toISOString();
 		const entries: SessionBoundaryDraft[] = [
@@ -4467,13 +4040,13 @@ export default function keeperExtension(
 		];
 		for (const rule of fired) {
 			// marking before the return keeps a retry of this turn from firing it twice
-			firedRules.add(ruleKey(rule));
+			rulebookState.fired.add(ruleKey(rule));
 			recordRuleFire(getAgentDir(), ctx.cwd, rule.kind, ruleKey(rule)); // the lifetime count; a failed save never fails the fire
 			const data: RuleFireRecord = { rule: ruleKey(rule), kind: rule.kind, description: rule.description, at };
 			entries.push({ type: "custom", customType: RULE_FIRED_ENTRY, data });
 		}
-		const cont = event.toolResults.length === 0 && runFires < RULES_PER_RUN_CAP;
-		if (cont) runFires++;
+		const cont = event.toolResults.length === 0 && rulebookState.runFires < RULES_PER_RUN_CAP;
+		if (cont) rulebookState.runFires++;
 		return { entries, continue: cont };
 	});
 
@@ -4481,37 +4054,37 @@ export default function keeperExtension(
 	// publishing it also refreshes the relay an in-process child reads live.
 	pi.on("thinking_level_select", async (event, ctx) => {
 		if (childMode !== undefined) return;
-		parentThinking = isThinkingLevel(event.level) ? event.level : currentThinkingLevel(ctx);
+		crossSession.parentThinking = isThinkingLevel(event.level) ? event.level : currentThinkingLevel(ctx);
 		syncGrants();
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
-		sessionEdits = false; // /new and /resume start without it
-		commandGrant = undefined;
-		modeNote = ""; // a re-entry or plan-file note belongs to the session that switched
+		grantState.edits = false; // /new and /resume start without it
+		runState.commandGrant = undefined;
+		modeState.note = ""; // a re-entry or plan-file note belongs to the session that switched
 		// rules already fired on this branch stay fired: a resume or a fork must not repeat a correction
-		firedRules = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
-		runFires = 0;
-		rulebookReviewKey = undefined;
-		rulebookIgnoredKey = undefined;
-		rulebookWarnedKey = undefined;
-		rulebookApproved.clear();
-		ignoredKey = undefined;
-		approvedKey = undefined;
-		warnedKey = undefined;
+		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
+		rulebookState.runFires = 0;
+		rulebookState.reviewKey = undefined;
+		rulebookState.ignoredKey = undefined;
+		rulebookState.warnedKey = undefined;
+		rulebookState.approved.clear();
+		projectRulesState.ignoredKey = undefined;
+		projectRulesState.approvedKey = undefined;
+		projectRulesState.warnedKey = undefined;
 		if (childMode === undefined) {
 			ensureUserRuleDir(getAgentDir()); // an updated install gets the rules folder and the example too
 			// session grants end with the session. The guard is defensive: a child's grants come
 			// from the parent through the relay, and a child holds none of its own to clear
-			grants.reset();
+			grantState.grants.reset();
 		}
-		hintsCache = new Map();
-		callNotes.clear();
-		scratchDir = undefined; // ...and with a fresh scratch dir (the old one is left on disk)
-		config = loadConfig(getAgentDir());
-		setPreviewTextColor(config.commandColors);
-		if (ctx.hasUI && config.warnings.length > 0)
-			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ${CONFIG_FILE}:\n${config.warnings.join("\n")}`), "warning");
+		settingsState.hintsCache = new Map();
+		callsState.callNotes.clear();
+		scratchState.dir = undefined; // ...and with a fresh scratch dir (the old one is left on disk)
+		settingsState.config = loadConfig(getAgentDir());
+		setPreviewTextColor(settingsState.config.commandColors);
+		if (ctx.hasUI && settingsState.config.warnings.length > 0)
+			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: ${CONFIG_FILE}:\n${settingsState.config.warnings.join("\n")}`), "warning");
 		// scheduled, not awaited: session_start returns first, and the dialog opens once startup has settled
 		if (childMode === undefined && ctx.hasUI) setTimeout(() => void offerCcExtensionsFix(ctx).catch(() => undefined), 0);
 		// once per session, not per event: what a later comparison needs and what never changes mid-session
@@ -4520,7 +4093,7 @@ export default function keeperExtension(
 		syncRelay(ctx);
 		startAsks(ctx);
 		// whether this child's asks go to its parent's mailbox: decided once, so the lane line below stays constant
-		parentAsks = childMode !== undefined && findUiRelay() === undefined && canAskParent(config, getAgentDir());
+		asksState.parentAsks = childMode !== undefined && findUiRelay() === undefined && canAskParent(settingsState.config, getAgentDir());
 		if (childMode !== undefined) {
 			// Freeze a child's composed prompt before its first run: the lane line is derived from
 			// the relay and the live tool list, so a late answer would change its prompt between
@@ -4531,11 +4104,12 @@ export default function keeperExtension(
 		if (childMode === undefined) {
 			// grants are per session: a switch withdraws the old session's snapshot
 			const id = ctx.sessionManager.getSessionId();
-			if (grantsSessionId !== undefined && grantsSessionId !== id) withdrawGrants(getAgentDir(), grantsSessionId);
-			grantsSessionId = id;
-			sessionCwd = ctx.cwd;
-			publishedGrants = undefined;
-			parentThinking = currentThinkingLevel(ctx);
+			if (publicationState.sessionId !== undefined && publicationState.sessionId !== id)
+				withdrawGrants(getAgentDir(), publicationState.sessionId);
+			publicationState.sessionId = id;
+			publicationState.cwd = ctx.cwd;
+			publicationState.published = undefined;
+			crossSession.parentThinking = currentThinkingLevel(ctx);
 			sweepStaleGrants(getAgentDir());
 			syncGrants();
 		}
@@ -4544,33 +4118,33 @@ export default function keeperExtension(
 		await reviewRules(ctx);
 	});
 	pi.on("session_tree", async (_event, ctx) => {
-		modeNote = ""; // a note from the branch we just left must not reach the next mode block
+		modeState.note = ""; // a note from the branch we just left must not reach the next mode block
 		// the fired records of the branch we switched to, not the one we left
-		firedRules = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
+		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
 		restoreState(ctx);
 		syncRelay(ctx);
-		if (askServer !== undefined) askCtx = ctx; // pi's context goes stale after a switch
+		if (asksState.server !== undefined) asksState.ctx = ctx; // pi's context goes stale after a switch
 		await reviewProject(ctx);
 		await reviewRules(ctx);
 	});
 	// Children of a session that is gone must not keep loading this extension
 	pi.on("session_shutdown", async (_event, ctx) => {
 		clearFlash(ctx);
-		if (workingMessageSet && ctx.hasUI) {
+		if (modeState.workingMessageSet && ctx.hasUI) {
 			try {
 				ctx.ui.setWorkingMessage();
 			} catch {
 				// a stale context; the row is gone with it
 			}
 		}
-		workingMessageSet = false;
-		bridge?.dispose();
-		bridge = undefined;
-		relayReg?.dispose();
-		relayReg = undefined;
+		modeState.workingMessageSet = false;
+		asksState.bridge?.dispose();
+		asksState.bridge = undefined;
+		asksState.relayReg?.dispose();
+		asksState.relayReg = undefined;
 		stopAsks();
-		if (grantsSessionId !== undefined) withdrawGrants(getAgentDir(), grantsSessionId);
-		grantsSessionId = undefined;
-		publishedGrants = undefined;
+		if (publicationState.sessionId !== undefined) withdrawGrants(getAgentDir(), publicationState.sessionId);
+		publicationState.sessionId = undefined;
+		publicationState.published = undefined;
 	});
 }
