@@ -31,7 +31,10 @@ function replay(args: string[]) {
 }
 
 function readRun(path: string): { meta: Record<string, unknown>; rows: Row[] } {
-	const lines = readFileSync(path, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+	const lines = readFileSync(path, "utf8")
+		.trim()
+		.split("\n")
+		.map((l) => JSON.parse(l) as Record<string, unknown>);
 	return { meta: lines[0].meta as Record<string, unknown>, rows: lines.slice(1) as unknown as Row[] };
 }
 
@@ -63,7 +66,13 @@ describe("replay", () => {
 		assert.equal(run.status, 0, run.stderr);
 		const { meta, rows } = readRun(oldOut);
 		const byKey = new Map(rows.map((row) => [row.key, row]));
-		assert.deepEqual([...byKey.keys()].sort(), ["bg-child:run-bg#req-1", "fg-child:run-fg#c1", "parent:parent#p1", "parent:parent#p2", "parent:parent#p3"]);
+		assert.deepEqual([...byKey.keys()].sort(), [
+			"bg-child:run-bg#req-1",
+			"fg-child:run-fg#c1",
+			"parent:parent#p1",
+			"parent:parent#p2",
+			"parent:parent#p3",
+		]);
 
 		// the 200+ character command is judged from the full toolCall text: npm install is not read-only
 		const long = byKey.get("parent:parent#p2");
@@ -117,7 +126,10 @@ describe("replay", () => {
 		mkdirSync(join(baseline, "extensions"), { recursive: true });
 		for (const name of ["rules", "modes", "utils", "project-rules", "telemetry"]) {
 			const real = pathToFileURL(join(PACKAGE, "extensions", `${name}.ts`)).href;
-			writeFileSync(join(baseline, "extensions", `${name}.ts`), name === "rules" ? `export { evaluate } from ${JSON.stringify(real)};\n` : `export * from ${JSON.stringify(real)};\n`);
+			writeFileSync(
+				join(baseline, "extensions", `${name}.ts`),
+				name === "rules" ? `export { evaluate } from ${JSON.stringify(real)};\n` : `export * from ${JSON.stringify(real)};\n`,
+			);
 		}
 		const out = join(work, "out", "baseline.jsonl");
 		const run = replay(["run", "--session", tree.parent, "--code", baseline, "--out", out, "--agent-dir", join(work, "agent")]);
@@ -170,10 +182,15 @@ describe("replay", () => {
 		// auto already allows `npm test`; the loose tree newly allows it in default and plan
 		const fixture = (name: string, guards: string[][]) => {
 			const path = join(work, `${name}.mjs`);
-			const entries = guards.map((guard) => `{ id: "mode/${guard.join("-")}", guard: ${JSON.stringify(guard)}, command: () => "npm test" }`);
-			writeFileSync(path, `export const ENTRIES = [${entries.join(", ")}];
+			const entries = guards.map(
+				(guard) => `{ id: "mode/${guard.join("-")}", guard: ${JSON.stringify(guard)}, command: () => "npm test" }`,
+			);
+			writeFileSync(
+				path,
+				`export const ENTRIES = [${entries.join(", ")}];
 export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].permissions, api.GLOBAL_RULES, { toolName: "bash", input: { command: entry.command(env) } }, { cwd: env.cwd, remembered: [] });
-`);
+`,
+			);
 			return replay(["compare", oldOut, oldOut, "--fixture", path, "--code-old", PACKAGE, "--code-new", newCode]);
 		};
 		const guarded = fixture("guarded", [["default"], ["auto"]]);
@@ -200,10 +217,14 @@ export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].per
 			writeFileSync(join(asking, "extensions", `${name}.ts`), `export * from ${JSON.stringify(real)};\n${extra}`);
 		}
 		const path = join(work, "denied.mjs");
-		writeFileSync(path, `export const ENTRIES = [{ id: "deny/sudo", guard: ["default"], command: () => "sudo ls" }];
+		writeFileSync(
+			path,
+			`export const ENTRIES = [{ id: "deny/sudo", guard: ["default"], command: () => "sudo ls" }];
 export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].permissions, api.GLOBAL_RULES, { toolName: "bash", input: { command: entry.command(env) } }, { cwd: env.cwd, remembered: [] });
-`);
-		const compare = (codeOld: string, codeNew: string) => replay(["compare", oldOut, oldOut, "--fixture", path, "--code-old", codeOld, "--code-new", codeNew]);
+`,
+		);
+		const compare = (codeOld: string, codeNew: string) =>
+			replay(["compare", oldOut, oldOut, "--fixture", path, "--code-old", codeOld, "--code-new", codeNew]);
 		const loosened = compare(PACKAGE, asking);
 		assert.equal(loosened.status, 1, loosened.stdout + loosened.stderr);
 		assert.match(loosened.stdout, /1 guard check\(s\); 1 loosened/);
@@ -229,7 +250,10 @@ export const judge = (entry, mode, api, env) => api.evaluate(api.MODES[mode].per
 		const b = `${tmpdir()}/pi-keeper-bbbbbb`;
 		assert.equal(scratchOf([], [`ls ${a}/x`, `cat ${a}/y`]), a);
 		assert.equal(scratchOf([], [`ls ${a}/x`, `cat ${b}/y`]), undefined);
-		assert.deepEqual(parsePrefixGrants("npm test *, git log *"), [["npm", "test"], ["git", "log"]]);
+		assert.deepEqual(parsePrefixGrants("npm test *, git log *"), [
+			["npm", "test"],
+			["git", "log"],
+		]);
 		assert.deepEqual(parsePrefixGrants("exact: foo bar"), []);
 		const full = `${"a".repeat(130)} ${"b".repeat(100)}`;
 		const shrunk = `${full.slice(0, 120)}…[+${full.length - 200}]…${full.slice(-80)}`;

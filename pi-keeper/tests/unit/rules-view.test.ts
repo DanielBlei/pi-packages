@@ -5,7 +5,16 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderRuleDetail, rulesPanel, wrapLine, renderRulesList, rulesRows, rulesText, type RulesTheme, type RulesViewInput } from "../../extensions/rules-view.ts";
+import {
+	renderRuleDetail,
+	rulesPanel,
+	wrapLine,
+	renderRulesList,
+	rulesRows,
+	rulesText,
+	type RulesTheme,
+	type RulesViewInput,
+} from "../../extensions/rules-view.ts";
 import { parseRuleFile, type RulebookRule } from "../../extensions/rulebook.ts";
 
 /** Every colour becomes a tag, so the expected string reads like the screen. */
@@ -17,26 +26,36 @@ const theme: RulesTheme = {
 const strip = (line: string): string => line.replace(/<\/?[a-z]+>/g, "");
 
 function rule(name: string, kind: "user" | "project" = "user", body = "Fix it."): RulebookRule {
-	const parsed = parseRuleFile(`/rules/${name}.md`, kind, `---\ndescription: The ${name} rule.\ncondition: (?i)\\b${name}\\b\n---\n${body}\n`);
+	const parsed = parseRuleFile(
+		`/rules/${name}.md`,
+		kind,
+		`---\ndescription: The ${name} rule.\ncondition: (?i)\\b${name}\\b\n---\n${body}\n`,
+	);
 	assert.ok(!("problem" in parsed), `${name} should parse`);
 	return parsed;
 }
 
-const view = (input: Partial<RulesViewInput> = {}): RulesViewInput => ({ rules: [], untrusted: [], problems: [], fired: new Set(), ...input });
+const view = (input: Partial<RulesViewInput> = {}): RulesViewInput => ({
+	rules: [],
+	untrusted: [],
+	problems: [],
+	fired: new Set(),
+	...input,
+});
 
 test("rows: every rule first, then the files that need review or were skipped", () => {
-	const rows = rulesRows(view({
-		rules: [rule("no-claims"), rule("no-scope", "project")],
-		untrusted: [{ file: "/p/.pi/rules/pending.md" }],
-		problems: [{ file: "/r/broken.md", problem: "the condition does not compile" }],
-		fired: new Set(["no-claims"]),
-	}));
-	assert.deepEqual(rows.map((row) => (row.kind === "rule" ? `${row.rule.name}:${row.fired}` : `${row.kind}:${row.file.split("/").pop()}`)), [
-		"no-claims:true",
-		"no-scope:false",
-		"untrusted:pending.md",
-		"problem:broken.md",
-	]);
+	const rows = rulesRows(
+		view({
+			rules: [rule("no-claims"), rule("no-scope", "project")],
+			untrusted: [{ file: "/p/.pi/rules/pending.md" }],
+			problems: [{ file: "/r/broken.md", problem: "the condition does not compile" }],
+			fired: new Set(["no-claims"]),
+		}),
+	);
+	assert.deepEqual(
+		rows.map((row) => (row.kind === "rule" ? `${row.rule.name}:${row.fired}` : `${row.kind}:${row.file.split("/").pop()}`)),
+		["no-claims:true", "no-scope:false", "untrusted:pending.md", "problem:broken.md"],
+	);
 });
 
 test("a rule row carries its name, its source and its fires in their own colours", () => {
@@ -59,7 +78,12 @@ test("an unselected, unfired rule: mdLink name, muted count, project in warning 
 });
 
 test("status rows say their own story: needs review, skipped and why", () => {
-	const rows = rulesRows(view({ untrusted: [{ file: "/p/.pi/rules/pending.md" }], problems: [{ file: "/r/broken.md", problem: "no `condition:` in the frontmatter" }] }));
+	const rows = rulesRows(
+		view({
+			untrusted: [{ file: "/p/.pi/rules/pending.md" }],
+			problems: [{ file: "/r/broken.md", problem: "no `condition:` in the frontmatter" }],
+		}),
+	);
 	const [review, skipped] = renderRulesList(theme, rows, 0, 200);
 	assert.match(review, /<warning>pending\.md<\/warning>/);
 	assert.match(review, /<warning>needs review<\/warning>/);
@@ -73,17 +97,34 @@ test("a long row wraps onto indented lines and none is wider than the terminal",
 	const wide = { ...long, description: "word ".repeat(80).trim() };
 	const lines = renderRulesList(theme, rulesRows(view({ rules: [wide] })), 0, 60);
 	assert.ok(lines.length > 1, "the description continues on the next lines");
-	assert.ok(lines.every((line) => strip(line).length <= 60), "every line fits");
+	assert.ok(
+		lines.every((line) => strip(line).length <= 60),
+		"every line fits",
+	);
 	assert.ok(strip(lines[1] ?? "").startsWith("    "), "continuations are indented");
 });
 
 test("an unbroken 400-character regex, path and problem never overflow (the 'Rendered line exceeds terminal width' crash)", () => {
 	const base = rule("a", "user", "x");
-	const wide = { ...base, description: "d".repeat(400), condition: "(?i)\\b(" + "alpha|".repeat(70) + "omega)\\b", file: `/home/u/${"p".repeat(300)}/a.md` };
-	const rows = rulesRows(view({ rules: [wide], problems: [{ file: "/r/bad.md", problem: "q".repeat(400) }], untrusted: [{ file: "/r/" + "u".repeat(300) + ".md" }] }));
+	const wide = {
+		...base,
+		description: "d".repeat(400),
+		condition: "(?i)\\b(" + "alpha|".repeat(70) + "omega)\\b",
+		file: `/home/u/${"p".repeat(300)}/a.md`,
+	};
+	const rows = rulesRows(
+		view({
+			rules: [wide],
+			problems: [{ file: "/r/bad.md", problem: "q".repeat(400) }],
+			untrusted: [{ file: "/r/" + "u".repeat(300) + ".md" }],
+		}),
+	);
 	for (const width of [20, 40, 80]) {
 		const all = [...renderRulesList(theme, rows, 0, width), ...renderRuleDetail(theme, wide, false, width)];
-		assert.ok(all.every((line) => strip(line).length <= width), `every line fits ${width}`);
+		assert.ok(
+			all.every((line) => strip(line).length <= width),
+			`every line fits ${width}`,
+		);
 	}
 	assert.equal(wrapLine("", 10).length, 1);
 });
@@ -100,12 +141,22 @@ test("the detail view shows the condition, the file and the body", () => {
 test("a body wraps to the width instead of overflowing", () => {
 	const body = "word ".repeat(60).trim();
 	const lines = renderRuleDetail(theme, rule("wide", "user", body), false, 40);
-	assert.ok(lines.every((line) => strip(line).length <= 40), "every line fits");
+	assert.ok(
+		lines.every((line) => strip(line).length <= 40),
+		"every line fits",
+	);
 	assert.ok(lines.length > 5, "the body is more than one line");
 });
 
 test("the plain-text form for a session without a TUI has the same facts, no colours", () => {
-	const text = rulesText(view({ rules: [rule("no-claims")], untrusted: [{ file: "/p/.pi/rules/pending.md" }], problems: [{ file: "/r/broken.md", problem: "empty body" }], fired: new Set(["no-claims"]) }));
+	const text = rulesText(
+		view({
+			rules: [rule("no-claims")],
+			untrusted: [{ file: "/p/.pi/rules/pending.md" }],
+			problems: [{ file: "/r/broken.md", problem: "empty body" }],
+			fired: new Set(["no-claims"]),
+		}),
+	);
 	assert.doesNotMatch(text, /<(accent|text|dim|success|warning|muted|mdLink|mdCode|error|b)>/, "no markup");
 	assert.match(text, /no-claims · user · 1 fire · fired this session · The no-claims rule\./);
 	assert.match(text, /pending\.md · project · needs review/);
@@ -128,7 +179,10 @@ test("the detail view's footer and labels wrap at a narrow width", async () => {
 	for (const width of [10, 20]) {
 		const lines = component?.render(width) ?? [];
 		assert.ok(lines.map(strip).join("").includes("condition"), "the detail view is open (a narrow width breaks the label across lines)");
-		assert.ok(lines.every((line) => strip(line).length <= width), `every line fits ${width}`);
+		assert.ok(
+			lines.every((line) => strip(line).length <= width),
+			`every line fits ${width}`,
+		);
 	}
 });
 
@@ -144,7 +198,11 @@ test("rule text from a cloned repository cannot carry escape sequences to the te
 });
 
 test("lifetime counts: '12 fires · fired this session', '12 fires', 'not fired yet', '1 fire'", () => {
-	const lifetime = new Map([["a", 12], ["b", 12], ["c", 1]]);
+	const lifetime = new Map([
+		["a", 12],
+		["b", 12],
+		["c", 1],
+	]);
 	const rows = rulesRows(view({ rules: [rule("a"), rule("b"), rule("c"), rule("d")], fired: new Set(["a"]), lifetime }));
 	const lines = renderRulesList(theme, rows, -1, 300);
 	assert.match(lines[0], /<success>12 fires · fired this session<\/success>/);

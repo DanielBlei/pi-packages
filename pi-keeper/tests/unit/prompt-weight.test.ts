@@ -39,7 +39,10 @@ async function measure(mode: "default" | "auto" | "plan"): Promise<{ system: str
 test("the constant system-prompt section stays within its budget", async () => {
 	const { system } = await measure("default");
 	const tokens = estimateTokens(system);
-	assert.ok(system.length <= SECTION_CAP, `the pi_keeper section grew to ${system.length} chars (cap ${SECTION_CAP}, ~${tokens} tokens): trim prompts/contract.md or the rtk/todo lines in prompt-blocks.ts`);
+	assert.ok(
+		system.length <= SECTION_CAP,
+		`the pi_keeper section grew to ${system.length} chars (cap ${SECTION_CAP}, ~${tokens} tokens): trim prompts/contract.md or the rtk/todo lines in prompt-blocks.ts`,
+	);
 	assert.ok(tokens <= SECTION_CAP / 4 + 10, `${tokens} estimated tokens in the constant section (cap ${SECTION_CAP / 4 + 10})`);
 });
 
@@ -47,15 +50,33 @@ test("each mode message stays within its budget", async () => {
 	for (const mode of ["default", "auto", "plan"] as const) {
 		const { block } = await measure(mode);
 		const cap = MODE_CAPS[mode];
-		assert.ok(block.length <= cap, `the ${mode} mode message grew to ${block.length} chars (cap ${cap}, ~${estimateTokens(block)} tokens): trim prompts/${mode}-mode.md`);
-		assert.ok(estimateTokens(block) <= Math.ceil(cap / 4), `${estimateTokens(block)} estimated tokens in the ${mode} mode message (cap ${Math.ceil(cap / 4)})`);
+		assert.ok(
+			block.length <= cap,
+			`the ${mode} mode message grew to ${block.length} chars (cap ${cap}, ~${estimateTokens(block)} tokens): trim prompts/${mode}-mode.md`,
+		);
+		assert.ok(
+			estimateTokens(block) <= Math.ceil(cap / 4),
+			`${estimateTokens(block)} estimated tokens in the ${mode} mode message (cap ${Math.ceil(cap / 4)})`,
+		);
 	}
 });
 
 test("the rulebook correction stays within its budget when a rule fires", () => {
-	const rule = (body: string): RulebookRule => ({ name: "no-claims", kind: "user", file: "/rules/no-claims.md", description: "Do not claim that tests pass when they did not run.", condition: "(?i)\\ball tests pass\\b", pattern: /all tests pass/i, body, hash: "" });
+	const rule = (body: string): RulebookRule => ({
+		name: "no-claims",
+		kind: "user",
+		file: "/rules/no-claims.md",
+		description: "Do not claim that tests pass when they did not run.",
+		condition: "(?i)\\ball tests pass\\b",
+		pattern: /all tests pass/i,
+		body,
+		hash: "",
+	});
 	const text = correctionText([rule("x".repeat(RULE_BODY_CAP))]);
-	assert.ok(text.length <= RULE_BODY_CAP + 500, `the one-rule correction is ${text.length} chars (cap ${RULE_BODY_CAP + 500}): check RULE_BODY_CAP and prompts/rule-warning.md`);
+	assert.ok(
+		text.length <= RULE_BODY_CAP + 500,
+		`the one-rule correction is ${text.length} chars (cap ${RULE_BODY_CAP + 500}): check RULE_BODY_CAP and prompts/rule-warning.md`,
+	);
 	assert.ok(text.length < RULE_TEXT_CAP, "one rule never reaches the whole-message cap");
 });
 

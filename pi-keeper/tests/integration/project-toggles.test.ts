@@ -65,14 +65,20 @@ describe("projectCommandApprovals", () => {
 		const h = await parentOf(sandboxed());
 		h.answer(/Permission required/, "Yes");
 		await h.tool("bash", { command: "npm test" });
-		assert.ok(h.dialogs[0].options.some((o) => NPM_PROJECT.test(o)), h.dialogs[0].options.join(" | "));
+		assert.ok(
+			h.dialogs[0].options.some((o) => NPM_PROJECT.test(o)),
+			h.dialogs[0].options.join(" | "),
+		);
 	});
 
 	it("off: no project option, the session option stays", async () => {
 		const h = await parentOf(sandboxed({ projectCommandApprovals: false }));
 		h.answer(/Permission required/, "Yes");
 		await h.tool("bash", { command: "npm test" });
-		assert.equal(h.dialogs[0].options.some((o) => NPM_PROJECT.test(o)), false);
+		assert.equal(
+			h.dialogs[0].options.some((o) => NPM_PROJECT.test(o)),
+			false,
+		);
 		assert.ok(h.dialogs[0].options.some((o) => /this session/.test(o)));
 	});
 });
@@ -87,7 +93,11 @@ describe("projectReadApprovals", () => {
 			h.answer(/Permission required/, "Yes");
 			await h.tool("read", { path: join(dir, "notes.md") });
 			const options = h.dialogs.at(-1)?.options ?? [];
-			assert.equal(options.findIndex((o) => READ_PROJECT.test(o)), 1, `${mode}: ${options.join(" | ")}`);
+			assert.equal(
+				options.findIndex((o) => READ_PROJECT.test(o)),
+				1,
+				`${mode}: ${options.join(" | ")}`,
+			);
 			assert.match(options[2] ?? "", /this session$/);
 			assert.equal(options[3], "Yes, allow reads outside the working directory for this session");
 		}
@@ -99,7 +109,10 @@ describe("projectReadApprovals", () => {
 		const h = await parentOf(sandbox);
 		h.answer(/Permission required/, "Yes");
 		await h.tool("read", { path: join(dir, "notes.md") });
-		assert.equal(h.dialogs[0].options.some((o) => READ_PROJECT.test(o)), false);
+		assert.equal(
+			h.dialogs[0].options.some((o) => READ_PROJECT.test(o)),
+			false,
+		);
 	});
 
 	it("on: the saved directory holds across sessions and for background subagents; secrets still ask", async () => {
@@ -145,14 +158,23 @@ describe("Read(<dir>/**) entries", () => {
 		const parsed = parseRules({
 			"pi-keeper": {
 				permissions: {
-					allow: ["Read(/**)", `Read(${home}/**)`, `Read(${dirname(home)}/**)`, "Read(rel/dir/**)", "Read(/srv/data)", "Read(/srv/data/**)"],
+					allow: [
+						"Read(/**)",
+						`Read(${home}/**)`,
+						`Read(${dirname(home)}/**)`,
+						"Read(rel/dir/**)",
+						"Read(/srv/data)",
+						"Read(/srv/data/**)",
+					],
 					deny: ["Read(/srv/data/**)"],
 				},
 			},
 		});
-		assert.deepEqual(parsed.readDirs.map((r) => r.dir), ["/srv/data"]);
+		assert.deepEqual(
+			parsed.readDirs.map((r) => r.dir),
+			["/srv/data"],
+		);
 		assert.equal(parsed.allow.length, 0, "Read entries never become command rules");
 		assert.equal(parsed.warnings.length, 6, parsed.warnings.join("\n"));
 	});
 });
-

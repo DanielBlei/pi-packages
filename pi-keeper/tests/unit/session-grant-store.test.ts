@@ -39,7 +39,21 @@ describe("SessionGrants", () => {
 		g.removeVerbatim("a");
 		g.removeReadDir("/data");
 		g.removeFetchHost("pypi.org");
-		assert.deepEqual(g.snapshot(), { prefixes: [], exact: [], verbatim: [], outsideReadsAllowed: false, outsideReadDirs: [], fetchHosts: [], gitRepos: [], runDirs: [], secretCalls: [], tempEntries: [], loopGlobs: false, pythonWhile: false, tools: [] });
+		assert.deepEqual(g.snapshot(), {
+			prefixes: [],
+			exact: [],
+			verbatim: [],
+			outsideReadsAllowed: false,
+			outsideReadDirs: [],
+			fetchHosts: [],
+			gitRepos: [],
+			runDirs: [],
+			secretCalls: [],
+			tempEntries: [],
+			loopGlobs: false,
+			pythonWhile: false,
+			tools: [],
+		});
 	});
 
 	it("removes one pattern by text", () => {
@@ -61,7 +75,21 @@ describe("SessionGrants", () => {
 		g.addFetchHost("h.io");
 		g.reset();
 		assert.equal(g.prefixes, live);
-		assert.deepEqual(g.snapshot(), { prefixes: [], exact: [], verbatim: [], outsideReadsAllowed: false, outsideReadDirs: [], fetchHosts: [], gitRepos: [], runDirs: [], secretCalls: [], tempEntries: [], loopGlobs: false, pythonWhile: false, tools: [] });
+		assert.deepEqual(g.snapshot(), {
+			prefixes: [],
+			exact: [],
+			verbatim: [],
+			outsideReadsAllowed: false,
+			outsideReadDirs: [],
+			fetchHosts: [],
+			gitRepos: [],
+			runDirs: [],
+			secretCalls: [],
+			tempEntries: [],
+			loopGlobs: false,
+			pythonWhile: false,
+			tools: [],
+		});
 	});
 
 	it("dedupes git repos, removes them, and resets them with the rest", () => {

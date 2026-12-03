@@ -25,8 +25,14 @@ export interface Tree {
 }
 
 const line = (value: unknown) => JSON.stringify(value);
-const tel = (n: number, data: Record<string, unknown>) => line({ type: "custom", customType: "pi-keeper-permission", timestamp: at(n), data });
-const call = (n: number, id: string, command: string) => line({ type: "message", timestamp: at(n), message: { role: "assistant", content: [{ type: "toolCall", id, name: "bash", arguments: { command } }] } });
+const tel = (n: number, data: Record<string, unknown>) =>
+	line({ type: "custom", customType: "pi-keeper-permission", timestamp: at(n), data });
+const call = (n: number, id: string, command: string) =>
+	line({
+		type: "message",
+		timestamp: at(n),
+		message: { role: "assistant", content: [{ type: "toolCall", id, name: "bash", arguments: { command } }] },
+	});
 
 export function buildTree(root: string): Tree {
 	const sessions = join(root, "sessions");
@@ -39,18 +45,37 @@ export function buildTree(root: string): Tree {
 	const decide = (n: number, id: string, command: string, action: string, matcher: string | null, phase = "decide", mode = "default") =>
 		tel(n, { phase, toolCallId: id, tool: "bash", mode, target: shrinkTarget(command), action, matcher });
 	const choice = (n: number, id: string, command: string, extra: Record<string, unknown>) =>
-		tel(n, { phase: "choice", toolCallId: id, tool: "bash", mode: "default", target: shrinkTarget(command), matcher: null, options: { primary: [], secondary: [] }, ...extra });
+		tel(n, {
+			phase: "choice",
+			toolCallId: id,
+			tool: "bash",
+			mode: "default",
+			target: shrinkTarget(command),
+			matcher: null,
+			options: { primary: [], secondary: [] },
+			...extra,
+		});
 
 	writeFileSync(
 		parent,
 		[
 			line({ type: "session", id: "parent-id", cwd: project, timestamp: at(0) }),
-			line({ type: "custom_message", customType: "pi-keeper-mode", timestamp: at(0), content: `Scratch dir: ${scratch}\nYou may create files there.` }),
+			line({
+				type: "custom_message",
+				customType: "pi-keeper-mode",
+				timestamp: at(0),
+				content: `Scratch dir: ${scratch}\nYou may create files there.`,
+			}),
 			call(1, "p1", "ls -la"),
 			decide(1, "p1", "ls -la", "allow", "readOnlyBash"),
 			call(2, "p2", LONG_COMMAND),
 			decide(2, "p2", LONG_COMMAND, "ask", null),
-			choice(3, "p2", LONG_COMMAND, { choice: "Yes, and always allow npm install", outcome: "remember-session", waitMs: 1200, remembered: "npm install *" }),
+			choice(3, "p2", LONG_COMMAND, {
+				choice: "Yes, and always allow npm install",
+				outcome: "remember-session",
+				waitMs: 1200,
+				remembered: "npm install *",
+			}),
 			call(10, "p3", "npm install left-pad"),
 			decide(10, "p3", "npm install left-pad", "ask", null),
 			// a relayed ask of the foreground child, answered in this session
@@ -78,9 +103,23 @@ export function buildTree(root: string): Tree {
 	writeFileSync(join(artifacts, "run-fg_meta.json"), JSON.stringify({ runId: "run-fg", parentSessionId: "parent-id", agent: "worker" }));
 
 	const transcript = join(artifacts, "run-bg_worker_transcript.jsonl");
-	const start = (n: number, id: string, command: string) => line({ recordType: "tool_start", ts: at(n), toolCallId: id, toolName: "bash", argsPreview: command.slice(0, 40), argsPayload: { command } });
-	writeFileSync(transcript, [start(25, "t1", PAIRED_COMMAND), start(26, "t2", AMBIGUOUS_COMMAND), start(27, "t3", AMBIGUOUS_COMMAND)].join("\n") + "\n");
-	writeFileSync(join(artifacts, "run-bg_meta.json"), JSON.stringify({ runId: "run-bg", parentSessionId: "parent-id", agent: "worker", transcriptPath: transcript, cwd: project }));
+	const start = (n: number, id: string, command: string) =>
+		line({
+			recordType: "tool_start",
+			ts: at(n),
+			toolCallId: id,
+			toolName: "bash",
+			argsPreview: command.slice(0, 40),
+			argsPayload: { command },
+		});
+	writeFileSync(
+		transcript,
+		[start(25, "t1", PAIRED_COMMAND), start(26, "t2", AMBIGUOUS_COMMAND), start(27, "t3", AMBIGUOUS_COMMAND)].join("\n") + "\n",
+	);
+	writeFileSync(
+		join(artifacts, "run-bg_meta.json"),
+		JSON.stringify({ runId: "run-bg", parentSessionId: "parent-id", agent: "worker", transcriptPath: transcript, cwd: project }),
+	);
 
 	return { root, parent, project };
 }

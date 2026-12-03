@@ -57,7 +57,9 @@ describe("parent: children load this extension in the parent's mode", () => {
 		const h = await startPi({ sandbox: sandboxed() });
 		await h.session();
 		assert.equal(registered(h), entryFile("default"));
-		assert.deepEqual((root[REGISTRY_KEY] as Store).bySession.get(h.sessionId), [{ id: "pi-keeper", path: entryFile("default"), requireForAllRunners: true }]);
+		assert.deepEqual((root[REGISTRY_KEY] as Store).bySession.get(h.sessionId), [
+			{ id: "pi-keeper", path: entryFile("default"), requireForAllRunners: true },
+		]);
 
 		await h.command("mode", "auto");
 		assert.equal(registered(h), entryFile("auto"));
@@ -73,7 +75,15 @@ describe("parent: children load this extension in the parent's mode", () => {
 	it("a resumed plan session registers child-plan", async () => {
 		const h = await startPi({
 			sandbox: sandboxed(),
-			entries: [{ type: "custom", id: "e1", timestamp: "2026-01-01T00:00:00Z", customType: "pi-keeper", data: { mode: "plan", planFilePath: "/tmp/p.md" } }],
+			entries: [
+				{
+					type: "custom",
+					id: "e1",
+					timestamp: "2026-01-01T00:00:00Z",
+					customType: "pi-keeper",
+					data: { mode: "plan", planFilePath: "/tmp/p.md" },
+				},
+			],
 		});
 		await h.session("resume");
 		assert.equal(registered(h), entryFile("plan"));
@@ -166,7 +176,11 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		assert.equal(registered(h), entryFile("default"));
 		assert.deepEqual(h.complete("keeper", "background"), [
 			{ value: "background-asks ", label: "background-asks", description: "Background subagents can ask you: on" },
-			{ value: "background-auto-fallback ", label: "background-auto-fallback", description: "Run auto when a background subagent can't ask: off" },
+			{
+				value: "background-auto-fallback ",
+				label: "background-auto-fallback",
+				description: "Run auto when a background subagent can't ask: off",
+			},
 			{ value: "background-ask-popup ", label: "background-ask-popup", description: "When background asks pop up: always" },
 			{ value: "background-ask-timeout ", label: "background-ask-timeout", description: "Background ask timeout: 5 min" },
 		]);
@@ -187,10 +201,9 @@ describe("parent: the /keeper setting lets an auto parent register child-auto", 
 		assert.ok(h.notifications.some((n) => /Unknown setting: nonsense/.test(n.message)));
 		await h.command("keeper", "subagents-follow-auto maybe");
 		assert.ok(h.notifications.some((n) => /Usage: \/keeper subagents-follow-auto <on\|off>/.test(n.message)));
-		assert.deepEqual(
-			h.complete("keeper", "subagents-f"),
-			[{ value: "subagents-follow-auto ", label: "subagents-follow-auto", description: "Subagents follow auto mode: on" }],
-		);
+		assert.deepEqual(h.complete("keeper", "subagents-f"), [
+			{ value: "subagents-follow-auto ", label: "subagents-follow-auto", description: "Subagents follow auto mode: on" },
+		]);
 		assert.deepEqual(h.complete("keeper", "subagents-follow-auto o"), [
 			{ value: "subagents-follow-auto on", label: "on", description: "Subagents follow auto mode: on" },
 			{ value: "subagents-follow-auto off", label: "off", description: "Subagents follow auto mode: on" },
@@ -246,7 +259,10 @@ describe("parent: subagent is allowed only while the bridge works", () => {
 
 	it("denied when someone else holds the session's registration", async () => {
 		const h = await startPi({ sandbox: sandboxed() });
-		root[REGISTRY_KEY] = { version: 1, bySession: new Map([[h.sessionId, Object.freeze([Object.freeze({ id: "theirs", path: "/x.ts" })])]]) };
+		root[REGISTRY_KEY] = {
+			version: 1,
+			bySession: new Map([[h.sessionId, Object.freeze([Object.freeze({ id: "theirs", path: "/x.ts" })])]]),
+		};
 		await h.session();
 		assert.equal((await h.tool("subagent", { task: "x" })).blocked, true);
 		assert.equal((root[REGISTRY_KEY] as Store).bySession.get(h.sessionId)?.[0].id, "theirs");
@@ -272,7 +288,11 @@ describe("parent: subagent is allowed only while the bridge works", () => {
 		root[REGISTRY_KEY] = { version: 2, bySession: new Map() };
 		const h = await startPi({ sandbox: sandboxed() });
 		await h.session();
-		assert.deepEqual(h.notifications.filter((n) => n.type === "error"), [], "the session starts without an error");
+		assert.deepEqual(
+			h.notifications.filter((n) => n.type === "error"),
+			[],
+			"the session starts without an error",
+		);
 		for (const mode of ["auto", "plan", "default"] as const) {
 			await h.command("mode", mode);
 			// each mode's edit verdict shows the switch took: plan denies, auto runs, default asks
@@ -335,7 +355,15 @@ describe("child under plan mode", () => {
 		const h = await startPi({
 			sandbox: sandboxed(),
 			entry: "child-plan",
-			entries: [{ type: "custom", id: "e1", timestamp: "2026-01-01T00:00:00Z", customType: "pi-keeper", data: { mode: "auto", planFilePath: "/tmp/parent-plan.md" } }],
+			entries: [
+				{
+					type: "custom",
+					id: "e1",
+					timestamp: "2026-01-01T00:00:00Z",
+					customType: "pi-keeper",
+					data: { mode: "auto", planFilePath: "/tmp/parent-plan.md" },
+				},
+			],
 		});
 		const tools = h.activeTools();
 		await h.session("fork");
@@ -417,7 +445,13 @@ describe("child under default mode (no UI)", () => {
  * carries are judged with the mode's own rules.
  */
 describe("parent: workflow children (subagent_launch)", () => {
-	const launch = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ workflowRunId: "w1", key: "task-1", agent: "scout", task: "find the parser", ...extra });
+	const launch = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+		workflowRunId: "w1",
+		key: "task-1",
+		agent: "scout",
+		task: "find the parser",
+		...extra,
+	});
 
 	for (const mode of ["default", "auto", "plan"]) {
 		it(`a plain child is allowed in ${mode} with the bridge registered`, async () => {
@@ -582,10 +616,15 @@ describe("parent: workflow children (subagent_launch)", () => {
 		await h.session();
 		for (let i = 1; i <= 3; i++) h.answer(/Permission required \(default mode\)/, "Yes");
 		for (let i = 1; i <= 3; i++) {
-			assert.equal((await h.tool("subagent_launch", launch({ key: `task-${i}`, commands: [{ command: "npm test" }] }))).blocked, false, `launch ${i}`);
+			assert.equal(
+				(await h.tool("subagent_launch", launch({ key: `task-${i}`, commands: [{ command: "npm test" }] }))).blocked,
+				false,
+				`launch ${i}`,
+			);
 		}
 		assert.equal(h.dialogs.length, 3, "one dialog per launch");
-		for (const dialog of h.dialogs) assert.ok(!dialog.options.some((o) => /ask again|always allow|this session|in this project/.test(o)), JSON.stringify(dialog.options));
+		for (const dialog of h.dialogs)
+			assert.ok(!dialog.options.some((o) => /ask again|always allow|this session|in this project/.test(o)), JSON.stringify(dialog.options));
 		h.assertNoPendingAnswers();
 	});
 
@@ -596,7 +635,10 @@ describe("parent: workflow children (subagent_launch)", () => {
 		await h.command("mode", "plan");
 		const refused = await h.tool("subagent_launch", launch({ output: join(sb.cwd, "report.md") }));
 		assert.equal(refused.blocked, true);
-		assert.match(refused.reason ?? "", /only the plan file .* can be changed, so the workflow child's own write \(write .*report\.md\) is blocked/);
+		assert.match(
+			refused.reason ?? "",
+			/only the plan file .* can be changed, so the workflow child's own write \(write .*report\.md\) is blocked/,
+		);
 
 		await h.command("mode", "default");
 		h.answer(/Permission required \(default mode\)/, "No");
@@ -649,9 +691,11 @@ describe("parent: single subagent launches (gate, acceptance, output)", () => {
 		const h = await startPi({ sandbox: sandboxed() });
 		await h.session();
 		for (let i = 0; i < 2; i++) h.answer(/Permission required \(default mode\)/, "Yes");
-		for (let i = 0; i < 2; i++) assert.equal((await h.tool("subagent", single({ options: { gate: "npm test" } }))).blocked, false, `launch ${i + 1}`);
+		for (let i = 0; i < 2; i++)
+			assert.equal((await h.tool("subagent", single({ options: { gate: "npm test" } }))).blocked, false, `launch ${i + 1}`);
 		assert.equal(h.dialogs.length, 2, "one dialog per launch");
-		for (const dialog of h.dialogs) assert.ok(!dialog.options.some((o) => /ask again|always allow|this session|in this project/.test(o)), JSON.stringify(dialog.options));
+		for (const dialog of h.dialogs)
+			assert.ok(!dialog.options.some((o) => /ask again|always allow|this session|in this project/.test(o)), JSON.stringify(dialog.options));
 		h.assertNoPendingAnswers();
 	});
 

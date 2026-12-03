@@ -57,8 +57,27 @@ test("inline python is judged in every directory it runs in", () => {
 });
 
 test("python the strict analyzer refuses is still read", () => {
-	asks([`python3 -c '${RM_OUT}' > /tmp/log`, `python3 -c '${RM_OUT}' x &`, `env python3 -c '${RM_OUT}'`, `timeout 10 python3 -c '${RM_OUT}'`, `rtk python3 -c '${RM_OUT}'`, `x=$(python3 -c '${RM_OUT}')`, `bash -c "python3 -c 'import os; os.remove(n)'"`, `echo '${RM_OUT}' | python3`, `python3 <<EOF\n${RM_OUT}\nEOF`, `python3 <<-'EOF'\n\t${RM_OUT}\n\tEOF`, `python3 <<<'${RM_OUT}'`, `python3 -W ignore -c '${RM_OUT}'`]);
-	runs([`python3 -c 'print(1)' > out.log`, `env python3 -c 'print(1)'`, `echo 'print(1)' | python3`, `python3 <<EOF\nprint(1)\nEOF`, "git commit -m 'use python3 -c for it'"]);
+	asks([
+		`python3 -c '${RM_OUT}' > /tmp/log`,
+		`python3 -c '${RM_OUT}' x &`,
+		`env python3 -c '${RM_OUT}'`,
+		`timeout 10 python3 -c '${RM_OUT}'`,
+		`rtk python3 -c '${RM_OUT}'`,
+		`x=$(python3 -c '${RM_OUT}')`,
+		`bash -c "python3 -c 'import os; os.remove(n)'"`,
+		`echo '${RM_OUT}' | python3`,
+		`python3 <<EOF\n${RM_OUT}\nEOF`,
+		`python3 <<-'EOF'\n\t${RM_OUT}\n\tEOF`,
+		`python3 <<<'${RM_OUT}'`,
+		`python3 -W ignore -c '${RM_OUT}'`,
+	]);
+	runs([
+		`python3 -c 'print(1)' > out.log`,
+		`env python3 -c 'print(1)'`,
+		`echo 'print(1)' | python3`,
+		`python3 <<EOF\nprint(1)\nEOF`,
+		"git commit -m 'use python3 -c for it'",
+	]);
 });
 
 test("a project venv's python is read by a python outside the project", () => {
@@ -85,8 +104,15 @@ test("an interpreter in a project directory whose name starts with two dots is t
 });
 
 test("python constants and glob loops are resolved", () => {
-	asks([py(`p = "${join(homedir(), ".bashrc")}"`, `open(p, "a").write("x")`), py(`import glob, os`, `for f in glob.glob("${other}/*"): os.remove(f)`)]);
-	runs([py(`import glob, os`, `[os.remove(f) for f in glob.glob("build/*.o")]`), py(`from pathlib import Path`, `[p.unlink() for p in Path("build").glob("*.o")]`), py(`import os`, `p = "build/x"`, `os.remove(p)`)]);
+	asks([
+		py(`p = "${join(homedir(), ".bashrc")}"`, `open(p, "a").write("x")`),
+		py(`import glob, os`, `for f in glob.glob("${other}/*"): os.remove(f)`),
+	]);
+	runs([
+		py(`import glob, os`, `[os.remove(f) for f in glob.glob("build/*.o")]`),
+		py(`from pathlib import Path`, `[p.unlink() for p in Path("build").glob("*.o")]`),
+		py(`import os`, `p = "build/x"`, `os.remove(p)`),
+	]);
 });
 
 test("each python run keeps its own directory", () => {
@@ -134,7 +160,25 @@ test("a secret name after a chdir to an unknown place asks", () => {
 
 test("a secret name in python after a cd to an unknown place asks", () => {
 	const read = (name: string) => `python3 -c 'print(open("${name}").read())'`;
-	const moves = [`cd "$X" &&`, `cd $X &&`, `cd "$X";`, `cd \${X}\n`, `pushd "$X" &&`, `popd &&`, `cd "$(pwd)/x" &&`, `cd \`pwd\` &&`, `cd - &&`, `cd -P -- "$X" &&`, `cd "$X" || exit 1;`, `cd /srv/example* &&`, `cd "$X" && cd src &&`, `eval "cd $X" &&`, `FOO=1 cd "$X" &&`, `\\cd "$X" &&`, `if cd "$X"; then`];
+	const moves = [
+		`cd "$X" &&`,
+		`cd $X &&`,
+		`cd "$X";`,
+		`cd \${X}\n`,
+		`pushd "$X" &&`,
+		`popd &&`,
+		`cd "$(pwd)/x" &&`,
+		`cd \`pwd\` &&`,
+		`cd - &&`,
+		`cd -P -- "$X" &&`,
+		`cd "$X" || exit 1;`,
+		`cd /srv/example* &&`,
+		`cd "$X" && cd src &&`,
+		`eval "cd $X" &&`,
+		`FOO=1 cd "$X" &&`,
+		`\\cd "$X" &&`,
+		`if cd "$X"; then`,
+	];
 	asks([
 		...moves.map((move) => `${move} ${read(".netrc")}`),
 		`bash -c 'cd $X && python3 -c "open(\\".netrc\\")"'`,
@@ -210,7 +254,11 @@ test("`env -C` moves inline python like it moves a shell command", () => {
 		`env -C ~ ${secret}`,
 	]);
 	// a known directory is where every effect is judged
-	asks([`env -C ${other} python3 -c 'open("keep.txt", "w").write("x")'`, `env -C ${other} python3 -c 'import os; os.remove("keep.txt")'`, `cd -P ${other} && python3 -c 'import os; os.remove("keep.txt")'`]);
+	asks([
+		`env -C ${other} python3 -c 'open("keep.txt", "w").write("x")'`,
+		`env -C ${other} python3 -c 'import os; os.remove("keep.txt")'`,
+		`cd -P ${other} && python3 -c 'import os; os.remove("keep.txt")'`,
+	]);
 	runs([
 		`env -C "$X" ${read("netrc.md")}`,
 		`env -C src ${secret.replace(".netrc", "notes.txt")}`,
@@ -236,7 +284,10 @@ test("a one-liner only the walker reads whole is still judged by its effects", (
 		`echo $(date); deno eval 'const x=1; Deno.removeSync("${out}")'`,
 		`echo $(date) && cd ${other} && node -e 'const f=require("fs"); f.rmSync("keep.txt")'`,
 	]);
-	runs([`echo $(date); node -e 'const f=require("fs"); f.rmSync("build")'`, `echo $(date) && cd src && node -e 'const f=require("fs"); f.writeFileSync("a", "x")'`]);
+	runs([
+		`echo $(date); node -e 'const f=require("fs"); f.rmSync("build")'`,
+		`echo $(date) && cd src && node -e 'const f=require("fs"); f.writeFileSync("a", "x")'`,
+	]);
 	// the walker's directory is put in front once
 	const lines = scriptHazardLines([], [{ unit: ["node", "-e", 'require("fs").rmSync("a")'], dir: "/srv/example" }], cwd);
 	assert.deepEqual(lines, ["cd '/srv/example' && rm -r -- 'a'"]);
@@ -267,7 +318,16 @@ test("literal `%s` and `{}` arguments are part of the command line", () => {
 	assert.deepEqual(lines(`"git {} {}".format("log", "-1")`), ["git log -1"]);
 	assert.deepEqual(lines(`"x {{}} {}".format("a")`), ["x {} a"]);
 	// named, indexed, formatted and non-literal fields stay unknown
-	for (const expression of [`"git {0}".format("push")`, `"git {x}".format(x="push")`, `"git {!r}".format("push")`, `"git {}".format(name)`, `"git {}".format(*names, "push")`, `"git %r" % "push"`, `"git %(x)s" % {"x": "push"}`, `"git %s" % name`]) {
+	for (const expression of [
+		`"git {0}".format("push")`,
+		`"git {x}".format(x="push")`,
+		`"git {!r}".format("push")`,
+		`"git {}".format(name)`,
+		`"git {}".format(*names, "push")`,
+		`"git %r" % "push"`,
+		`"git %(x)s" % {"x": "push"}`,
+		`"git %s" % name`,
+	]) {
 		assert.deepEqual(lines(expression), ['git "$PK_UNRESOLVED"'], expression);
 	}
 	// an automatic field with a spec still takes its argument
@@ -299,5 +359,12 @@ test("a newline after `|` is the same pipeline for piped python", () => {
 	const count = `python3 -c 'import sys; print(len(sys.stdin.read()))'`;
 	for (const command of [`ls | ${count}`, `ls |\n${count}`, `ls |\n\n  ${count}`]) assert.equal(bash("default", command), "allow", command);
 	// as on one line: stdin from a terminal is not data, and piped python as a heredoc or into a shell asks
-	for (const command of [`ls # a |\n${count}`, `# don't |\n${count}`, `ls |\n${count} | sh`, `ls |\npython3 - <<'EOF'\nprint(1)\nEOF`, `ls |&\npython3 - <<'EOF'\nprint(1)\nEOF`]) assert.equal(bash("default", command), "ask", command);
+	for (const command of [
+		`ls # a |\n${count}`,
+		`# don't |\n${count}`,
+		`ls |\n${count} | sh`,
+		`ls |\npython3 - <<'EOF'\nprint(1)\nEOF`,
+		`ls |&\npython3 - <<'EOF'\nprint(1)\nEOF`,
+	])
+		assert.equal(bash("default", command), "ask", command);
 });

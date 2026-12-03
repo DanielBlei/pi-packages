@@ -21,7 +21,9 @@ function git(cwd: string, args: string[]): void {
 
 const hasGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status === 0;
 
-test("a committed secret fixture in the project does not ask; an untracked one does", { skip: hasGit ? false : "git is not installed" }, () => {
+test("a committed secret fixture in the project does not ask; an untracked one does", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-fixtures-")));
 	try {
 		const project = join(base, "project");
@@ -55,7 +57,9 @@ test("a committed secret fixture in the project does not ask; an untracked one d
 	}
 });
 
-test("a nested repository judges its own files (a submodule's fixtures count as committed)", { skip: hasGit ? false : "git is not installed" }, () => {
+test("a nested repository judges its own files (a submodule's fixtures count as committed)", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-fixtures-")));
 	try {
 		const project = join(base, "project");
@@ -104,7 +108,9 @@ test("no repository, or a search root outside the project, still asks", { skip: 
 	}
 });
 
-test("a tracked-file answer expires after 30 seconds (untracked later, the search asks again)", { skip: hasGit ? false : "git is not installed" }, () => {
+test("a tracked-file answer expires after 30 seconds (untracked later, the search asks again)", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-fixtures-")));
 	mock.timers.enable({ apis: ["Date"], now: Date.now() });
 	try {
@@ -131,7 +137,9 @@ test("a tracked-file answer expires after 30 seconds (untracked later, the searc
 	}
 });
 
-test("a file list piped into a reader is a search over the listed tree: an untracked secret asks", { skip: hasGit ? false : "git is not installed" }, () => {
+test("a file list piped into a reader is a search over the listed tree: an untracked secret asks", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-pipes-")));
 	try {
 		const project = join(base, "project");
@@ -161,7 +169,9 @@ test("a file list piped into a reader is a search over the listed tree: an untra
 	}
 });
 
-test("find -name G before a reader asks only when a secret the glob names is in the tree", { skip: hasGit ? false : "git is not installed" }, () => {
+test("find -name G before a reader asks only when a secret the glob names is in the tree", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-findname-")));
 	try {
 		const project = join(base, "project");
@@ -200,7 +210,9 @@ function keyProject(base: string): string {
 	return project;
 }
 
-test("a file list reaches its reader through redirections, quotes, filters, groups and wrappers; a non-reading consumer does not", { skip: hasGit ? false : "git is not installed" }, () => {
+test("a file list reaches its reader through redirections, quotes, filters, groups and wrappers; a non-reading consumer does not", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-producers-")));
 	try {
 		const ctx: PathContext = { cwd: keyProject(base) };
@@ -231,7 +243,14 @@ test("a file list reaches its reader through redirections, quotes, filters, grou
 		];
 		for (const command of asks) assert.notDeepEqual(secretSearchHits(command, ctx), [], `asks: ${command}`);
 		// guards: a grep whose quoted pattern holds `ls|find` has no file list; non-reading consumers; no xargs
-		for (const command of ["grep -E \"ls|find\" x | xargs cat", "ls | xargs wc -l", "ls | xargs echo", "ls -a | sort", "find . -name '*.ts' | xargs grep foo", "git ls-files | xargs cat"]) {
+		for (const command of [
+			'grep -E "ls|find" x | xargs cat',
+			"ls | xargs wc -l",
+			"ls | xargs echo",
+			"ls -a | sort",
+			"find . -name '*.ts' | xargs grep foo",
+			"git ls-files | xargs cat",
+		]) {
 			assert.deepEqual(secretSearchHits(command, ctx), [], `guard: ${command}`);
 		}
 	} finally {
@@ -252,14 +271,19 @@ test("a file list of a directory outside the project is an unchecked hit at once
 		const started = performance.now();
 		const hits = secretSearchHits(`find ${outside} -maxdepth 1 | xargs cat`, ctx);
 		const ms = performance.now() - started;
-		assert.ok(hits.some((hit) => hit.why === "unchecked"), `hits: ${JSON.stringify(hits)}`);
+		assert.ok(
+			hits.some((hit) => hit.why === "unchecked"),
+			`hits: ${JSON.stringify(hits)}`,
+		);
 		assert.ok(ms < 100, `took ${ms.toFixed(1)} ms`);
 	} finally {
 		rmSync(base, { recursive: true, force: true });
 	}
 });
 
-test("a file list reaches its reader through a long filter chain, a launcher with a value, parallel, and a long option", { skip: hasGit ? false : "git is not installed" }, () => {
+test("a file list reaches its reader through a long filter chain, a launcher with a value, parallel, and a long option", {
+	skip: hasGit ? false : "git is not installed",
+}, () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-round4-")));
 	try {
 		const project = keyProject(base);

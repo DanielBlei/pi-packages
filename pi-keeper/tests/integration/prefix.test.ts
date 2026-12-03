@@ -49,7 +49,11 @@ describe("the request prefix is constant", () => {
 		await h.command("mode", "default");
 		await record();
 
-		assert.deepEqual([...new Set(prompts)], [`BASE\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`], "the prompt is pi's base plus the constant contract");
+		assert.deepEqual(
+			[...new Set(prompts)],
+			[`BASE\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`],
+			"the prompt is pi's base plus the constant contract",
+		);
 		assert.deepEqual([...new Set(tools)], [tools[0]], "the tool list is the same in every mode");
 	});
 
@@ -111,7 +115,15 @@ describe("the request prefix is constant", () => {
 		const delivered = [...h.entries].reverse().find((e) => e.type === "custom_message" && e.customType === "pi-keeper-mode");
 		await h.compact();
 		// a session from before the fix: the cut kept a rules message that claims the mode part
-		h.entries.push({ type: "custom_message", id: "stale-rules", timestamp: new Date().toISOString(), customType: "pi-keeper-rules", content: "Your user's rules: x", display: false, details: (delivered as { details?: unknown }).details } as never);
+		h.entries.push({
+			type: "custom_message",
+			id: "stale-rules",
+			timestamp: new Date().toISOString(),
+			customType: "pi-keeper-rules",
+			content: "Your user's rules: x",
+			display: false,
+			details: (delivered as { details?: unknown }).details,
+		} as never);
 		await h.prompt("after the compaction");
 		assert.equal(h.modeBlocks().length, 2, "the mode text is re-sent");
 	});
@@ -170,7 +182,10 @@ describe("a subagent child's prompt is constant too", () => {
 		delete root[RELAY_KEY];
 		const own = sandboxed();
 		mkdirSync(join(own.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(own.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { deny: ["Bash(make deploy)"] } } }));
+		writeFileSync(
+			join(own.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { deny: ["Bash(make deploy)"] } } }),
+		);
 		try {
 			const child = await startPi({ sandbox: own, entry: "child-default" });
 			await child.session();
@@ -297,7 +312,10 @@ describe("delivery bookkeeping across sessions and compactions", () => {
 		delete root[RELAY_KEY];
 		const own = sandboxed();
 		mkdirSync(join(own.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(own.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { deny: ["Bash(make deploy)"] } } }));
+		writeFileSync(
+			join(own.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { deny: ["Bash(make deploy)"] } } }),
+		);
 		try {
 			const child = await startPi({ sandbox: own, entry: "child-default" });
 			await child.session();

@@ -36,7 +36,8 @@ async function auto(): Promise<{ sb: Sandbox; h: Harness; end: (id: string) => P
 	await h.session();
 	await h.command("mode", "auto");
 	const end = async (id: string): Promise<void> => {
-		for (const handler of handlers) await handler({ type: "tool_execution_end", toolCallId: id, toolName: "write", result: { content: [] }, isError: true }, {});
+		for (const handler of handlers)
+			await handler({ type: "tool_execution_end", toolCallId: id, toolName: "write", result: { content: [] }, isError: true }, {});
 	};
 	return { sb, h, end };
 }

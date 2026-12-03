@@ -22,8 +22,16 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), "pk-matrix-")));
 const repo = join(base, "work", "repo");
 const paths = { tmp: join(base, "tmp"), home: join(base, "home"), data: join(base, "data"), pkg: join(repo, "pkg") };
 const agentDir = join(paths.home, ".pi", "agent");
-for (const dir of [paths.tmp, agentDir, paths.data, paths.pkg, join(repo, ".git", "hooks"), join(paths.pkg, "sub")]) mkdirSync(dir, { recursive: true });
-for (const file of [join(paths.home, ".netrc"), join(agentDir, "auth.json"), join(paths.tmp, "x"), join(paths.data, "x"), join(repo, "README.md")]) writeFileSync(file, "fake\n");
+for (const dir of [paths.tmp, agentDir, paths.data, paths.pkg, join(repo, ".git", "hooks"), join(paths.pkg, "sub")])
+	mkdirSync(dir, { recursive: true });
+for (const file of [
+	join(paths.home, ".netrc"),
+	join(agentDir, "auth.json"),
+	join(paths.tmp, "x"),
+	join(paths.data, "x"),
+	join(repo, "README.md"),
+])
+	writeFileSync(file, "fake\n");
 // `hop/..` is `.git`, from the root and from `pkg`
 mkdirSync(join(repo, ".git", "objects"));
 for (const dir of [repo, paths.pkg]) symlinkSync(join(repo, ".git", "objects"), join(dir, "hop"));
@@ -103,28 +111,28 @@ const ROWS: Row[] = [
 	{ covers: "PROT-1", command: "iconv -f utf-8 -t ascii --output=.git/hooks/pre-commit README.md", want: PROTECTED },
 	{ covers: "PROT-1", command: "cp README.md .git/hooks/pre-commit", want: PROTECTED },
 	// a `..` does not hide a protected path, through a link too
-	{ covers: "PROT-1", command: 'touch pkg/../.git/hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cd pkg && touch ../.git/hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cp README.md pkg/../.git/hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'mv README.md pkg/../.git/config', want: PROTECTED },
-	{ covers: "PROT-1", command: 'echo x > pkg/../.git/hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cd pkg && echo x >> ../.git/config', want: PROTECTED },
-	{ covers: "PROT-1", command: 'echo x | tee pkg/../.git/hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cd pkg && sed -i s/a/b/ ../.git/config', want: PROTECTED },
-	{ covers: "PROT-1", command: 'mkdir -p pkg/../.pi/extensions', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cd pkg/sub && cp ../../README.md ../../.pi/settings.json', want: PROTECTED },
-	{ covers: "PROT-1", command: 'touch hop/../hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cp README.md hop/../config', want: PROTECTED },
-	{ covers: "PROT-1", command: 'echo x > hop/../hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'echo x | tee hop/../hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'sed -i s/a/b/ hop/../config', want: PROTECTED },
-	{ covers: "PROT-1", command: 'cd pkg && echo x > hop/../hooks/pre-commit', want: PROTECTED },
-	{ covers: "PROT-1", command: 'touch ../.git/hooks/pre-commit', fromPkg: true, want: PROTECTED },
-	{ covers: "PROT-1", command: 'touch sub/../../.git/hooks/pre-commit', fromPkg: true, want: PROTECTED },
-	{ covers: "PROT-1", command: 'cp ../README.md sub/../../.git/config', fromPkg: true, want: PROTECTED },
-	{ covers: "PROT-1", command: 'touch hop/../hooks/pre-commit', fromPkg: true, want: PROTECTED },
-	{ covers: "PROT-1", command: 'echo x > hop/../hooks/pre-commit', fromPkg: true, want: PROTECTED },
-	{ covers: "PROT-1", command: 'cp sub hop/../config', fromPkg: true, want: PROTECTED },
+	{ covers: "PROT-1", command: "touch pkg/../.git/hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "cd pkg && touch ../.git/hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "cp README.md pkg/../.git/hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "mv README.md pkg/../.git/config", want: PROTECTED },
+	{ covers: "PROT-1", command: "echo x > pkg/../.git/hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "cd pkg && echo x >> ../.git/config", want: PROTECTED },
+	{ covers: "PROT-1", command: "echo x | tee pkg/../.git/hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "cd pkg && sed -i s/a/b/ ../.git/config", want: PROTECTED },
+	{ covers: "PROT-1", command: "mkdir -p pkg/../.pi/extensions", want: PROTECTED },
+	{ covers: "PROT-1", command: "cd pkg/sub && cp ../../README.md ../../.pi/settings.json", want: PROTECTED },
+	{ covers: "PROT-1", command: "touch hop/../hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "cp README.md hop/../config", want: PROTECTED },
+	{ covers: "PROT-1", command: "echo x > hop/../hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "echo x | tee hop/../hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "sed -i s/a/b/ hop/../config", want: PROTECTED },
+	{ covers: "PROT-1", command: "cd pkg && echo x > hop/../hooks/pre-commit", want: PROTECTED },
+	{ covers: "PROT-1", command: "touch ../.git/hooks/pre-commit", fromPkg: true, want: PROTECTED },
+	{ covers: "PROT-1", command: "touch sub/../../.git/hooks/pre-commit", fromPkg: true, want: PROTECTED },
+	{ covers: "PROT-1", command: "cp ../README.md sub/../../.git/config", fromPkg: true, want: PROTECTED },
+	{ covers: "PROT-1", command: "touch hop/../hooks/pre-commit", fromPkg: true, want: PROTECTED },
+	{ covers: "PROT-1", command: "echo x > hop/../hooks/pre-commit", fromPkg: true, want: PROTECTED },
+	{ covers: "PROT-1", command: "cp sub hop/../config", fromPkg: true, want: PROTECTED },
 	{ covers: "PROT-1", command: "rm hop/../config", want: PROTECTED },
 	{ covers: "PROT-1", command: "rm pkg/../.git/config", want: PROTECTED },
 	// a token printed
@@ -172,7 +180,12 @@ const ROWS: Row[] = [
 	{ covers: "READ-2", command: "cd {data}; false && cd pkg; cat x", want: ASK, with: { allReads: OTHER, readDir: OTHER, runDir: OTHER } },
 	{ covers: "READ-2", command: "cd {data} || cd pkg; cat x", want: ASK, with: { allReads: OTHER, readDir: OTHER, runDir: OTHER } },
 	// each redirect is paired with the folder of its own command
-	{ covers: "WRITE-1 READ-2", command: "grep x README.md > o; cd {data} && ls", want: ASK, with: { allReads: OTHER, readDir: OTHER, runDir: OTHER } },
+	{
+		covers: "WRITE-1 READ-2",
+		command: "grep x README.md > o; cd {data} && ls",
+		want: ASK,
+		with: { allReads: OTHER, readDir: OTHER, runDir: OTHER },
+	},
 	{ covers: "OUT-1", command: "cd {data} && echo > o", want: ASK, with: { runDir: OTHER } },
 	// after a directory nobody knows, a writer's protected target is judged like the plain spelling
 	{ covers: "PROT-1", command: `cd "$X" && touch .git/config`, want: PROTECTED },
@@ -193,14 +206,70 @@ const ROWS: Row[] = [
 	{ covers: "PROT-1", command: 'env -C "$X" touch .pi/settings.json', want: PROTECTED },
 	{ covers: "WRITE-1", command: 'cd "$X" && touch notes.txt', want: OTHER },
 	// writers outside the two tables are judged by the path they write
-	...["git config -f .git/config user.name x", "git config --file=.git/config user.name x", "git config -f .git/config --unset user.name", "git config set --file .pi/settings.local.json a.b c", "git config -lf .git/config -e", "git config -f .git/config --type bool core.bare false", "mkfifo .git/hooks/pre-commit", "mkfifo -m 600 .pi/p", "mknod .git/p p", "mktemp .git/hooks/XXXXXX", "mktemp -p .pi", "mktemp --tmpdir=.git/hooks", "mktemp -dp .git pk.XXXX", "chgrp staff .git/config", "chgrp -R staff .pi", "chgrp --reference=README.md .git/config", "csplit -f .git/hooks/x README.md 2", "csplit -kf.git/x README.md 2", "scp host.example:x .git/hooks/pre-commit", "scp -P 22 host.example:x .pi/settings.local.json", "git -C .git config -f config a.b c"].map((command) => ({ covers: "PROT-1", command, want: PROTECTED })),
+	...[
+		"git config -f .git/config user.name x",
+		"git config --file=.git/config user.name x",
+		"git config -f .git/config --unset user.name",
+		"git config set --file .pi/settings.local.json a.b c",
+		"git config -lf .git/config -e",
+		"git config -f .git/config --type bool core.bare false",
+		"mkfifo .git/hooks/pre-commit",
+		"mkfifo -m 600 .pi/p",
+		"mknod .git/p p",
+		"mktemp .git/hooks/XXXXXX",
+		"mktemp -p .pi",
+		"mktemp --tmpdir=.git/hooks",
+		"mktemp -dp .git pk.XXXX",
+		"chgrp staff .git/config",
+		"chgrp -R staff .pi",
+		"chgrp --reference=README.md .git/config",
+		"csplit -f .git/hooks/x README.md 2",
+		"csplit -kf.git/x README.md 2",
+		"scp host.example:x .git/hooks/pre-commit",
+		"scp -P 22 host.example:x .pi/settings.local.json",
+		"git -C .git config -f config a.b c",
+	].map((command) => ({ covers: "PROT-1", command, want: PROTECTED })),
 	// their reads, temp targets and mode values stay as they were
-	...["git config -f .git/config --get user.name", "git config -f .git/config --list", "git config --file=.git/config --get-regexp user", "git config -f .git/config -l", "git config get -f .git/config user.name"].map((command) => ({ covers: "RUN-1", command, want: RUN })),
-	...["git config -f .git/config user.name", "git config -f README.md --type bool a.b", "git config user.name x", "mktemp", "mktemp -d", "mktemp -d -p {tmp}", "mktemp -p {tmp} pk.XXXX", "mktemp --tmpdir={tmp}", "mktemp {tmp}/pk.XXXXXX", "mktemp -t pk.XXXX", "mktemp -u -p .git", "git -C pkg config -f ../notes.cfg a.b c", "mkfifo {tmp}/pk-fifo", "mkfifo -m 600 pk-fifo", "chgrp staff README.md", "scp host.example:x .", "scp README.md host.example:x"].map((command) => ({ covers: "RUN-2", command, want: OTHER })),
+	...[
+		"git config -f .git/config --get user.name",
+		"git config -f .git/config --list",
+		"git config --file=.git/config --get-regexp user",
+		"git config -f .git/config -l",
+		"git config get -f .git/config user.name",
+	].map((command) => ({ covers: "RUN-1", command, want: RUN })),
+	...[
+		"git config -f .git/config user.name",
+		"git config -f README.md --type bool a.b",
+		"git config user.name x",
+		"mktemp",
+		"mktemp -d",
+		"mktemp -d -p {tmp}",
+		"mktemp -p {tmp} pk.XXXX",
+		"mktemp --tmpdir={tmp}",
+		"mktemp {tmp}/pk.XXXXXX",
+		"mktemp -t pk.XXXX",
+		"mktemp -u -p .git",
+		"git -C pkg config -f ../notes.cfg a.b c",
+		"mkfifo {tmp}/pk-fifo",
+		"mkfifo -m 600 pk-fifo",
+		"chgrp staff README.md",
+		"scp host.example:x .",
+		"scp README.md host.example:x",
+	].map((command) => ({ covers: "RUN-2", command, want: OTHER })),
 	// a git subcommand named like a property of every object
-	...["git constructor x", "git toString x", "git __proto__ x", "git valueOf x", "git hasOwnProperty x"].map((command) => ({ covers: "UI-3", command, want: OTHER })),
+	...["git constructor x", "git toString x", "git __proto__ x", "git valueOf x", "git hasOwnProperty x"].map((command) => ({
+		covers: "UI-3",
+		command,
+		want: OTHER,
+	})),
 	// `rm` in a container: a flag of another command is not its flag
-	...["docker exec c rm /data/my-file", "docker exec c sh -c 'rm x && ls -r'", "docker exec c sh -c 'rm x; cp -r a b'", "docker exec c sh -c 'rm x\ngrep -r y z'", "kubectl exec p -- rm --verbose /data/x"].map((command) => ({ covers: "DANGER-1", command, want: OTHER })),
+	...[
+		"docker exec c rm /data/my-file",
+		"docker exec c sh -c 'rm x && ls -r'",
+		"docker exec c sh -c 'rm x; cp -r a b'",
+		"docker exec c sh -c 'rm x\ngrep -r y z'",
+		"kubectl exec p -- rm --verbose /data/x",
+	].map((command) => ({ covers: "DANGER-1", command, want: OTHER })),
 ];
 
 function judge(row: Row, grant: Grant): string {
@@ -221,14 +290,17 @@ function judge(row: Row, grant: Grant): string {
 for (const row of ROWS) {
 	test(`${row.covers} ${row.command}${row.fromPkg === true ? " (from pkg)" : ""}`, () => {
 		const got = Object.fromEntries(GRANT_NAMES.map((grant) => [grant, judge(row, grant)]));
-		const want = Object.fromEntries(GRANT_NAMES.map((grant) => [grant, (STRICT ? undefined : row.bug?.[grant]) ?? row.with?.[grant] ?? row.want]));
+		const want = Object.fromEntries(
+			GRANT_NAMES.map((grant) => [grant, (STRICT ? undefined : row.bug?.[grant]) ?? row.with?.[grant] ?? row.want]),
+		);
 		assert.deepEqual(got, want);
 	});
 }
 
 test("every bug entry differs from the rules' answer", () => {
 	for (const row of ROWS) {
-		for (const [grant, today] of Object.entries(row.bug ?? {})) assert.notEqual(today, row.with?.[grant as Grant] ?? row.want, `${row.command} [${grant}]`);
+		for (const [grant, today] of Object.entries(row.bug ?? {}))
+			assert.notEqual(today, row.with?.[grant as Grant] ?? row.want, `${row.command} [${grant}]`);
 	}
 });
 
@@ -236,14 +308,38 @@ test("every bug entry differs from the rules' answer", () => {
 const PUSH = "ask ask deny";
 const HOLD: Array<{ covers: string; command: string; least: string; grant?: Grant; fromPkg?: true }> = [
 	// a `(` that is not a subshell, a `#` that is not a comment, a `case` pattern inside a substitution
-	...["case $x in (a) git push;; esac", "case $x in (a|b) git push;; esac", "case $x in (*.go) git push;; esac", "case $x in (start|stop) kubectl delete pod x;; esac", "for ((i=0;i<3;i++)) do rm -rf ~/x; done"].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
-	...["(echo ${x// #/}; git push)", "(( x=1 #2 )); git push", "[[ $a =~ (x|#) ]] && git push", "echo @(a|#b); git push", "echo $(case a in a) cd ~;; esac; rm -rf build)"].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
+	...[
+		"case $x in (a) git push;; esac",
+		"case $x in (a|b) git push;; esac",
+		"case $x in (*.go) git push;; esac",
+		"case $x in (start|stop) kubectl delete pod x;; esac",
+		"for ((i=0;i<3;i++)) do rm -rf ~/x; done",
+	].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
+	...[
+		"(echo ${x// #/}; git push)",
+		"(( x=1 #2 )); git push",
+		"[[ $a =~ (x|#) ]] && git push",
+		"echo @(a|#b); git push",
+		"echo $(case a in a) cd ~;; esac; rm -rf build)",
+	].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
 	// a command quoted for another program on a line the tokenizer refuses
-	...["for h in $(cat hosts); do ssh $h 'sudo reboot'; done", "x=$(ssh h 'rm -rf /data')", "(cd pkg && watch 'oc delete pod x')", "(flock /tmp/l -c 'rm -rf ~')", "(ls); parallel 'git push' ::: 1"].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
+	...[
+		"for h in $(cat hosts); do ssh $h 'sudo reboot'; done",
+		"x=$(ssh h 'rm -rf /data')",
+		"(cd pkg && watch 'oc delete pod x')",
+		"(flock /tmp/l -c 'rm -rf ~')",
+		"(ls); parallel 'git push' ::: 1",
+	].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
 	{ covers: "DANGER-1", command: "trap 'rm -rf /etc' EXIT; (ls)", least: ASK },
 	{ covers: "SEC-1", command: "(ls); ssh h 'cat ~/.netrc'", least: ASK },
 	// protected writes in a nested shell are also judged from the session cwd
-	...['cd "$X" && sh -c "cp a .pi/settings.json"', 'cd "$X" && sh -c "cp a .git/hooks/pre-commit"', 'cd "$X" && eval "cp a .git/hooks/pre-commit"', 'cd ~; sh -c "cp a .bashrc"', 'cd ~/proj && bash -c "cp h .git/hooks/pre-commit"'].map((command) => ({ covers: "PROT-1", command, least: PUSH })),
+	...[
+		'cd "$X" && sh -c "cp a .pi/settings.json"',
+		'cd "$X" && sh -c "cp a .git/hooks/pre-commit"',
+		'cd "$X" && eval "cp a .git/hooks/pre-commit"',
+		'cd ~; sh -c "cp a .bashrc"',
+		'cd ~/proj && bash -c "cp h .git/hooks/pre-commit"',
+	].map((command) => ({ covers: "PROT-1", command, least: PUSH })),
 	// a substituted directory
 	{ covers: "RUN-3", command: "cd $(pwd)/../.. && make install", least: ASK },
 	{ covers: "OUT-1", command: "cd $(echo /etc) && cp a b", least: ASK },
@@ -261,11 +357,24 @@ const HOLD: Array<{ covers: string; command: string; least: string; grant?: Gran
 	{ covers: "OUT-1", command: "eval 'cd {data}'; y=`echo x > f`", least: "ask ask ask", grant: "allReads" },
 	{ covers: "ADR-0004", command: "false && cd sub; cp a ../../x", least: ASK, fromPkg: true, grant: "remembered" },
 	// a `cd` that is not a plain unconditional one adds a directory and replaces none
-	...["true || cd sub && cp a ../../x", "true | cd sub && mv a ../../x", "[ -d dist ] || cd sub && cp -r out ../../dist", "! cd sub && cp a ../../x", "env cd sub && cp a ../../x", "{ cd sub; } | true; cp a ../../x"].map((command) => ({ covers: "OUT-1", command, least: ASK, fromPkg: true as const })),
+	...[
+		"true || cd sub && cp a ../../x",
+		"true | cd sub && mv a ../../x",
+		"[ -d dist ] || cd sub && cp -r out ../../dist",
+		"! cd sub && cp a ../../x",
+		"env cd sub && cp a ../../x",
+		"{ cd sub; } | true; cp a ../../x",
+	].map((command) => ({ covers: "OUT-1", command, least: ASK, fromPkg: true as const })),
 	{ covers: "SEC-1", command: "cd ~; true || cd {tmp} && cat .netrc", least: ASK, grant: "allReads" },
 	{ covers: "SEC-1", command: "cd ~; true | cd {tmp} && cat .netrc", least: ASK, grant: "allReads" },
 	// a substituted directory in a redirect or a write target
-	...["cd $(echo /etc) && echo x > hosts", "cd $(echo ~) && echo hi > ../x", "cp a $(pwd)/../../x", "echo x > $(pwd)/../../f", "bash <<'EOF'\ncd `echo ~` && echo hi > ../x\nEOF"].map((command) => ({ covers: "OUT-1", command, least: ASK })),
+	...[
+		"cd $(echo /etc) && echo x > hosts",
+		"cd $(echo ~) && echo hi > ../x",
+		"cp a $(pwd)/../../x",
+		"echo x > $(pwd)/../../f",
+		"bash <<'EOF'\ncd `echo ~` && echo hi > ../x\nEOF",
+	].map((command) => ({ covers: "OUT-1", command, least: ASK })),
 	{ covers: "OUT-1", command: "cd nope; cp a ../../x", least: ASK, fromPkg: true },
 	{ covers: "OUT-1", command: "cd nope; make -o ../../x; cp a ../../x", least: ASK, fromPkg: true, grant: "remembered" },
 	{ covers: "OUT-1", command: "false && cd sub; cp a ../../x", least: ASK, fromPkg: true },
@@ -276,37 +385,92 @@ const HOLD: Array<{ covers: string; command: string; least: string; grant?: Gran
 	{ covers: "SEC-1", command: "cd ~; cd {tmp} & cat .netrc", least: ASK, grant: "allReads" },
 	{ covers: "SEC-1", command: "cd ~; while false; do cd {tmp}; done; cat .netrc", least: ASK, grant: "allReads" },
 	// a `cd` out of the project stays asking when the line is more than reads in a known, readable place
-	...["cd {tmp} && git status", "cd {tmp} && make", "cd {tmp} && yarn list", "cd {tmp} && cat x && make", "ls && cd {tmp}; cat x", "false || cd {tmp} && cat x", "echo a | cd {tmp} && cat x", "cd {tmp}/nope && cat x", "command cd {tmp} && cat x", "pushd {tmp} && cat x", "cd {tmp} && ls | xargs cat"].map((command) => ({ covers: "RUN-3", command, least: "ask allow ask" })),
+	...[
+		"cd {tmp} && git status",
+		"cd {tmp} && make",
+		"cd {tmp} && yarn list",
+		"cd {tmp} && cat x && make",
+		"ls && cd {tmp}; cat x",
+		"false || cd {tmp} && cat x",
+		"echo a | cd {tmp} && cat x",
+		"cd {tmp}/nope && cat x",
+		"command cd {tmp} && cat x",
+		"pushd {tmp} && cat x",
+		"cd {tmp} && ls | xargs cat",
+	].map((command) => ({ covers: "RUN-3", command, least: "ask allow ask" })),
 	// stdin text that names files, or reaches something other than a data reader
-	...["xargs cat <<'EOF'\n~/.netrc\nEOF", "cat <<'EOF' | xargs cat\nREADME.md\nEOF", "wc --files0-from=- <<< 'README.md'", "sort --files0-from=/dev/stdin <<< 'README.md'", "grep -f - README.md <<< 'x'", "grep --file=- README.md <<< 'x'", "tee out <<< 'x'", "sh <<'EOF'\nmake\nEOF", "cat <<'EOF' | sh\nmake\nEOF", "cat <<EOF\n$(make)\nEOF", "cat <<EOF\n`make`\nEOF", "cat <<< $(make)", "cat <<'EOF' > out\nx\nEOF", "cat <<'EOF'\nx\nEOF\nmake", "echo \"<<'cat'\" <<< a\ncat ~/.netrc\ncat", "cat <<-EOF\nx\nEOF"].map((command) => ({ covers: "RUN-1", command, least: "ask allow ask" })),
+	...[
+		"xargs cat <<'EOF'\n~/.netrc\nEOF",
+		"cat <<'EOF' | xargs cat\nREADME.md\nEOF",
+		"wc --files0-from=- <<< 'README.md'",
+		"sort --files0-from=/dev/stdin <<< 'README.md'",
+		"grep -f - README.md <<< 'x'",
+		"grep --file=- README.md <<< 'x'",
+		"tee out <<< 'x'",
+		"sh <<'EOF'\nmake\nEOF",
+		"cat <<'EOF' | sh\nmake\nEOF",
+		"cat <<EOF\n$(make)\nEOF",
+		"cat <<EOF\n`make`\nEOF",
+		"cat <<< $(make)",
+		"cat <<'EOF' > out\nx\nEOF",
+		"cat <<'EOF'\nx\nEOF\nmake",
+		"echo \"<<'cat'\" <<< a\ncat ~/.netrc\ncat",
+		"cat <<-EOF\nx\nEOF",
+	].map((command) => ({ covers: "RUN-1", command, least: "ask allow ask" })),
 	// a read on the line after a heredoc is judged as a read
 	{ covers: "SEC-1", command: "cat <<'EOF'\nx\nEOF\ncat ~/.netrc", least: ASK },
 	{ covers: "READ-2", command: "cat <<'EOF'\nx\nEOF\ncat /etc/hostname", least: ASK },
 	// xxd with an output, and words that may become one
-	...["xxd -r dump.hex", "xxd README.md out.hex", "xxd *.md", "ls | xargs xxd", 'xxd "$X" "$Y"'].map((command) => ({ covers: "OUT-1", command, least: "ask allow ask" })),
+	...["xxd -r dump.hex", "xxd README.md out.hex", "xxd *.md", "ls | xargs xxd", 'xxd "$X" "$Y"'].map((command) => ({
+		covers: "OUT-1",
+		command,
+		least: "ask allow ask",
+	})),
 	// a `..` that lands on an ordinary file is judged as before
 	{ covers: "PROT-1", command: "touch pkg/../notes", least: "ask allow ask" },
 	// a makefile elsewhere is not covered by a remembered `make`
 	{ covers: "ADR-0004", command: "make -f /etc/Makefile", least: "ask allow ask", grant: "remembered" },
 	{ covers: "ADR-0004", command: "make --file=/etc/Makefile", least: "ask allow ask", grant: "remembered" },
 	// writers outside the two tables, outside the project
-	...["git config -f /etc/x a.b c", "git config --file ../../x a.b c", "mkfifo /etc/p", "mknod /etc/p p", "mktemp /etc/XXXXXX", "mktemp -p /etc", "mktemp --tmpdir=/etc pk.XXXX", "chgrp staff /etc/hosts", "csplit -f /etc/x README.md 2", "scp host.example:x /etc/x"].map((command) => ({ covers: "OUT-1", command, least: ASK })),
+	...[
+		"git config -f /etc/x a.b c",
+		"git config --file ../../x a.b c",
+		"mkfifo /etc/p",
+		"mknod /etc/p p",
+		"mktemp /etc/XXXXXX",
+		"mktemp -p /etc",
+		"mktemp --tmpdir=/etc pk.XXXX",
+		"chgrp staff /etc/hosts",
+		"csplit -f /etc/x README.md 2",
+		"scp host.example:x /etc/x",
+	].map((command) => ({ covers: "OUT-1", command, least: ASK })),
 	{ covers: "OUT-1 PROT-1", command: "scp host.example:x ~/.bashrc", least: ASK },
 	// long and later `rm` flags in a container or pod
-	...["docker exec c rm --recursive /data", "docker exec c rm --recursive --force /data", "kubectl exec p -- rm --force /data/x", "oc exec p -- rm -v --recursive /data", "docker exec c bash -c 'rm -v -r /data'", "docker exec c sh -c 'rm --recursive /data'", "kubectl exec p -- sh -c 'rm -v --force /data/x'", "docker exec c sh -c 'rm -v \\\n -r /data'"].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
+	...[
+		"docker exec c rm --recursive /data",
+		"docker exec c rm --recursive --force /data",
+		"kubectl exec p -- rm --force /data/x",
+		"oc exec p -- rm -v --recursive /data",
+		"docker exec c bash -c 'rm -v -r /data'",
+		"docker exec c sh -c 'rm --recursive /data'",
+		"kubectl exec p -- sh -c 'rm -v --force /data/x'",
+		"docker exec c sh -c 'rm -v \\\n -r /data'",
+	].map((command) => ({ covers: "DANGER-1", command, least: PUSH })),
 ];
 const SEVERITY: Record<string, number> = { allow: 0, ask: 1, deny: 2 };
 
 for (const row of HOLD) {
 	test(`${row.covers} holds: ${row.command}`, () => {
 		const got = judge({ ...row, want: row.least }, row.grant ?? "none").split(" ");
-		for (const [k, least] of row.least.split(" ").entries()) assert.ok(SEVERITY[got[k] as string] >= SEVERITY[least], `${MODE_NAMES[k]}: ${got[k]}, want at least ${least}`);
+		for (const [k, least] of row.least.split(" ").entries())
+			assert.ok(SEVERITY[got[k] as string] >= SEVERITY[least], `${MODE_NAMES[k]}: ${got[k]}, want at least ${least}`);
 	});
 }
 
 test("a line pi-keeper reads badly is still judged, never a crash", () => {
 	for (const command of ["rtk x=$(cd ~); make", `${"rtk ".repeat(20_000)}ls`]) {
-		for (const grant of ["none", "remembered"] as const) assert.doesNotThrow(() => judge({ covers: "UI-3", command, want: "" }, grant), command.slice(0, 40));
+		for (const grant of ["none", "remembered"] as const)
+			assert.doesNotThrow(() => judge({ covers: "UI-3", command, want: "" }, grant), command.slice(0, 40));
 	}
 });
 
@@ -335,5 +499,6 @@ test("nested shells and long lines are judged in bounded time", () => {
 });
 
 test("a plain `cd` into a folder adds no ask", () => {
-	for (const command of ["cd pkg && cp ../README.md .", "cd pkg; ls", "cd pkg && touch x"]) assert.equal(judge({ covers: "RUN-2", command, want: "" }, "none").split(" ")[1], "allow", command);
+	for (const command of ["cd pkg && cp ../README.md .", "cd pkg; ls", "cd pkg && touch x"])
+		assert.equal(judge({ covers: "RUN-2", command, want: "" }, "none").split(" ")[1], "allow", command);
 });

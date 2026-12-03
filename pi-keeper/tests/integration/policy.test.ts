@@ -52,7 +52,14 @@ interface Seen {
 }
 
 /** `h` makes the call; `ui` is where its dialog opens (the parent's, for a subagent). */
-async function judge(h: Harness, ui: Harness, tool: string, input: Record<string, unknown>, answer: RegExp | string, id?: string): Promise<Seen> {
+async function judge(
+	h: Harness,
+	ui: Harness,
+	tool: string,
+	input: Record<string, unknown>,
+	answer: RegExp | string,
+	id?: string,
+): Promise<Seen> {
 	const base = ui.dialogs.length;
 	ui.clearAnswers();
 	ui.answer(/./, answer);
@@ -62,7 +69,12 @@ async function judge(h: Harness, ui: Harness, tool: string, input: Record<string
 	assert.doesNotMatch(result.reason ?? "", /could not judge/, `harness: ${result.reason} (dialog ${dialog?.title})`);
 	if (dialog !== undefined) {
 		// the TUI dialog's title is the whole rendered frame: keep the text, drop colours and rules
-		const text = dialog.title.replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.replace(/─{3,}/g, "").trim()).filter(Boolean).join(" / ");
+		const text = dialog.title
+			.replace(/\x1b\[[0-9;]*m/g, "")
+			.split("\n")
+			.map((l) => l.replace(/─{3,}/g, "").trim())
+			.filter(Boolean)
+			.join(" / ");
 		return { outcome: "ask", detail: `${text} ${JSON.stringify(dialog.options)}`, options: dialog.options };
 	}
 	return { outcome: result.blocked ? "deny" : "run", detail: (result.reason ?? "").replace(/\s+/g, " "), options: [] };
@@ -76,7 +88,13 @@ async function runCase(c: Case, mode: Mode): Promise<Seen> {
 	const relay = global[RELAY_KEY];
 	delete global[RELAY_KEY];
 	try {
-		const names: Names = { project: sandbox.cwd, home: join(sandbox.root, "home"), outside: join(sandbox.root, "outside"), tmp: sandbox.tmp, agent: sandbox.agentDir };
+		const names: Names = {
+			project: sandbox.cwd,
+			home: join(sandbox.root, "home"),
+			outside: join(sandbox.root, "outside"),
+			tmp: sandbox.tmp,
+			agent: sandbox.agentDir,
+		};
 		for (const dir of [names.home, names.outside]) mkdirSync(dir, { recursive: true });
 		process.env.HOME = names.home;
 		// the real default applies unless the case turns the setting off
@@ -103,18 +121,18 @@ async function runCase(c: Case, mode: Mode): Promise<Seen> {
 			// like pi: a call's result comes after it has run, which here is after the `create` steps that follow it
 			let ran: string | undefined;
 			let calls = 0;
-		for (const [i, step] of steps.entries()) {
-			if ("create" in step) create(fill(step.create, names), step.content ?? "x\n");
-			else if ("link" in step) symlinkSync(fill(step.to, names), fill(step.link, names));
-			else {
-				const input = Object.fromEntries(Object.entries(step.input).map(([k, v]) => [k, typeof v === "string" ? fill(v, names) : v]));
-				const last = final && i === steps.length - 1;
-				if (ran !== undefined) await who.toolResult(ran);
-				ran = `step-${++calls}`;
-				seen = await judge(who, h, step.tool, input, last ? "esc" : (step.answer ?? "Yes"), ran);
-				if (process.env.POLICY_DEBUG === "1") console.error(`${c.id} [${mode}] step ${i + 1} ${seen.outcome}: ${seen.detail}`);
+			for (const [i, step] of steps.entries()) {
+				if ("create" in step) create(fill(step.create, names), step.content ?? "x\n");
+				else if ("link" in step) symlinkSync(fill(step.to, names), fill(step.link, names));
+				else {
+					const input = Object.fromEntries(Object.entries(step.input).map(([k, v]) => [k, typeof v === "string" ? fill(v, names) : v]));
+					const last = final && i === steps.length - 1;
+					if (ran !== undefined) await who.toolResult(ran);
+					ran = `step-${++calls}`;
+					seen = await judge(who, h, step.tool, input, last ? "esc" : (step.answer ?? "Yes"), ran);
+					if (process.env.POLICY_DEBUG === "1") console.error(`${c.id} [${mode}] step ${i + 1} ${seen.outcome}: ${seen.detail}`);
+				}
 			}
-		}
 			return seen;
 		};
 		await run(h, c.parent ?? [], false);
@@ -147,14 +165,18 @@ const matches = (want: Outcome, got: Outcome): boolean => (want === "no-run" ? g
 
 it("case ids are unique", () => {
 	const ids = CASES.map((c) => c.id);
-	assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+	assert.deepEqual(
+		ids.filter((id, i) => ids.indexOf(id) !== i),
+		[],
+	);
 });
 
 it("a bug field differs from the rule", () => {
-	for (const c of CASES) for (const mode of MODES) {
-		const bug = c.bug?.[mode];
-		if (bug !== undefined) assert.ok(!matches(c.expect[mode], bug), `${c.id} [${mode}]: ${bug} already meets ${c.expect[mode]}`);
-	}
+	for (const c of CASES)
+		for (const mode of MODES) {
+			const bug = c.bug?.[mode];
+			if (bug !== undefined) assert.ok(!matches(c.expect[mode], bug), `${c.id} [${mode}]: ${bug} already meets ${c.expect[mode]}`);
+		}
 });
 
 for (const mode of MODES) {
@@ -169,12 +191,23 @@ for (const mode of MODES) {
 				const seen = await runCase(c, mode);
 				const want = (STRICT ? undefined : c.bug?.[mode]) ?? c.expect[mode];
 				assert.ok(matches(want, seen.outcome), `${c.id} [${mode}]: want ${want}, got ${seen.outcome}. ${seen.detail}`);
-				if (!(c.offersIn?.includes(mode) ?? c.expect[mode] === "ask") || c.expect[mode] !== "ask" || seen.outcome !== "ask" || (c.offers === undefined && c.lacks === undefined)) return;
+				if (
+					!(c.offersIn?.includes(mode) ?? c.expect[mode] === "ask") ||
+					c.expect[mode] !== "ask" ||
+					seen.outcome !== "ask" ||
+					(c.offers === undefined && c.lacks === undefined)
+				)
+					return;
 				const missing = (c.offers ?? []).filter((re) => !seen.options.some((o) => new RegExp(re).test(o)));
 				const extra = (c.lacks ?? []).filter((re) => seen.options.some((o) => new RegExp(re).test(o)));
 				const problem = missing.length > 0 || extra.length > 0;
-				if (c.offersBug === true && !STRICT) assert.ok(problem, `${c.id} [${mode}]: the options now meet the rule, drop offersBug: ${JSON.stringify(seen.options)}`);
-				else assert.ok(!problem, `${c.id} [${mode}]: missing ${JSON.stringify(missing)}, unwanted ${JSON.stringify(extra)} in ${JSON.stringify(seen.options)}`);
+				if (c.offersBug === true && !STRICT)
+					assert.ok(problem, `${c.id} [${mode}]: the options now meet the rule, drop offersBug: ${JSON.stringify(seen.options)}`);
+				else
+					assert.ok(
+						!problem,
+						`${c.id} [${mode}]: missing ${JSON.stringify(missing)}, unwanted ${JSON.stringify(extra)} in ${JSON.stringify(seen.options)}`,
+					);
 			});
 		}
 	});

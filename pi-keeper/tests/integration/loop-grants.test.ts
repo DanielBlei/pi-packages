@@ -51,8 +51,14 @@ describe("loops offer the prefixes of their expanded body", () => {
 		const { h } = await start();
 		h.answer(ASK, "Yes");
 		await h.tool("bash", { command: LOOP });
-		assert.ok(h.dialogs[0].options.some((o) => o.startsWith(SESSION)), h.dialogs[0].options.join(" | "));
-		assert.ok(h.dialogs[0].options.some((o) => PROJECT.test(o)), h.dialogs[0].options.join(" | "));
+		assert.ok(
+			h.dialogs[0].options.some((o) => o.startsWith(SESSION)),
+			h.dialogs[0].options.join(" | "),
+		);
+		assert.ok(
+			h.dialogs[0].options.some((o) => PROJECT.test(o)),
+			h.dialogs[0].options.join(" | "),
+		);
 	});
 
 	it("the session option covers the same loop and a plain command with no dialog", async () => {
@@ -102,8 +108,15 @@ describe("loops offer the prefixes of their expanded body", () => {
 		h.answer(ASK, "Yes");
 		const words = Array.from({ length: 17 }, (_, i) => `w${i}`).join(" ");
 		await h.tool("bash", { command: `for p in ${words}; do harbor repo list --project "$p"; done` });
-		assert.equal(h.dialogs[0].options.some((o) => o.startsWith(SESSION)), false, h.dialogs[0].options.join(" | "));
-		assert.equal(h.dialogs[0].options.some((o) => PROJECT.test(o)), false);
+		assert.equal(
+			h.dialogs[0].options.some((o) => o.startsWith(SESSION)),
+			false,
+			h.dialogs[0].options.join(" | "),
+		);
+		assert.equal(
+			h.dialogs[0].options.some((o) => PROJECT.test(o)),
+			false,
+		);
 	});
 
 	it("plan mode offers no project option", async () => {
@@ -111,6 +124,10 @@ describe("loops offer the prefixes of their expanded body", () => {
 		await h.command("mode", "plan");
 		h.answer(ASK, "Yes");
 		await h.tool("bash", { command: LOOP });
-		assert.equal(h.dialogs[0].options.some((o) => PROJECT.test(o)), false, h.dialogs[0].options.join(" | "));
+		assert.equal(
+			h.dialogs[0].options.some((o) => PROJECT.test(o)),
+			false,
+			h.dialogs[0].options.join(" | "),
+		);
 	});
 });

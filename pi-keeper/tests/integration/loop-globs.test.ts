@@ -55,7 +55,8 @@ const ASK = /Permission required/;
 const GRANT = "Yes, and allow loops over globs this session";
 const LOOP = 'for f in data/*.json; do cat "$f"; done';
 const LOOP2 = 'for f in data/*.json; do head -n 1 "$f"; done';
-const offered = (h: Harness, at = 0): boolean => (h.dialogs[at]?.options ?? []).some((o) => o.startsWith("Yes, and allow loops over globs"));
+const offered = (h: Harness, at = 0): boolean =>
+	(h.dialogs[at]?.options ?? []).some((o) => o.startsWith("Yes, and allow loops over globs"));
 
 describe("a glob loop asks once", () => {
 	it("offers the grant, allows the call, then a second glob loop runs with no dialog", async () => {
@@ -124,7 +125,11 @@ describe("the hard limits ask again, with the grant, and never offer it", () => 
 		writeFileSync(join(sb.cwd, "-x"), "");
 		const h = await startPi({ sandbox: sb });
 		await h.session();
-		for (const command of ['for f in *; do cat "$f"; done', 'for f in data/*.json; do rm "$f"; done', 'for f in data/*.nothing; do cat "$f"; done']) {
+		for (const command of [
+			'for f in *; do cat "$f"; done',
+			'for f in data/*.json; do rm "$f"; done',
+			'for f in data/*.nothing; do cat "$f"; done',
+		]) {
 			h.answer(ASK, "No");
 			assert.equal((await h.tool("bash", { command })).blocked, true);
 		}

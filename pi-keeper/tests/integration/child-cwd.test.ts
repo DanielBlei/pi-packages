@@ -71,7 +71,11 @@ describe("childCwdProblem", () => {
 	it("fails closed when the env names a parent but its grants (and cwd) cannot be read", () => {
 		assert.match(childCwdProblem(sibling, undefined, home, true) ?? "", /the parent session's grants could not be read/);
 		assert.match(childCwdProblem(repo, undefined, home, true) ?? "", /the parent session's grants could not be read/);
-		assert.match(childCwdProblem("/", undefined, home, true) ?? "", /is \/ or the home directory/, "the root/home refusal keeps its own reason");
+		assert.match(
+			childCwdProblem("/", undefined, home, true) ?? "",
+			/is \/ or the home directory/,
+			"the root/home refusal keeps its own reason",
+		);
 	});
 
 	it("accepts the parent's cwd, below it, and the parent's project root", () => {
@@ -98,7 +102,7 @@ describe("childCwdProblem", () => {
 });
 
 /** A child harness running in `cwd` (same agent dir and temp as the sandbox). */
-async function childIn(sandbox: Sandbox, cwd: string, options: { relay: boolean; parentSession?: string}): Promise<Harness> {
+async function childIn(sandbox: Sandbox, cwd: string, options: { relay: boolean; parentSession?: string }): Promise<Harness> {
 	const relay = root[RELAY_KEY];
 	if (!options.relay) delete root[RELAY_KEY];
 	if (options.parentSession === undefined) delete process.env[PARENT_SESSION_ENV];
@@ -138,7 +142,10 @@ async function assertLocked(child: Harness, relay: boolean): Promise<void> {
 	const decided = child.entries
 		.filter((e) => e.customType === "pi-keeper-permission" && (e.data as { phase?: string }).phase === "decide")
 		.map((e) => e.data as { tool: string; action: string; matcher: string | null });
-	assert.deepEqual(decided.filter((d) => d.tool !== "contact_supervisor").map((d) => `${d.action}/${d.matcher}`), ["deny/childCwdLocked", "deny/childCwdLocked", "deny/childCwdLocked"]);
+	assert.deepEqual(
+		decided.filter((d) => d.tool !== "contact_supervisor").map((d) => `${d.action}/${d.matcher}`),
+		["deny/childCwdLocked", "deny/childCwdLocked", "deny/childCwdLocked"],
+	);
 	assert.equal(child.dialogs.length, 0);
 }
 

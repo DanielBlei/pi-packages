@@ -14,13 +14,19 @@ import { ENTRIES } from "../fixtures/policy-engine.ts";
 
 const ADR_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "adr");
 /** The two rule tables: the session's own calls, and what its subagents may do. */
-const RULES = ["0001-ground-rules.md", "0009-subagents.md"].flatMap((file) => [...readFileSync(join(ADR_DIR, file), "utf8").matchAll(/^\| \*\*([A-Z]+-\d+)\*\* \|/gm)].map((m) => m[1]));
+const RULES = ["0001-ground-rules.md", "0009-subagents.md"].flatMap((file) =>
+	[...readFileSync(join(ADR_DIR, file), "utf8").matchAll(/^\| \*\*([A-Z]+-\d+)\*\* \|/gm)].map((m) => m[1]),
+);
 
 /** Rules with only one side: nothing they cover can run, or nothing can stop. */
 const NO_RUN_SIDE = new Set(["DANGER-6", "UI-2", "SUB-6"]);
 const NO_STOP_SIDE = new Set(["READ-1", "WRITE-2", "RUN-1"]);
 
-const rows = [...CASES, ...ENTRIES].map((row) => ({ id: row.id, covers: row.covers, outcomes: Object.values(row.expect).map((e) => (typeof e === "string" ? e : e.action)) }));
+const rows = [...CASES, ...ENTRIES].map((row) => ({
+	id: row.id,
+	covers: row.covers,
+	outcomes: Object.values(row.expect).map((e) => (typeof e === "string" ? e : e.action)),
+}));
 
 test("the rule table is read", () => {
 	assert.ok(RULES.length >= 30, `only ${RULES.length} rules parsed`);
@@ -33,7 +39,10 @@ test("every cited rule id exists", () => {
 });
 
 test("every row cites a rule", () => {
-	assert.deepEqual(rows.filter((row) => row.covers.length === 0).map((row) => row.id), []);
+	assert.deepEqual(
+		rows.filter((row) => row.covers.length === 0).map((row) => row.id),
+		[],
+	);
 });
 
 test("every rule has a case that stops the call and one that lets it run", () => {

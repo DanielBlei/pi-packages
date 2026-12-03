@@ -10,7 +10,17 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KEY, makeSandbox, planFileOf, restoreBell, scratchOf, startPi, type Harness, type Sandbox, type SessionEntry } from "../mocks/pi.ts";
+import {
+	KEY,
+	makeSandbox,
+	planFileOf,
+	restoreBell,
+	scratchOf,
+	startPi,
+	type Harness,
+	type Sandbox,
+	type SessionEntry,
+} from "../mocks/pi.ts";
 import { MODES, RTK_INSTALLED } from "../../extensions/modes.ts";
 import { contractSection } from "../../extensions/prompt-blocks.ts";
 
@@ -38,7 +48,9 @@ function telemetry(h: Harness, phase?: string): Event[] {
 
 /** Last telemetry event of a phase for a target. */
 function lastEvent(h: Harness, phase: string, target: string): Event {
-	const found = telemetry(h, phase).filter((e) => e.target === target || e.target === undefined).pop();
+	const found = telemetry(h, phase)
+		.filter((e) => e.target === target || e.target === undefined)
+		.pop();
 	assert.ok(found, `no ${phase} telemetry for ${target}`);
 	return found;
 }
@@ -96,7 +108,9 @@ describe("flow 1: default loop and persistence", () => {
 		assert.equal(choice.outcome, "remember-project");
 		assert.equal(choice.remembered, "git commit *");
 		assert.equal(choice.scope, "project");
-		assert.ok(h.entries.findIndex((e) => (e.data as Event).phase === "decide") < h.entries.findIndex((e) => (e.data as Event).phase === "choice"));
+		assert.ok(
+			h.entries.findIndex((e) => (e.data as Event).phase === "decide") < h.entries.findIndex((e) => (e.data as Event).phase === "choice"),
+		);
 	});
 
 	it("after a restart the rule runs silently (also via rtk) while git push still asks", async () => {
@@ -140,7 +154,10 @@ describe("flow 2: trust review of a hand-edited rules file", () => {
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 1 allow rule/, "Ignore for this session");
 		await h.session();
-		assert.deepEqual(telemetry(h, "rules-review").map((e) => [e.choice, e.rules]), [["ignore", 1]]);
+		assert.deepEqual(
+			telemetry(h, "rules-review").map((e) => [e.choice, e.rules]),
+			[["ignore", 1]],
+		);
 		assert.match(h.dialogs[0].title, /make build \*/);
 
 		h.answer(PERMISSION, "Yes");
@@ -159,7 +176,10 @@ describe("flow 2: trust review of a hand-edited rules file", () => {
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 1 allow rule/, "Load them");
 		await h.session();
-		assert.deepEqual(telemetry(h, "rules-review").map((e) => [e.choice, e.rules]), [["load", 1]]);
+		assert.deepEqual(
+			telemetry(h, "rules-review").map((e) => [e.choice, e.rules]),
+			[["load", 1]],
+		);
 		assert.ok(trustStore(sb)[rulesFile(sb)]);
 		assert.ok(notes(h).some((m) => /Loaded 1 allow rule/.test(m)));
 
@@ -202,11 +222,14 @@ describe("flow 3: reject semantics", () => {
 			assert.match(r.reason ?? "", /rejected/);
 		}
 		assert.equal(h.dialogs.length, 1);
-		assert.deepEqual(telemetry(h, "choice").map((e) => [e.target, e.outcome]), [
-			["make a", "reject"],
-			["make b", "auto-reject"],
-			["make c", "auto-reject"],
-		]);
+		assert.deepEqual(
+			telemetry(h, "choice").map((e) => [e.target, e.outcome]),
+			[
+				["make a", "reject"],
+				["make b", "auto-reject"],
+				["make c", "auto-reject"],
+			],
+		);
 		h.assertNoPendingAnswers();
 	});
 
@@ -273,7 +296,10 @@ describe("flow 4: plan, approve, execute", () => {
 		await h.command("plan", "fix X");
 		assert.match(lastStatus(h), /plan/);
 		assert.ok(h.activeTools().includes("exit_plan_mode"));
-		assert.deepEqual(h.userMessages.map((m) => m.content), ["fix X"]);
+		assert.deepEqual(
+			h.userMessages.map((m) => m.content),
+			["fix X"],
+		);
 		assert.equal(h.userMessages[0].options, undefined, "idle: no deliverAs");
 		// an idle switch sends nothing: the next prompt delivers the mode message, and the
 		// system prompt stays exactly what pi built
@@ -410,7 +436,10 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 		const run = await h.runTool("exit_plan_mode", {});
 		assert.equal(run.isError, false);
 		assert.equal(run.terminate, false);
-		assert.match(run.text, /^Plan approved by the user\. Plan mode is over and its restrictions no longer apply: start executing the plan now\..*Edits and commands run without asking/s);
+		assert.match(
+			run.text,
+			/^Plan approved by the user\. Plan mode is over and its restrictions no longer apply: start executing the plan now\..*Edits and commands run without asking/s,
+		);
 		assert.ok(run.text.includes(`ticking each off in the plan file (${planFile})`));
 		assert.match(run.text, /\n## Approved plan:\n# Plan\n- \[ \] run the tests$/);
 		assert.equal(run.updates.length, 1, "the plan is shown while the selector waits");
@@ -431,7 +460,10 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 		assert.match(lastStatus(h), /plan/);
 		assert.equal(telemetry(h, "plan").pop()?.outcome, "aborted");
 		assert.equal((run.details as { outcome: string }).outcome, "aborted");
-		assert.match(h.renderToolResult("exit_plan_mode", { content: run.content as never, details: run.details }).lines[1].trimEnd(), /^● Plan review interrupted$/);
+		assert.match(
+			h.renderToolResult("exit_plan_mode", { content: run.content as never, details: run.details }).lines[1].trimEnd(),
+			/^● Plan review interrupted$/,
+		);
 	});
 
 	it("a huge plan is echoed capped, with a pointer to the file", async () => {
@@ -451,7 +483,10 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 		assert.deepEqual(run.content.map((c) => c.text).slice(1), ["The user's note on this plan: also tests"]);
 		assert.equal(telemetry(h, "plan").pop()?.outcome, "execute-manual-feedback");
 		assert.equal(telemetry(h, "plan").pop()?.feedback, "also tests");
-		assert.match(h.renderToolResult("exit_plan_mode", { content: run.content as never, details: run.details }).lines[1].trimEnd(), /manual approval · \+ feedback/);
+		assert.match(
+			h.renderToolResult("exit_plan_mode", { content: run.content as never, details: run.details }).lines[1].trimEnd(),
+			/manual approval · \+ feedback/,
+		);
 	});
 
 	it("ctrl+g edits the plan: the file is rewritten, the row re-renders and the result says edited", async () => {
@@ -540,7 +575,10 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 		await h.session();
 		const run = await h.runTool("exit_plan_mode", {});
 		assert.equal(run.isError, true);
-		assert.match(run.text, /^Plan mode is not active, so there is nothing to exit\. This tool only ends plan mode once a plan is written\. If a plan was already approved, carry on with the work\.$/);
+		assert.match(
+			run.text,
+			/^Plan mode is not active, so there is nothing to exit\. This tool only ends plan mode once a plan is written\. If a plan was already approved, carry on with the work\.$/,
+		);
 		const guard = await h.tool("exit_plan_mode", {});
 		assert.equal(guard.blocked, true);
 		assert.equal(guard.reason, run.text);
@@ -585,7 +623,16 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 		const { h } = await planning();
 		await h.prompt("again");
 		const block = h.modeBlocks().at(-1) ?? "";
-		for (const part of ["call `subagent` with the read-only", "`scout`", "`questionnaire`", "## Plain-language explanation", "ASD-STE100", "one instruction", "**Write the plan file**", "A question, explanation or review"]) {
+		for (const part of [
+			"call `subagent` with the read-only",
+			"`scout`",
+			"`questionnaire`",
+			"## Plain-language explanation",
+			"ASD-STE100",
+			"one instruction",
+			"**Write the plan file**",
+			"A question, explanation or review",
+		]) {
 			assert.ok(block.includes(part), part);
 		}
 	});
@@ -649,7 +696,11 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 		assert.deepEqual(first.lines.map((l) => l.trim()).filter(Boolean), [text]);
 		const details = { plan: "# Plan", planFile: "/p.md", outcome: "pending", edited: false };
 		const pending = h.renderToolResult("exit_plan_mode", { content: [{ type: "text", text }], details }, { isPartial: true });
-		const again = h.renderToolResult("exit_plan_mode", { content: [{ type: "text", text }], details: { ...details, outcome: "rejected" } }, { lastComponent: pending.component });
+		const again = h.renderToolResult(
+			"exit_plan_mode",
+			{ content: [{ type: "text", text }], details: { ...details, outcome: "rejected" } },
+			{ lastComponent: pending.component },
+		);
 		assert.equal(again.component, pending.component, "the Markdown is not rebuilt on every display update");
 		assert.match(again.lines[1], /Plan declined/);
 	});
@@ -694,7 +745,12 @@ describe("flow 5: session edits", () => {
 			assert.equal((await h.tool(tool, input)).blocked, false);
 			// .env also offers a session yes for this tool on that file
 			const secret = String((input as { path?: string }).path).endsWith(".env");
-			assert.deepEqual(h.dialogs.at(-1)?.options, ["Yes", ...(secret ? [`Yes, and allow ${tool} on this file this session`] : []), "No", "No, and tell pi what to do instead"]);
+			assert.deepEqual(h.dialogs.at(-1)?.options, [
+				"Yes",
+				...(secret ? [`Yes, and allow ${tool} on this file this session`] : []),
+				"No",
+				"No, and tell pi what to do instead",
+			]);
 		}
 		assert.equal(h.dialogs.length, 3);
 		h.assertNoPendingAnswers();
@@ -755,12 +811,27 @@ describe("flow 6: /permissions and /mode", () => {
 	});
 
 	it("completions for /permissions add and /mode", () => {
-		assert.deepEqual(h.complete("permissions", "a")?.map((c) => c.value), ["add "]);
-		assert.deepEqual(h.complete("permissions", "add ")?.map((c) => c.value), ["add allow ", "add ask ", "add deny "]);
-		assert.deepEqual(h.complete("permissions", "add de")?.map((c) => c.value), ["add deny "]);
+		assert.deepEqual(
+			h.complete("permissions", "a")?.map((c) => c.value),
+			["add "],
+		);
+		assert.deepEqual(
+			h.complete("permissions", "add ")?.map((c) => c.value),
+			["add allow ", "add ask ", "add deny "],
+		);
+		assert.deepEqual(
+			h.complete("permissions", "add de")?.map((c) => c.value),
+			["add deny "],
+		);
 		assert.equal(h.complete("permissions", "x"), null);
-		assert.deepEqual(h.complete("mode", "p")?.map((c) => c.value), ["plan"]);
-		assert.deepEqual(h.complete("mode", "")?.map((c) => c.value), ["default", "auto", "plan"]);
+		assert.deepEqual(
+			h.complete("mode", "p")?.map((c) => c.value),
+			["plan"],
+		);
+		assert.deepEqual(
+			h.complete("mode", "")?.map((c) => c.value),
+			["default", "auto", "plan"],
+		);
 		assert.equal(h.complete("mode", "z"), null);
 	});
 
@@ -782,13 +853,19 @@ describe("flow 7: workflow command grants", () => {
 	const sb = sandboxed();
 	let h: Harness;
 	before(async () => {
-		h = await startPi({ sandbox: sb, commands: [{ name: "commit", source: "prompt", path: join(PACKAGE_ROOT, "tests", "fixtures", "commit-template.md") }] });
+		h = await startPi({
+			sandbox: sb,
+			commands: [{ name: "commit", source: "prompt", path: join(PACKAGE_ROOT, "tests", "fixtures", "commit-template.md") }],
+		});
 		await h.session();
 	});
 
 	it("/commit grants git add and git commit for the run; git push still asks", async () => {
 		await h.prompt("/commit tidy");
-		assert.ok(notes(h).some((m) => /\/commit may run without asking during this run: .*git add \*, git commit \*/.test(m)), notes(h).join("\n"));
+		assert.ok(
+			notes(h).some((m) => /\/commit may run without asking during this run: .*git add \*, git commit \*/.test(m)),
+			notes(h).join("\n"),
+		);
 		assert.equal((await h.tool("bash", { command: "git add ." })).blocked, false);
 		assert.equal((await h.tool("bash", { command: "git commit -m x" })).blocked, false);
 		assert.equal(h.dialogs.length, 0);
@@ -861,7 +938,10 @@ describe("flow 7b: skill command grants", () => {
 
 	it("/skill:commit grants git add and git commit (rtk-wrapped too); git push still asks", async () => {
 		await h.prompt("/skill:commit tidy");
-		assert.ok(notes(h).some((m) => /\/skill:commit may run without asking during this run: .*git add \*, git commit \*/.test(m)), notes(h).join("\n"));
+		assert.ok(
+			notes(h).some((m) => /\/skill:commit may run without asking during this run: .*git add \*, git commit \*/.test(m)),
+			notes(h).join("\n"),
+		);
 		assert.equal((await h.tool("bash", { command: "git add ." })).blocked, false);
 		assert.equal((await h.tool("bash", { command: "rtk git add ." })).blocked, false);
 		assert.equal((await h.tool("bash", { command: "git commit -m x" })).blocked, false);
@@ -966,7 +1046,10 @@ describe("flow 9: approval lock and the rtk rewrite", () => {
 		assert.match(h.dialogs[0].title, /bash: make build\n/);
 		assert.doesNotMatch(h.dialogs[0].title, /rtk make build/);
 		assert.equal(result.input.command, "rtk make build");
-		assert.deepEqual(h.execCalls.map((c) => c.args.slice(0, 2)), [["--version"], ["rewrite", "make build"]]);
+		assert.deepEqual(
+			h.execCalls.map((c) => c.args.slice(0, 2)),
+			[["--version"], ["rewrite", "make build"]],
+		);
 	});
 
 	it("another extension cannot change the approved input afterwards", async () => {
@@ -1160,9 +1243,15 @@ describe("flow 13: mode persistence", () => {
 		assert.match(lastStatus(h), /≡ plan/);
 		await h.shortcut("alt+m");
 		assert.match(lastStatus(h), /● default/);
-		assert.deepEqual(states().map((s) => s.mode), ["auto", "plan", "default"]);
+		assert.deepEqual(
+			states().map((s) => s.mode),
+			["auto", "plan", "default"],
+		);
 		assert.ok(states()[1].planFilePath?.startsWith(join(sb.agentDir, "plans")));
-		assert.deepEqual(notes(h).filter((m) => m.startsWith("Mode:")), ["Mode: auto", "Mode: plan", "Mode: default"]);
+		assert.deepEqual(
+			notes(h).filter((m) => m.startsWith("Mode:")),
+			["Mode: auto", "Mode: plan", "Mode: default"],
+		);
 		assert.equal(h.sentMessages.length, 0, "an idle switch sends nothing: the next prompt carries the mode");
 		await h.shortcut("ctrl+shift+m");
 		assert.match(lastStatus(h), /auto/);
@@ -1185,9 +1274,16 @@ describe("flow 13: mode persistence", () => {
 		assert.equal(dialog?.options.length, 3, "default, auto and plan");
 		const rows = (dialog?.title ?? "").split("\n").filter((l) => / — /.test(l));
 		assert.equal(rows.length, 3);
-		assert.deepEqual(rows.filter((l) => l.includes("(current)")), rows.slice(0, 1), "only the current mode is marked");
+		assert.deepEqual(
+			rows.filter((l) => l.includes("(current)")),
+			rows.slice(0, 1),
+			"only the current mode is marked",
+		);
 		const descCols = rows.map((l) => l.indexOf(" — "));
-		assert.ok(descCols.every((c) => c === descCols[0]), `descriptions align: ${JSON.stringify(rows)}`);
+		assert.ok(
+			descCols.every((c) => c === descCols[0]),
+			`descriptions align: ${JSON.stringify(rows)}`,
+		);
 		h.answer(/Current mode: » auto/, "esc");
 		await h.command("mode", "");
 		assert.match(lastStatus(h), /» auto/);
@@ -1245,7 +1341,13 @@ describe("flow 13: mode persistence", () => {
 	});
 
 	it("resuming a session restores its last state, and migrates accept-edits to auto", async () => {
-		const entry = (mode: string): SessionEntry => ({ type: "custom", id: "x", timestamp: new Date().toISOString(), customType: "pi-keeper", data: { mode } });
+		const entry = (mode: string): SessionEntry => ({
+			type: "custom",
+			id: "x",
+			timestamp: new Date().toISOString(),
+			customType: "pi-keeper",
+			data: { mode },
+		});
 		const resumed = await startPi({ sandbox: sb, entries: [entry("plan"), entry("accept-edits")] });
 		await resumed.session("resume");
 		assert.match(lastStatus(resumed), /auto/);
@@ -1289,7 +1391,9 @@ describe("flow 14: telemetry round trip through scripts/extract_flow.py", () => 
 	const python = spawnSync("python3", ["--version"]);
 	const hasPython = python.status === 0;
 
-	it("the recorded session reads back as decide, choice, decide events in order", { skip: hasPython ? false : "python3 is not available" }, async () => {
+	it("the recorded session reads back as decide, choice, decide events in order", {
+		skip: hasPython ? false : "python3 is not available",
+	}, async () => {
 		const h = await startPi({ sandbox: sb });
 		await h.session();
 		h.answer(PERMISSION, "Yes");
@@ -1301,17 +1405,23 @@ describe("flow 14: telemetry round trip through scripts/extract_flow.py", () => 
 		const file = h.exportSession(join(sb.root, "session.jsonl"));
 		const run = spawnSync("python3", [join(PACKAGE_ROOT, "scripts", "extract_flow.py"), "--json", file], { encoding: "utf8" });
 		assert.equal(run.status, 0, run.stderr);
-		const events = run.stdout.trim().split("\n").map((line) => JSON.parse(line) as Event & { _exec?: { error: boolean | null }; session: { id: string; cwd: string } });
+		const events = run.stdout
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line) as Event & { _exec?: { error: boolean | null }; session: { id: string; cwd: string } });
 
-		assert.deepEqual(events.map((e) => [e.phase, e.toolCallId]), [
-			// one session entry first: model + prompt version, recorded once per session
-			["session", undefined],
-			["decide", "t1"],
-			["choice", "t1"],
-			["decide", "t2"],
-			["decide", "t3"],
-			["choice", "t3"],
-		]);
+		assert.deepEqual(
+			events.map((e) => [e.phase, e.toolCallId]),
+			[
+				// one session entry first: model + prompt version, recorded once per session
+				["session", undefined],
+				["decide", "t1"],
+				["choice", "t1"],
+				["decide", "t2"],
+				["decide", "t3"],
+				["choice", "t3"],
+			],
+		);
 		const [sessionEntry] = events;
 		assert.match(String((sessionEntry as unknown as { promptVersion: string }).promptVersion), /^[0-9a-f]{12}$/);
 		// the flow itself starts after it (the assertions below index from there)
@@ -1446,7 +1556,13 @@ describe("flow: the log keeps no secret of a remembered exact command", () => {
 
 describe("flow: a forged or unknown mode, and a restored plan file outside the plans dir", () => {
 	const sb = sandboxed();
-	const entry = (data: Record<string, unknown>): SessionEntry => ({ type: "custom", id: "x", timestamp: new Date().toISOString(), customType: "pi-keeper", data });
+	const entry = (data: Record<string, unknown>): SessionEntry => ({
+		type: "custom",
+		id: "x",
+		timestamp: new Date().toISOString(),
+		customType: "pi-keeper",
+		data,
+	});
 
 	it("/mode with an Object.prototype name reports an unknown mode; reads still run", async () => {
 		const h = await startPi({ sandbox: sb });

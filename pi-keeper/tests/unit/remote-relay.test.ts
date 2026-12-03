@@ -8,8 +8,23 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { askDirFor, readCancels, takeRequests, writeReply, type AskRequest, type ReplyReason, type Taken } from "../../extensions/ask-mailbox.ts";
-import { askParent, canAskParent, REPLY_POLL_MS, sanitizeLabel, type AskParentOptions, type RelayResult } from "../../extensions/remote-relay.ts";
+import {
+	askDirFor,
+	readCancels,
+	takeRequests,
+	writeReply,
+	type AskRequest,
+	type ReplyReason,
+	type Taken,
+} from "../../extensions/ask-mailbox.ts";
+import {
+	askParent,
+	canAskParent,
+	REPLY_POLL_MS,
+	sanitizeLabel,
+	type AskParentOptions,
+	type RelayResult,
+} from "../../extensions/remote-relay.ts";
 import { HEARTBEAT_STALE_MS, writeHeartbeat } from "../../extensions/ask-heartbeat.ts";
 import { PARENT_SESSION_ENV, publishGrants } from "../../extensions/session-grants.ts";
 
@@ -46,7 +61,10 @@ async function claim(): Promise<AskRequest> {
 }
 
 /** Run askParent while the parent claims the request and answers it. */
-async function answered(reply: { decision: "allow" | "deny" | "cancelled"; reason?: ReplyReason }, over: Partial<AskParentOptions> = {}): Promise<RelayResult> {
+async function answered(
+	reply: { decision: "allow" | "deny" | "cancelled"; reason?: ReplyReason },
+	over: Partial<AskParentOptions> = {},
+): Promise<RelayResult> {
 	const waiting = askParent(CALL, options(over));
 	const request = await claim();
 	writeReply(dir, taken, request.id, reply);
@@ -158,7 +176,10 @@ describe("the wait ends without an answer", () => {
 	it("a parent that is gone ends the wait at once", async () => {
 		mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000 });
 		// no tick is ever advanced: the answer must come from the first poll
-		assert.deepEqual(await askParent(CALL, options({ pollMs: undefined, parentAlive: () => false })), { decision: "deny", reason: "parent-gone" });
+		assert.deepEqual(await askParent(CALL, options({ pollMs: undefined, parentAlive: () => false })), {
+			decision: "deny",
+			reason: "parent-gone",
+		});
 		assert.deepEqual(leftovers(), []);
 	});
 

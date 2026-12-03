@@ -76,13 +76,19 @@ function loggedCommand(command: string): string {
 }
 
 test("secrets in a logged bash command are replaced with ***, the rest of the command is kept", () => {
-	assert.equal(loggedCommand('curl -H "Authorization: Bearer abc123" https://api.example.test/x'), 'curl -H "Authorization: ***" https://api.example.test/x');
+	assert.equal(
+		loggedCommand('curl -H "Authorization: Bearer abc123" https://api.example.test/x'),
+		'curl -H "Authorization: ***" https://api.example.test/x',
+	);
 	assert.equal(loggedCommand("curl -H 'Authorization: token ghp_9' -s https://h"), "curl -H 'Authorization: ***' -s https://h");
-	assert.equal(loggedCommand('curl -H "X-Trace: 1" -H "Authorization: Basic dXNlcg==" url'), 'curl -H "X-Trace: 1" -H "Authorization: ***" url');
+	assert.equal(
+		loggedCommand('curl -H "X-Trace: 1" -H "Authorization: Basic dXNlcg==" url'),
+		'curl -H "X-Trace: 1" -H "Authorization: ***" url',
+	);
 	assert.equal(loggedCommand("echo Bearer xyz.123 done"), "echo Bearer *** done");
 	assert.equal(loggedCommand("gh api --token=ghp_123 repos/x"), "gh api --token=*** repos/x");
 	assert.equal(loggedCommand("mytool --password hunter2 run"), "mytool --password *** run");
-	assert.equal(loggedCommand('tool --api-key "a b c" go'), 'tool --api-key *** go');
+	assert.equal(loggedCommand('tool --api-key "a b c" go'), "tool --api-key *** go");
 	assert.equal(loggedCommand("API_KEY=sk-123 npm test"), "API_KEY=*** npm test");
 	assert.equal(loggedCommand('GITHUB_TOKEN="a b" make'), "GITHUB_TOKEN=*** make");
 	// not credentials: kept as written
@@ -164,7 +170,15 @@ test("logChoice records options, choice, outcome and extras, bounded", () => {
 test("logPattern, logPlanApproval and logRulesReview shapes", () => {
 	const { pi, entries } = fakePi();
 	logPattern(pi, "call-4", "git commit *", "project");
-	logPlanApproval(pi, "call-5", ["Yes, execute in auto mode", "No, keep planning"], "No, keep planning", "keep-planning", ["npm test"], "add tests first");
+	logPlanApproval(
+		pi,
+		"call-5",
+		["Yes, execute in auto mode", "No, keep planning"],
+		"No, keep planning",
+		"keep-planning",
+		["npm test"],
+		"add tests first",
+	);
 	logRulesReview(pi, "load", 3);
 	assert.deepEqual(entries[0].data, { phase: "pattern", toolCallId: "call-4", pattern: "git commit *", scope: "project" });
 	assert.deepEqual(entries[1].data, {
@@ -208,7 +222,10 @@ test("targetOf hides the values of secret-named keys in a non-bash input, at any
 	assert.equal(targetOf({ toolName: "mcp", input: { token: "sekret123" } }), '{"token":"***"}');
 	assert.equal(targetOf({ toolName: "mcp", input: { auth: { value: "sekret123" } } }), '{"auth":{"value":"***"}}');
 	// other strings go through the command redaction
-	assert.equal(targetOf({ toolName: "mcp", input: { cmd: 'curl -H "Authorization: Bearer abc" x' } }), '{"cmd":"curl -H \\"Authorization: ***\\" x"}');
+	assert.equal(
+		targetOf({ toolName: "mcp", input: { cmd: 'curl -H "Authorization: Bearer abc" x' } }),
+		'{"cmd":"curl -H \\"Authorization: ***\\" x"}',
+	);
 	// and the rest is kept
 	assert.equal(targetOf({ toolName: "web_search", input: { query: "x", limit: 3 } }), '{"query":"x","limit":3}');
 });
@@ -301,7 +318,18 @@ test("redactCommand hides bare header lines, attached and --header forms, -u:sec
 /** The `grant` field a choice row gets for `grant`. */
 function loggedGrant(grant?: SessionGrant): unknown {
 	const { pi, entries } = fakePi();
-	logChoice(pi, { toolCallId: "c", tool: "bash", mode: "default", target: "x", matcher: null, options: { primary: [], secondary: [] }, choice: "Yes", outcome: "remember-session", waitMs: 1, ...(grant === undefined ? {} : { grant }) });
+	logChoice(pi, {
+		toolCallId: "c",
+		tool: "bash",
+		mode: "default",
+		target: "x",
+		matcher: null,
+		options: { primary: [], secondary: [] },
+		choice: "Yes",
+		outcome: "remember-session",
+		waitMs: 1,
+		...(grant === undefined ? {} : { grant }),
+	});
 	return "grant" in entries[0].data ? entries[0].data.grant : "absent";
 }
 
@@ -313,18 +341,41 @@ test("a choice row carries the session grant, cut to what its text already shows
 	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["npm", "test"]] }), { kind: "prefixes", prefixes: [["npm", "test"]] });
 	// only whole entries within the length of the logged text; the first that does not fit ends the list
 	const long = `/srv/example/${"d".repeat(100)}`;
-	assert.deepEqual(loggedGrant({ kind: "run-dirs", dirs: ["/srv/example/a", long, long, "/srv/example/b"] }), { kind: "run-dirs", dirs: ["/srv/example/a", long] });
+	assert.deepEqual(loggedGrant({ kind: "run-dirs", dirs: ["/srv/example/a", long, long, "/srv/example/b"] }), {
+		kind: "run-dirs",
+		dirs: ["/srv/example/a", long],
+	});
 	assert.deepEqual(loggedGrant({ kind: "git-dirs", dirs: [`/srv/example/${"d".repeat(300)}`] }), { kind: "git-dirs", dirs: [] });
-	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["a".repeat(100)], ["b".repeat(100)]] }), { kind: "prefixes", prefixes: [["a".repeat(100)]] });
+	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["a".repeat(100)], ["b".repeat(100)]] }), {
+		kind: "prefixes",
+		prefixes: [["a".repeat(100)]],
+	});
 	// the choice label names two read dirs, so no third is added
-	assert.deepEqual(loggedGrant({ kind: "read-dirs", dirs: ["/srv/example/a", "/srv/example/b", "/srv/example/c"] }), { kind: "read-dirs", dirs: ["/srv/example/a", "/srv/example/b"] });
+	assert.deepEqual(loggedGrant({ kind: "read-dirs", dirs: ["/srv/example/a", "/srv/example/b", "/srv/example/c"] }), {
+		kind: "read-dirs",
+		dirs: ["/srv/example/a", "/srv/example/b"],
+	});
 	// an entry the log would have to rewrite (a control character, a credential) is dropped
 	assert.deepEqual(loggedGrant({ kind: "read-dirs", dirs: ["/srv/example/\u001bx"] }), { kind: "read-dirs", dirs: [] });
-	assert.deepEqual(loggedGrant({ kind: "prefixes", prefixes: [["tool", "--token=fake-token"], ["npm", "test"]] }), { kind: "prefixes", prefixes: [["npm", "test"]] });
+	assert.deepEqual(
+		loggedGrant({
+			kind: "prefixes",
+			prefixes: [
+				["tool", "--token=fake-token"],
+				["npm", "test"],
+			],
+		}),
+		{ kind: "prefixes", prefixes: [["npm", "test"]] },
+	);
 });
 
 /** One ask in a fresh session, answered with `choices`; the choice row it logged. */
-async function answered(toolName: string, input: Record<string, unknown> | ((sandbox: Sandbox) => Record<string, unknown>), choices: Choice[], mode?: "auto"): Promise<{ row: Record<string, unknown>; sandbox: Sandbox; h: Harness }> {
+async function answered(
+	toolName: string,
+	input: Record<string, unknown> | ((sandbox: Sandbox) => Record<string, unknown>),
+	choices: Choice[],
+	mode?: "auto",
+): Promise<{ row: Record<string, unknown>; sandbox: Sandbox; h: Harness }> {
 	// startPi points TMPDIR into its sandbox: put it back, or each sandbox nests in the last
 	if (TMPDIR === undefined) delete process.env.TMPDIR;
 	else process.env.TMPDIR = TMPDIR;
@@ -366,15 +417,30 @@ test("each dialog answer that makes a session grant logs its kind", async () => 
 	}
 	const git = await answered("bash", (sb) => bash(`cd ${join(sb.tmp, "repo")} && git log`), [/^Yes, and allow git in /]);
 	assert.equal((git.row.grant as { kind: string }).kind, "git-dirs");
-	assert.deepEqual((git.row.grant as { dirs: string[] }).dirs.map((d) => `git in ${d}/`), [git.row.remembered]);
+	assert.deepEqual(
+		(git.row.grant as { dirs: string[] }).dirs.map((d) => `git in ${d}/`),
+		[git.row.remembered],
+	);
 	// a pattern picked in "Allow a different command pattern…" for this session
-	const pattern = await answered("bash", bash("npm install left-pad"), ["More…", "Allow a different command pattern…", "`npm install *`", "For this session"]);
+	const pattern = await answered("bash", bash("npm install left-pad"), [
+		"More…",
+		"Allow a different command pattern…",
+		"`npm install *`",
+		"For this session",
+	]);
 	assert.equal(pattern.row.outcome, "pattern-flow");
 	assert.deepEqual(pattern.row.grant, { kind: "prefixes", prefixes: [["npm", "install"]] });
-	const same = await answered("bash", bash("npm install left-pad"), ["More…", "Allow a different command pattern…", "`npm install left-pad` (exactly)", "For this session"]);
+	const same = await answered("bash", bash("npm install left-pad"), [
+		"More…",
+		"Allow a different command pattern…",
+		"`npm install left-pad` (exactly)",
+		"For this session",
+	]);
 	assert.deepEqual(same.row.grant, { kind: "exact", tokens: true });
 	if (spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0) {
-		const loop = await answered("bash", bash("python3 -c 'n = 0\nwhile n < 3:\n    n += 1\nprint(n)'"), [/^Yes, and allow python `while` loops/]);
+		const loop = await answered("bash", bash("python3 -c 'n = 0\nwhile n < 3:\n    n += 1\nprint(n)'"), [
+			/^Yes, and allow python `while` loops/,
+		]);
 		assert.deepEqual(loop.row.grant, { kind: "python-while" });
 	}
 	const work = await answered("bash", bash("make -C /etc"), [/^Yes, allow working in /], "auto");

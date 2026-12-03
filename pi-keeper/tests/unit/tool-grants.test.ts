@@ -61,7 +61,8 @@ describe("key derivation", () => {
 	});
 
 	it("is never grantable for the unlistable and built-in tools", () => {
-		for (const name of [...[...UNLISTABLE_TOOLS].filter((n) => n !== "mcp"), "read", "grep", "find", "ls", "contact_supervisor", "bg_wait"]) assert.equal(key(name), undefined, name);
+		for (const name of [...[...UNLISTABLE_TOOLS].filter((n) => n !== "mcp"), "read", "grep", "find", "ls", "contact_supervisor", "bg_wait"])
+			assert.equal(key(name), undefined, name);
 		assert.ok(UNLISTABLE_TOOLS.has("mcpScript"));
 		assert.equal(parseGrantKey("Tool(mcp)") !== undefined && "error" in parseGrantKey("Tool(mcp)")!, true);
 		assert.equal(key("weird name"), undefined);
@@ -72,19 +73,51 @@ describe("key derivation", () => {
 		assert.equal(grantableTool("docs_drop", {}, { destructiveHint: true }), undefined);
 		assert.equal(grantableTool("docs_drop", {}, { readOnlyHint: true, destructiveHint: true }), undefined);
 		assert.equal(grantableTool("docs_list", {}, { destructiveHint: false })?.key, "Tool(docs_list)");
-		assert.equal(toolCallKey("docs_drop", {})?.key, "Tool(docs_drop)", "the key itself ignores annotations (ask and deny rules still apply)");
+		assert.equal(
+			toolCallKey("docs_drop", {})?.key,
+			"Tool(docs_drop)",
+			"the key itself ignores annotations (ask and deny rules still apply)",
+		);
 	});
 });
 
 describe("risk label", () => {
 	it("flags write-like words in snake, kebab, dotted and camel case names", () => {
-		for (const name of ["delete_issue", "remove-item", "docs.update", "createIssue", "runQuery", "tracker_set_status", "put", "post_comment", "send_mail", "exec_sql", "kill-job", "drop_table", "purge", "write_file", "destroyAll", "deletes"]) {
+		for (const name of [
+			"delete_issue",
+			"remove-item",
+			"docs.update",
+			"createIssue",
+			"runQuery",
+			"tracker_set_status",
+			"put",
+			"post_comment",
+			"send_mail",
+			"exec_sql",
+			"kill-job",
+			"drop_table",
+			"purge",
+			"write_file",
+			"destroyAll",
+			"deletes",
+		]) {
 			assert.equal(looksLikeWrite(name), true, name);
 		}
 	});
 
 	it("does not flag read-like names or words that merely contain a write word", () => {
-		for (const name of ["search", "list_issues", "get_dataset", "settings", "resolve-library-id", "describe", "postgres_query", "runtime_info", "offset", "status"]) {
+		for (const name of [
+			"search",
+			"list_issues",
+			"get_dataset",
+			"settings",
+			"resolve-library-id",
+			"describe",
+			"postgres_query",
+			"runtime_info",
+			"offset",
+			"status",
+		]) {
 			assert.equal(looksLikeWrite(name), false, name);
 		}
 	});
@@ -94,27 +127,51 @@ describe("risk label", () => {
 		assert.equal(toolCallKey("mcp", { tool: "delete_issue", server: "tracker" })?.risky, true);
 		assert.equal(toolCallKey("mcp", { tool: "search", server: "docs" })?.risky, false);
 		assert.equal(toolCallKey("mcp", { search: "x" })?.risky, false);
-		assert.equal(toolGrantLabel("Tool(a_delete)", true, false), "Yes, and don't ask again for `Tool(a_delete)` this session (may change data)");
-		assert.equal(toolGrantLabel("Tool(a_list)", false, true), "Yes, and don't ask again for `Tool(a_list)` this session, for me and my subagents");
-		assert.equal(toolGrantLabel("Tool(a_delete)", true, true), "Yes, and don't ask again for `Tool(a_delete)` this session, for me and my subagents (may change data)");
+		assert.equal(
+			toolGrantLabel("Tool(a_delete)", true, false),
+			"Yes, and don't ask again for `Tool(a_delete)` this session (may change data)",
+		);
+		assert.equal(
+			toolGrantLabel("Tool(a_list)", false, true),
+			"Yes, and don't ask again for `Tool(a_list)` this session, for me and my subagents",
+		);
+		assert.equal(
+			toolGrantLabel("Tool(a_delete)", true, true),
+			"Yes, and don't ask again for `Tool(a_delete)` this session, for me and my subagents (may change data)",
+		);
 		assert.equal(projectToolGrantLabel("Mcp(docs/search)", false), "Yes, and always allow `Mcp(docs/search)` in this project");
-		assert.equal(projectToolGrantLabel("Mcp(tracker/delete_issue)", true), "Yes, and always allow `Mcp(tracker/delete_issue)` in this project (may change data)");
+		assert.equal(
+			projectToolGrantLabel("Mcp(tracker/delete_issue)", true),
+			"Yes, and always allow `Mcp(tracker/delete_issue)` in this project (may change data)",
+		);
 	});
 
 	it("dialogOptions lists both labels before No", () => {
-		const options = dialogOptions({ mode: "default", toolName: "docs_search", ruleMatch: undefined, hasLadder: false, toolGrantLabel: "S", projectToolGrantLabel: "P" });
+		const options = dialogOptions({
+			mode: "default",
+			toolName: "docs_search",
+			ruleMatch: undefined,
+			hasLadder: false,
+			toolGrantLabel: "S",
+			projectToolGrantLabel: "P",
+		});
 		assert.deepEqual(options.primary.slice(0, 3), ["Yes", "S", "P"]);
 	});
 });
 
 describe("matching is exact", () => {
 	const base: EvalContext = { cwd: "/p", remembered: [] };
-	const decide = (mode: "default" | "plan" | "auto", tool: string, input: unknown, ctx: Partial<EvalContext> = {}) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, { ...base, ...ctx }).action;
+	const decide = (mode: "default" | "plan" | "auto", tool: string, input: unknown, ctx: Partial<EvalContext> = {}) =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, { ...base, ...ctx }).action;
 
 	it("a session grant allows only its own key, in default mode", () => {
 		const ctx = { toolGrants: ["Mcp(docs/search)", "Tool(docs_list)"] };
 		assert.equal(decide("default", "mcp", { tool: "search", server: "docs", args: {} }, ctx), "allow");
-		assert.equal(decide("default", "mcp", { tool: "search", args: {} }, ctx), "ask", "a server-qualified rule never covers an unqualified call");
+		assert.equal(
+			decide("default", "mcp", { tool: "search", args: {} }, ctx),
+			"ask",
+			"a server-qualified rule never covers an unqualified call",
+		);
 		assert.equal(decide("default", "mcp", { tool: "search", server: "tracker" }, ctx), "ask");
 		assert.equal(decide("default", "mcp", { tool: "fetch", server: "docs" }, ctx), "ask");
 		assert.equal(decide("default", "docs_list", {}, ctx), "allow");
@@ -137,7 +194,10 @@ describe("matching is exact", () => {
 	});
 
 	it("a destructive annotation keeps asking even when the key is granted", () => {
-		assert.equal(decide("default", "docs_drop", {}, { toolGrants: ["Tool(docs_drop)"], annotationsOf: () => ({ destructiveHint: true }) }), "ask");
+		assert.equal(
+			decide("default", "docs_drop", {}, { toolGrants: ["Tool(docs_drop)"], annotationsOf: () => ({ destructiveHint: true }) }),
+			"ask",
+		);
 	});
 
 	it("project allow keys work in default mode only; ask and deny keys apply in every mode", () => {
@@ -149,27 +209,62 @@ describe("matching is exact", () => {
 		}
 		assert.equal(decide("auto", "docs_ask", {}, { project }), "ask");
 		assert.equal(decide("default", "docs_ask", {}, { project: { ...project, tools: ["Tool(docs_ask)"] } }), "ask", "ask beats allow");
-		assert.equal(decide("default", "docs_drop", {}, { project: { ...NO_PROJECT_RULES, denyTools: ["Tool(docs_drop)"] }, annotationsOf: () => ({ destructiveHint: true }) }), "deny");
+		assert.equal(
+			decide(
+				"default",
+				"docs_drop",
+				{},
+				{ project: { ...NO_PROJECT_RULES, denyTools: ["Tool(docs_drop)"] }, annotationsOf: () => ({ destructiveHint: true }) },
+			),
+			"deny",
+		);
 	});
 });
 
 describe("project rules", () => {
-	const parse = (allow: unknown[] = [], ask: unknown[] = [], deny: unknown[] = []) => parseRules({ "pi-keeper": { permissions: { allow, ask, deny } } });
+	const parse = (allow: unknown[] = [], ask: unknown[] = [], deny: unknown[] = []) =>
+		parseRules({ "pi-keeper": { permissions: { allow, ask, deny } } });
 
 	it("reads Tool(...) and Mcp(...) in all three lists", () => {
 		const rules = parse(["Tool(docs_list)", "Mcp(docs/search)", "Mcp(catalog)"], ["Tool(docs_ask)"], ["Mcp(tracker/delete_issue)"]);
-		assert.deepEqual(rules.allowTools.map((r) => r.key), ["Tool(docs_list)", "Mcp(docs/search)", "Mcp(catalog)"]);
-		assert.deepEqual(rules.askTools.map((r) => r.key), ["Tool(docs_ask)"]);
-		assert.deepEqual(rules.denyTools.map((r) => r.key), ["Mcp(tracker/delete_issue)"]);
+		assert.deepEqual(
+			rules.allowTools.map((r) => r.key),
+			["Tool(docs_list)", "Mcp(docs/search)", "Mcp(catalog)"],
+		);
+		assert.deepEqual(
+			rules.askTools.map((r) => r.key),
+			["Tool(docs_ask)"],
+		);
+		assert.deepEqual(
+			rules.denyTools.map((r) => r.key),
+			["Mcp(tracker/delete_issue)"],
+		);
 		assert.deepEqual(rules.warnings, []);
 		assert.deepEqual(rules.allow, []);
 	});
 
 	it("reports what cannot be granted and keeps the rest", () => {
-		const rules = parse(["Tool(bash)", "Tool(mcp)", "Tool(mcpScript)", "Tool(read)", "Mcp(docs/mcpScript)", "Mcp(a/b/c)", "Mcp()", "Tool(a b)", "Mcp(a/)", "Tool(docs_ok)"]);
-		assert.deepEqual(rules.allowTools.map((r) => r.key), ["Tool(docs_ok)"]);
+		const rules = parse([
+			"Tool(bash)",
+			"Tool(mcp)",
+			"Tool(mcpScript)",
+			"Tool(read)",
+			"Mcp(docs/mcpScript)",
+			"Mcp(a/b/c)",
+			"Mcp()",
+			"Tool(a b)",
+			"Mcp(a/)",
+			"Tool(docs_ok)",
+		]);
+		assert.deepEqual(
+			rules.allowTools.map((r) => r.key),
+			["Tool(docs_ok)"],
+		);
 		assert.equal(rules.warnings.length, 9);
-		assert.ok(rules.warnings.every((w) => w.startsWith("allow: ignored")), rules.warnings.join("\n"));
+		assert.ok(
+			rules.warnings.every((w) => w.startsWith("allow: ignored")),
+			rules.warnings.join("\n"),
+		);
 		assert.match(rules.warnings[0], /Tool\(bash\).*can't be granted/);
 	});
 
@@ -214,7 +309,19 @@ describe("session store", () => {
 });
 
 describe("never-grantable names are compared loosely", () => {
-	const variants = ["mcp_script", "McpScript", "MCPSCRIPT", "mcpScript", "Mcp", "BASH", "Power-Shell", "exit.plan.mode", "Subagent_Launch", "edit", "Write"];
+	const variants = [
+		"mcp_script",
+		"McpScript",
+		"MCPSCRIPT",
+		"mcpScript",
+		"Mcp",
+		"BASH",
+		"Power-Shell",
+		"exit.plan.mode",
+		"Subagent_Launch",
+		"edit",
+		"Write",
+	];
 	it("no key for a direct tool or a gateway tool", () => {
 		for (const name of variants) {
 			assert.equal(key(name), undefined, name);

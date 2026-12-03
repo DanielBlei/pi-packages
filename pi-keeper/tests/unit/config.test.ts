@@ -6,17 +6,40 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFIG_FILE, DEFAULT_READ_ONLY_TOOLS, effectiveCommandColors, formatDuration, loadConfig, parseConfig, parseDuration, saveConfig } from "../../extensions/config.ts";
+import {
+	CONFIG_FILE,
+	DEFAULT_READ_ONLY_TOOLS,
+	effectiveCommandColors,
+	formatDuration,
+	loadConfig,
+	parseConfig,
+	parseDuration,
+	saveConfig,
+} from "../../extensions/config.ts";
 
 const defaults = new Set(DEFAULT_READ_ONLY_TOOLS);
 
 test("defaults cover the web, code-overview, LSP, ast and MCP readers", () => {
 	// the whole set, so adding or dropping a name is a deliberate decision
 	assert.deepEqual([...DEFAULT_READ_ONLY_TOOLS].sort(), [
-		"ast_search", "bg_wait", "code_overview", "fetch_content", "get_search_content",
-		"list_mcp_resource_templates", "list_mcp_resources", "lsp_code_actions", "lsp_completions",
-		"lsp_definition", "lsp_diagnostics", "lsp_hover", "lsp_references", "lsp_symbols",
-		"read_mcp_resource", "source_check", "todo", "web_search",
+		"ast_search",
+		"bg_wait",
+		"code_overview",
+		"fetch_content",
+		"get_search_content",
+		"list_mcp_resource_templates",
+		"list_mcp_resources",
+		"lsp_code_actions",
+		"lsp_completions",
+		"lsp_definition",
+		"lsp_diagnostics",
+		"lsp_hover",
+		"lsp_references",
+		"lsp_symbols",
+		"read_mcp_resource",
+		"source_check",
+		"todo",
+		"web_search",
 	]);
 	for (const name of ["bash", "edit", "write", "exit_plan_mode"]) assert.ok(!defaults.has(name), name);
 	// only previews a rename today, but the name promises a write: fail closed
@@ -56,7 +79,25 @@ test("unusable files fall back to the defaults with one warning", () => {
 test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no warning", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdf-config-"));
 	try {
-		assert.deepEqual(loadConfig(dir), { readOnlyTools: defaults, subagentsFollowAuto: true, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: true, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: 0, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: 300000, backgroundAskPopup: "always", subagentThinking: "follow", commandColors: undefined, warnings: [] });
+		assert.deepEqual(loadConfig(dir), {
+			readOnlyTools: defaults,
+			subagentsFollowAuto: true,
+			projectExactCommands: true,
+			backgroundAutoFallback: false,
+			projectCommandApprovals: true,
+			projectReadApprovals: true,
+			ccExtensionsPrompt: true,
+			modeInstructions: "message",
+			modeFlashSecs: 0,
+			modeStatus: true,
+			modeWorkingRow: false,
+			backgroundAsks: true,
+			backgroundAskTimeoutMs: 300000,
+			backgroundAskPopup: "always",
+			subagentThinking: "follow",
+			commandColors: undefined,
+			warnings: [],
+		});
 		writeFileSync(join(dir, CONFIG_FILE), '{"readOnlyTools": ["x_tool"]}');
 		assert.deepEqual([...loadConfig(dir).readOnlyTools], ["x_tool"]);
 		writeFileSync(join(dir, CONFIG_FILE), "{broken");
@@ -81,7 +122,11 @@ test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: abse
 	assert.equal(bad.subagentsFollowAuto, false);
 	assert.equal(bad.projectExactCommands, true);
 	assert.equal(bad.backgroundAutoFallback, false);
-	assert.deepEqual(bad.warnings, ["subagentsFollowAuto must be true or false; using false", "projectExactCommands must be true or false; using true", "backgroundAutoFallback must be true or false; using false"]);
+	assert.deepEqual(bad.warnings, [
+		"subagentsFollowAuto must be true or false; using false",
+		"projectExactCommands must be true or false; using true",
+		"backgroundAutoFallback must be true or false; using false",
+	]);
 	// one bad key doesn't hide the other
 	const mixed = parseConfig('{"readOnlyTools": ["x_tool"], "subagentsFollowAuto": 7}');
 	assert.deepEqual([...mixed.readOnlyTools], ["x_tool"]);
@@ -120,7 +165,13 @@ test("saveConfig merges into the file, keeps unknown keys, creates it when absen
 		writeFileSync(file, '{"readOnlyTools": ["x_tool"], "future": {"a": 1}}');
 		assert.equal(saveConfig(dir, { subagentsFollowAuto: false, projectExactCommands: true, backgroundAutoFallback: true }), undefined);
 		const saved = JSON.parse(readFileSync(file, "utf8"));
-		assert.deepEqual(saved, { readOnlyTools: ["x_tool"], future: { a: 1 }, subagentsFollowAuto: false, projectExactCommands: true, backgroundAutoFallback: true });
+		assert.deepEqual(saved, {
+			readOnlyTools: ["x_tool"],
+			future: { a: 1 },
+			subagentsFollowAuto: false,
+			projectExactCommands: true,
+			backgroundAutoFallback: true,
+		});
 		assert.ok(statSync(file).isFile());
 		// what it wrote loads back
 		assert.equal(loadConfig(dir).subagentsFollowAuto, false);
@@ -150,7 +201,9 @@ test("saveConfig warns instead of throwing when the file can't be written", () =
 });
 
 test("tools that front other tools, and the writers, are rejected with a warning each", () => {
-	const config = parseConfig(JSON.stringify({ readOnlyTools: ["mcp", "subagent", "bash", "powershell", "edit", "write", "exit_plan_mode", "web_search"] }));
+	const config = parseConfig(
+		JSON.stringify({ readOnlyTools: ["mcp", "subagent", "bash", "powershell", "edit", "write", "exit_plan_mode", "web_search"] }),
+	);
 	assert.deepEqual([...config.readOnlyTools], ["web_search"]);
 	assert.equal(config.warnings.length, 7);
 	assert.ok(config.warnings.every((w) => /can't be listed/.test(w)));
@@ -166,7 +219,11 @@ test("commandColors: the five values read as-is; absent is unset (undefined); an
 	for (const text of ['{"commandColors": "warning"}', '{"commandColors": "syntax"}', '{"commandColors": 7}', '{"commandColors": null}']) {
 		const config = parseConfig(text);
 		assert.equal(config.commandColors, undefined, text);
-		assert.deepEqual(config.warnings, ['commandColors must be "dim", "muted", "text", "builtin-syntax" or "shell-highlight"; using the default'], text);
+		assert.deepEqual(
+			config.warnings,
+			['commandColors must be "dim", "muted", "text", "builtin-syntax" or "shell-highlight"; using the default'],
+			text,
+		);
 	}
 });
 
@@ -199,7 +256,8 @@ test("saveConfig keeps a hand-written commandColors when it writes another setti
 
 test("backgroundAskPopup: idle, always or badge reads as-is; absent is always; anything else warns and stays always", () => {
 	assert.equal(parseConfig("{}").backgroundAskPopup, "always");
-	for (const value of ["idle", "always", "badge"]) assert.equal(parseConfig(`{"backgroundAskPopup": "${value}"}`).backgroundAskPopup, value);
+	for (const value of ["idle", "always", "badge"])
+		assert.equal(parseConfig(`{"backgroundAskPopup": "${value}"}`).backgroundAskPopup, value);
 	for (const text of ['{"backgroundAskPopup": "never"}', '{"backgroundAskPopup": true}']) {
 		const config = parseConfig(text);
 		assert.equal(config.backgroundAskPopup, "always", text);
@@ -228,7 +286,8 @@ test("parseDuration takes minutes and/or seconds with units, nothing else", () =
 	assert.equal(parseDuration("2m30s"), 150_000);
 	assert.equal(parseDuration(" 5M "), 300_000);
 	assert.equal(parseDuration("0s"), 0);
-	for (const bad of ["", "5", "300", "m", "s", "5h", "1.5m", "-5m", "30s2m", "2m 30s", "5 m", "1e3s", "5min", "0x10s"]) assert.equal(parseDuration(bad), undefined, bad);
+	for (const bad of ["", "5", "300", "m", "s", "5h", "1.5m", "-5m", "30s2m", "2m 30s", "5 m", "1e3s", "5min", "0x10s"])
+		assert.equal(parseDuration(bad), undefined, bad);
 });
 
 test("formatDuration reads back what parseDuration took", () => {
@@ -244,7 +303,12 @@ test("saveConfig writes the popup policy, the ask timeout and the subagent think
 	try {
 		writeFileSync(join(dir, CONFIG_FILE), '{"future": 1}');
 		assert.equal(saveConfig(dir, { backgroundAskPopup: "badge", backgroundAskTimeoutMs: 150_000, subagentThinking: "role" }), undefined);
-		assert.deepEqual(JSON.parse(readFileSync(join(dir, CONFIG_FILE), "utf8")), { future: 1, backgroundAskPopup: "badge", backgroundAskTimeoutMs: 150_000, subagentThinking: "role" });
+		assert.deepEqual(JSON.parse(readFileSync(join(dir, CONFIG_FILE), "utf8")), {
+			future: 1,
+			backgroundAskPopup: "badge",
+			backgroundAskTimeoutMs: 150_000,
+			subagentThinking: "role",
+		});
 		const loaded = loadConfig(dir);
 		assert.equal(loaded.backgroundAskPopup, "badge");
 		assert.equal(loaded.backgroundAskTimeoutMs, 150_000);
@@ -260,7 +324,10 @@ test("modeFlashSecs: default 0 (off); 0 turns it off; 0.1 to 10 is kept; anythin
 	assert.equal(parseConfig('{"modeFlashSecs": 0}').modeFlashSecs, 0);
 	assert.equal(parseConfig('{"modeFlashSecs": 0.1}').modeFlashSecs, 0.1);
 	assert.equal(parseConfig('{"modeFlashSecs": 10}').modeFlashSecs, 10);
-	assert.deepEqual([parseConfig('{"modeFlashSecs": 0.05}').modeFlashSecs, parseConfig('{"modeFlashSecs": 0.05}').warnings.length], [0.1, 1]);
+	assert.deepEqual(
+		[parseConfig('{"modeFlashSecs": 0.05}').modeFlashSecs, parseConfig('{"modeFlashSecs": 0.05}').warnings.length],
+		[0.1, 1],
+	);
 	assert.deepEqual([parseConfig('{"modeFlashSecs": 60}').modeFlashSecs, parseConfig('{"modeFlashSecs": 60}').warnings.length], [10, 1]);
 	assert.deepEqual([parseConfig('{"modeFlashSecs": "3"}').modeFlashSecs, parseConfig('{"modeFlashSecs": "3"}').warnings.length], [0, 1]);
 });

@@ -75,8 +75,14 @@ test("the mode block orders prompt, plan-file line, lane hint and the closing in
 		tail: MODE_ANNOUNCEMENTS.plan,
 	});
 	const order = ["MODE TEXT", "Plan file: /tmp/plan.md", "LANE HINT", MODE_ANNOUNCEMENTS.plan].map((part) => block.indexOf(part));
-	assert.deepEqual([...order].sort((a, b) => a - b), order);
-	assert.equal(block, modeBlock({ modeText: "MODE TEXT", mode: "plan", planFile: "/tmp/plan.md", laneHint: "LANE HINT", tail: MODE_ANNOUNCEMENTS.plan }));
+	assert.deepEqual(
+		[...order].sort((a, b) => a - b),
+		order,
+	);
+	assert.equal(
+		block,
+		modeBlock({ modeText: "MODE TEXT", mode: "plan", planFile: "/tmp/plan.md", laneHint: "LANE HINT", tail: MODE_ANNOUNCEMENTS.plan }),
+	);
 });
 
 test("the mode block leaves out what a mode does not have", () => {

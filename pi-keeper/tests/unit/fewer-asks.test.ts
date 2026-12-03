@@ -15,7 +15,11 @@ import { createScratchDir, deriveCommandPrefixes, patternLadder, tokenize } from
 const cwd = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 
 function decide(command: string, mode: "default" | "auto" | "plan" = "default", ctx: Partial<EvalContext> = {}): string {
-	return evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, { cwd, remembered: [], ...ctx } as EvalContext).action;
+	return evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, {
+		cwd,
+		remembered: [],
+		...ctx,
+	} as EvalContext).action;
 }
 function runs(command: string, ctx?: Partial<EvalContext>): void {
 	for (const mode of ["default", "plan"] as const) assert.equal(decide(command, mode, ctx), "allow", `${mode}: ${command}`);
@@ -35,21 +39,23 @@ describe("RUN-1: escapes are read as bash reads them", () => {
 		'f=README.md; grep -n "\\$(x)" $f',
 		'grep -n "\\`x\\`" README.md',
 		'f=README.md; echo "\\\\" $f',
-	]) it(command, () => runs(command));
+	])
+		it(command, () => runs(command));
 	for (const command of [
 		'f=README.md; echo "$(rm $f)"',
 		'f=README.md; echo "\\\\$(rm $f)"',
 		'f=README.md; echo "`rm x`"',
 		'echo "$\\\n(rm x)"',
 		'f=README.md; echo "$\\\n(rm $f)"',
-		'f=a; cat $f\\\nb',
+		"f=a; cat $f\\\nb",
 		'echo "\\\\`rm x`"',
 		"x=/dev/null; echo hi > \\$x",
 		'x=/dev/null; echo hi > "\\$x"',
 		"for f in a b; do \\rm $f; done",
 		"f=a; \\rm $f",
 		'f=a; "r"\\m $f',
-	]) it(`asks: ${command}`, () => asks(command));
+	])
+		it(`asks: ${command}`, () => asks(command));
 	it("tokenize keeps the backslash bash keeps", () => {
 		assert.deepEqual(tokenize('grep "a\\|b\\$\\"\\\\" f')?.[0]?.argv, ["grep", 'a\\|b$"\\', "f"]);
 	});
@@ -100,9 +106,27 @@ describe("READ-1, CODE-1, CODE-2: temp that is not this session's scratch dir (a
 		// as the parent judges a background child in plan (no shared scratch), and as default does
 		const ctxs = [{ scratchDir: own }, { scratchDir: own, sharedScratch: true }];
 		const good = [`cd ${dir} && ls; cat in.txt`, `cd ${dir}; ls\ncat in.txt | head`, `ls; cd ${dir} && cat in.txt`];
-		const goodPython = [`cd ${dir} && ls; python3 -c 'print(open("in.txt").read()[:60])'`, `cd ${dir} && python3 count.py 15 2>&1 | head -100`, `cd ${dir}; python3 count.py 15`, `python3 ${dir}/count.py 15`];
-		for (const command of python ? [...good, ...goodPython] : good) it(`${k}: ${command.replaceAll(dir, "D")}`, () => ctxs.forEach((ctx) => runs(command, ctx)));
-		const bad = [`cd ${dir} && ls; cat .env`, `ls && cd ${dir}; cat in.txt`, `cd ${dir}/nope; cat in.txt`, `cd ${dir} && ls; rm in.txt`, `cd ${dir} || ls; cat in.txt`, `cd ${dir} | ls; cat in.txt`, `cd ${dir}; make`, `cd ${dir}; git status`, `cd ${dir}; cat ../../etc/hosts`, `cd ${dir} && python3 -c 'import os; os.remove("in.txt")'`, `cd ${dir} && python2 count.py 1`];
+		const goodPython = [
+			`cd ${dir} && ls; python3 -c 'print(open("in.txt").read()[:60])'`,
+			`cd ${dir} && python3 count.py 15 2>&1 | head -100`,
+			`cd ${dir}; python3 count.py 15`,
+			`python3 ${dir}/count.py 15`,
+		];
+		for (const command of python ? [...good, ...goodPython] : good)
+			it(`${k}: ${command.replaceAll(dir, "D")}`, () => ctxs.forEach((ctx) => runs(command, ctx)));
+		const bad = [
+			`cd ${dir} && ls; cat .env`,
+			`ls && cd ${dir}; cat in.txt`,
+			`cd ${dir}/nope; cat in.txt`,
+			`cd ${dir} && ls; rm in.txt`,
+			`cd ${dir} || ls; cat in.txt`,
+			`cd ${dir} | ls; cat in.txt`,
+			`cd ${dir}; make`,
+			`cd ${dir}; git status`,
+			`cd ${dir}; cat ../../etc/hosts`,
+			`cd ${dir} && python3 -c 'import os; os.remove("in.txt")'`,
+			`cd ${dir} && python2 count.py 1`,
+		];
 		for (const command of bad) it(`${k} asks: ${command.replaceAll(dir, "D")}`, () => ctxs.forEach((ctx) => asks(command, ctx)));
 		it(`${k}: a module there that would be loaded asks`, () => {
 			const shadowed = join(dir, "sub");

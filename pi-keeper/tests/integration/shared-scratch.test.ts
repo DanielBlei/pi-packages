@@ -86,8 +86,16 @@ for s in d.get("slides",[]):
 
 const CALLS = {
 	"reported deck command": ["bash", { command: DECK }],
-	"count .py files by directory": ["bash", { command: `# Count Python files by directory\npython3 -c "from pathlib import Path; from collections import Counter; print(Counter(str(p.parent) for p in Path('.').rglob('*.py')))"` }],
-	"list all JSON files": ["bash", { command: `# List all JSON files\npython3 -c "from pathlib import Path; print(*Path('.').rglob('*.json'), sep='\\n')"` }],
+	"count .py files by directory": [
+		"bash",
+		{
+			command: `# Count Python files by directory\npython3 -c "from pathlib import Path; from collections import Counter; print(Counter(str(p.parent) for p in Path('.').rglob('*.py')))"`,
+		},
+	],
+	"list all JSON files": [
+		"bash",
+		{ command: `# List all JSON files\npython3 -c "from pathlib import Path; print(*Path('.').rglob('*.json'), sep='\\n')"` },
+	],
 	"mkdir in a pi-keeper dir": ["bash", { command: `mkdir -p ${other}-new/sub` }],
 	"redirect into a pi-keeper dir": ["bash", { command: `echo x > ${other}/out.txt` }],
 	"write tool into a pi-keeper dir": ["write", { path: `${other}/notes.md`, content: "x\n" }],

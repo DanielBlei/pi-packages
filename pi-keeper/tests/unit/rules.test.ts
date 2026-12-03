@@ -10,7 +10,17 @@ import { join } from "node:path";
 import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes.ts";
 import { createScratchDir, isRememberablePrefix, isSharedScratchPath } from "../../extensions/utils.ts";
 import type { ProjectPermissions } from "../../extensions/project-rules.ts";
-import { bashWhy, coveringPatterns, evaluate, launchNestedCalls, launchNestedHazards, lockApprovedInput, patternString, type Action, type EvalContext } from "../../extensions/rules.ts";
+import {
+	bashWhy,
+	coveringPatterns,
+	evaluate,
+	launchNestedCalls,
+	launchNestedHazards,
+	lockApprovedInput,
+	patternString,
+	type Action,
+	type EvalContext,
+} from "../../extensions/rules.ts";
 
 const CWD = "/home/user/project";
 const AGENT_DIR = `${homedir()}/.pi/agent`;
@@ -28,29 +38,53 @@ test("a broken project rules file asks for every bash command in default and aut
 	// an allow rule that would otherwise run `ls` without a question
 	const project = { allow: { prefixes: [["ls"]], exact: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [], broken: "not valid JSON" };
 	const run = (mode: ModeName, command: string, remembered: string[][] = []): Action =>
-		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, { cwd: CWD, remembered, project }).action;	assert.equal(run("default", "ls"), "ask");
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, { cwd: CWD, remembered, project }).action;
+	assert.equal(run("default", "ls"), "ask");
 	assert.equal(run("auto", "ls"), "ask");
 	assert.equal(run("auto", "git status"), "ask");
 	assert.equal(run("default", "ls", [["ls"]]), "ask", "a remembered command does not beat the broken file");
 	assert.equal(run("plan", "terraform destroy"), "deny", "deny still applies");
 	// without the broken file the same call is allowed: the ask comes from the broken file alone
-	assert.equal(evaluate(MODES.auto.permissions, GLOBAL_RULES, { toolName: "bash", input: bash("ls") }, { cwd: CWD, remembered: [], project: { ...project, broken: undefined } }).action, "allow");
+	assert.equal(
+		evaluate(
+			MODES.auto.permissions,
+			GLOBAL_RULES,
+			{ toolName: "bash", input: bash("ls") },
+			{ cwd: CWD, remembered: [], project: { ...project, broken: undefined } },
+		).action,
+		"allow",
+	);
 	// non-shell tools are not affected
-	assert.equal(evaluate(MODES.auto.permissions, GLOBAL_RULES, { toolName: "read", input: file("src/x.ts") }, { cwd: CWD, remembered: [], project }).action, "allow");
+	assert.equal(
+		evaluate(MODES.auto.permissions, GLOBAL_RULES, { toolName: "read", input: file("src/x.ts") }, { cwd: CWD, remembered: [], project })
+			.action,
+		"allow",
+	);
 });
 
 test("a broken project rules file asks for a read-only command in plan too, and a deny still denies", () => {
 	// guide: "If the file cannot be read or is not valid JSON, every shell command asks until you fix it."
-	const project: ProjectPermissions = { allow: { prefixes: [["ls"]], exact: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [], broken: "not valid JSON" };
+	const project: ProjectPermissions = {
+		allow: { prefixes: [["ls"]], exact: [] },
+		ask: [],
+		deny: [],
+		readDirs: [],
+		fetchHosts: [],
+		broken: "not valid JSON",
+	};
 	const run = (mode: ModeName, command: string, p: ProjectPermissions | undefined): Action =>
-		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, { cwd: CWD, remembered: [], project: p }).action;
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, { cwd: CWD, remembered: [], project: p })
+			.action;
 	// without the broken file, plan allows `ls` (read-only): the ask below comes from the broken file
 	assert.equal(run("plan", "ls", { ...project, broken: undefined }), "allow");
 	assert.equal(run("plan", "ls", project), "ask");
 	assert.equal(run("default", "ls", project), "ask");
 	assert.equal(run("auto", "ls", project), "ask");
 	// a deny rule of the project (`Bash(terraform destroy *)`) still denies with the file broken
-	const denying: ProjectPermissions = { ...project, deny: [{ text: "terraform destroy *", tokens: ["terraform", "destroy"], exact: false }] };
+	const denying: ProjectPermissions = {
+		...project,
+		deny: [{ text: "terraform destroy *", tokens: ["terraform", "destroy"], exact: false }],
+	};
 	for (const mode of ["default", "auto", "plan"] as const) assert.equal(run(mode, "terraform destroy", denying), "deny", mode);
 });
 
@@ -91,7 +125,7 @@ const CASES: Case[] = [
 	["bash", bash("echo x >~/.bashrc"), { default: "ask", auto: "ask", plan: "deny" }],
 	["bash", bash("echo x | bash"), { default: "ask", auto: "ask", plan: "deny" }],
 	["bash", bash("cat > notes.md <<EOF\nsudo dnf install x\nEOF"), { default: "ask", auto: "allow", plan: "ask" }],
-	["bash", bash("bash <<< \"sudo x\""), { default: "deny", auto: "deny", plan: "deny" }],
+	["bash", bash('bash <<< "sudo x"'), { default: "deny", auto: "deny", plan: "deny" }],
 	// privilege escalation: denied everywhere, no dialog
 	["bash", bash("sudo ls"), { default: "deny", auto: "deny", plan: "deny" }],
 	["bash", bash("sudo dnf install x"), { default: "deny", auto: "deny", plan: "deny" }],
@@ -123,7 +157,13 @@ test("mode × tool decisions", () => {
 
 test("subagent is allowed in every mode while the bridge is active, denied otherwise", () => {
 	for (const mode of ["default", "auto", "plan"] as const) {
-		const run = (subagentBridge: boolean) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "subagent", input: { task: "x" } }, { cwd: CWD, agentDir: AGENT_DIR, remembered: [], subagentBridge });
+		const run = (subagentBridge: boolean) =>
+			evaluate(
+				MODES[mode].permissions,
+				GLOBAL_RULES,
+				{ toolName: "subagent", input: { task: "x" } },
+				{ cwd: CWD, agentDir: AGENT_DIR, remembered: [], subagentBridge },
+			);
 		assert.equal(run(true).action, "allow", mode);
 		assert.equal(run(false).action, "deny", mode);
 		assert.equal(run(false).rule?.match, "bridgeInactive", mode);
@@ -133,7 +173,13 @@ test("subagent is allowed in every mode while the bridge is active, denied other
 test("child-only protocol tools are allowed in a child and fall back otherwise", () => {
 	for (const tool of ["contact_supervisor", "structured_output", "bg_wait"]) {
 		for (const mode of ["default", "plan"] as const) {
-			const run = (child: boolean) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input: {} }, { cwd: CWD, agentDir: AGENT_DIR, remembered: [], child }).action;
+			const run = (child: boolean) =>
+				evaluate(
+					MODES[mode].permissions,
+					GLOBAL_RULES,
+					{ toolName: tool, input: {} },
+					{ cwd: CWD, agentDir: AGENT_DIR, remembered: [], child },
+				).action;
 			assert.equal(run(true), "allow", `${mode} ${tool}`);
 			assert.equal(run(false), mode === "plan" ? "deny" : "ask", `${mode} ${tool}`);
 		}
@@ -148,7 +194,10 @@ test("plan mode without a plan file (a child) denies every write except the scra
 });
 
 test("remembered commands apply in default and plan mode, per simple command", () => {
-	const remembered = [["npm", "test"], ["git", "commit"]];
+	const remembered = [
+		["npm", "test"],
+		["git", "commit"],
+	];
 	assert.equal(decide("default", "bash", bash("npm test"), remembered), "allow");
 	assert.equal(decide("default", "bash", bash("npm test && git status"), remembered), "allow");
 	assert.equal(decide("default", "bash", bash("rtk grep x && npm test"), remembered), "allow");
@@ -161,8 +210,15 @@ test("remembered commands apply in default and plan mode, per simple command", (
 });
 
 test("session exact rules cover only that command, in default and plan mode", () => {
-	const ctx: EvalContext = { cwd: CWD, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], rememberedExact: [["npm", "test", "--coverage"]] };
-	const run = (mode: ModeName, command: string) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
+	const ctx: EvalContext = {
+		cwd: CWD,
+		agentDir: AGENT_DIR,
+		planFile: PLAN_FILE,
+		remembered: [],
+		rememberedExact: [["npm", "test", "--coverage"]],
+	};
+	const run = (mode: ModeName, command: string) =>
+		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
 	for (const mode of ["default", "plan"] as const) {
 		assert.equal(run(mode, "npm test --coverage"), "allow");
 		assert.equal(run(mode, "rtk npm test --coverage"), "allow");
@@ -326,7 +382,19 @@ test("allow all edits for this session: default mode only, protections still ask
 		assert.equal(decideEdits("default", tool, file("src/x.ts"), true), "allow", tool);
 		assert.equal(decideEdits("default", tool, file(`${CWD}/src/new.ts`), true), "allow", tool);
 		// protected paths, outside the cwd, secrets and the agent dir keep asking
-		for (const path of [".git/config", ".husky/pre-commit", ".pi/settings.local.json", "~/.bashrc", "../other/x.ts", "/etc/hosts", ".env", ".env.local", "~/.ssh/config", `${AGENT_DIR}/settings.json`, "server.pem"]) {
+		for (const path of [
+			".git/config",
+			".husky/pre-commit",
+			".pi/settings.local.json",
+			"~/.bashrc",
+			"../other/x.ts",
+			"/etc/hosts",
+			".env",
+			".env.local",
+			"~/.ssh/config",
+			`${AGENT_DIR}/settings.json`,
+			"server.pem",
+		]) {
 			assert.equal(decideEdits("default", tool, file(path), true), "ask", `${tool} ${path}`);
 			assert.equal(decideEdits("default", tool, file(path), false), "ask", `${tool} ${path} (flag off)`);
 		}
@@ -462,7 +530,7 @@ test("default: a remembered write command covers only targets inside the project
 		["cp /etc/shadow ./x", "cp"],
 		["mv ../x .", "mv"],
 		["echo x | tee $OUT", "tee"],
-		["mkdir \"$D\"", "mkdir"],
+		['mkdir "$D"', "mkdir"],
 		["cp -t /tmp x", "cp"],
 		["sed '1e id' f", "sed"],
 		["sed 's/a/b/e' f", "sed"],
@@ -481,7 +549,8 @@ test("default: a symlink in the cwd that points outside is an outside target", (
 		mkdirSync(outside);
 		symlinkSync(outside, join(cwd, "link"));
 		const ctx: EvalContext = { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [["cp"]] };
-		const at = (mode: ModeName, command: string) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, ctx).action;
+		const at = (mode: ModeName, command: string) =>
+			evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, ctx).action;
 		assert.equal(at("default", "cp a ok.txt"), "allow");
 		assert.equal(at("default", "cp a link/x"), "ask");
 		assert.equal(at("auto", "cp a link/x"), "ask");
@@ -496,7 +565,8 @@ test("default: a scratch dir target is inside", () => {
 	try {
 		const scratch = realpathSync(createScratchDir(base));
 		const ctx: EvalContext = { cwd: CWD, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [["cp"], ["tee"]], scratchDir: scratch };
-		const at = (mode: ModeName, command: string) => evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, ctx).action;
+		const at = (mode: ModeName, command: string) =>
+			evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, ctx).action;
 		assert.equal(at("default", `cp a ${scratch}/b`), "allow");
 		assert.equal(at("default", `echo x | tee ${scratch}/o`), "allow");
 		assert.equal(at("default", `cp a ${base}/b`), "ask");
@@ -572,7 +642,13 @@ test("readOnlyTool: exit_plan_mode stays denied outside plan mode", () => {
 // --- workflow command grants ---
 
 test("commandGrants: cover like project allow rules, default mode only, never exec or dangerous", () => {
-	const grants = { prefixes: [["git", "add"], ["git", "commit"]], exact: [] };
+	const grants = {
+		prefixes: [
+			["git", "add"],
+			["git", "commit"],
+		],
+		exact: [],
+	};
 	assert.equal(decideWith("default", "bash", bash("git add . && git commit -m x"), { commandGrants: grants }), "allow");
 	assert.equal(decideWith("default", "bash", bash("git push"), { commandGrants: grants }), "ask");
 	assert.equal(decideWith("default", "bash", bash("git commit -m x && npm test"), { commandGrants: grants }), "ask");
@@ -581,13 +657,23 @@ test("commandGrants: cover like project allow rules, default mode only, never ex
 	// plan mode does not list the matcher
 	assert.equal(decideWith("plan", "bash", bash("git commit -m x"), { commandGrants: grants }), "ask");
 	// exec-effect command: not coverable
-	assert.equal(decideWith("default", "bash", bash("git -c core.pager=x log"), { commandGrants: { prefixes: [["git"]], exact: [] } }), "ask");
+	assert.equal(
+		decideWith("default", "bash", bash("git -c core.pager=x log"), { commandGrants: { prefixes: [["git"]], exact: [] } }),
+		"ask",
+	);
 });
 
 test("coveringPatterns: a minimal set, earlier sources first; none for uncovered commands", () => {
 	const sources = [
 		{ label: "session", prefixes: [["git", "add"]], exact: [] },
-		{ label: "project", prefixes: [["git", "add"], ["git", "commit"]], exact: [["npm", "test"]] },
+		{
+			label: "project",
+			prefixes: [
+				["git", "add"],
+				["git", "commit"],
+			],
+			exact: [["npm", "test"]],
+		},
 	];
 	const names = (command: string) => coveringPatterns(command, sources, CWD).map((p) => `${p.label}:${patternString(p.tokens, p.exact)}`);
 	assert.deepEqual(names("git commit -m x"), ["project:git commit *"]);
@@ -602,7 +688,12 @@ test("coveringPatterns: a minimal set, earlier sources first; none for uncovered
 // ---------------------------------------------------------------------------
 
 const run = (mode: ModeName, toolName: string, input: unknown, extra: Partial<EvalContext> = {}): Action =>
-	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input }, { cwd: CWD, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], ...extra }).action;
+	evaluate(
+		MODES[mode].permissions,
+		GLOBAL_RULES,
+		{ toolName, input },
+		{ cwd: CWD, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], ...extra },
+	).action;
 
 test("a tool listed in readOnlyTools runs in default and plan, an unlisted one is asked/denied", () => {
 	const readOnlyTools = new Set(["web_search", "lsp_diagnostics"]);
@@ -640,7 +731,10 @@ test("a child writes its own output artifact in every mode; nobody else does", (
 	assert.equal(run("default", "write", file(`${AGENT_DIR}/models.json`), { child: true }), "ask");
 	assert.equal(run("plan", "write", file(`${AGENT_DIR}/models.json`), { child: true }), "deny");
 	// `..` cannot leave the outputs tree
-	assert.equal(run("default", "write", file(`${AGENT_DIR}/sessions/--p--/subagent-artifacts/outputs/x/../../../../models.json`), { child: true }), "ask");
+	assert.equal(
+		run("default", "write", file(`${AGENT_DIR}/sessions/--p--/subagent-artifacts/outputs/x/../../../../models.json`), { child: true }),
+		"ask",
+	);
 	// a secret file name in there still asks
 	assert.equal(run("default", "write", file(`${AGENT_DIR}/sessions/--p--/subagent-artifacts/outputs/x/.env`), { child: true }), "ask");
 });
@@ -706,7 +800,6 @@ test("a secret-named file written into a child's artifact dir or the scratch dir
 	assert.equal(run("plan", "write", file(PLAN_FILE)), "allow");
 });
 
-
 test("secret variables in echo and printf ask in every mode; other variables still run", () => {
 	for (const command of ["echo $GITHUB_TOKEN", 'printf "%s" "$OPENAI_API_KEY"']) {
 		for (const mode of ["default", "auto", "plan"] as ModeName[]) {
@@ -721,12 +814,21 @@ test("secret variables in echo and printf ask in every mode; other variables sti
 test("launchNestedHazards: env, a cwd outside the project and unreadable shapes are named, plain commands are not", () => {
 	const ctx = { cwd: "/work/project" };
 	const hazards = (input: unknown) => launchNestedHazards({ toolName: "subagent_launch", input }, ctx);
-	assert.deepEqual(hazards({ commands: [{ command: "npm test" }, { command: "git status", cwd: "/work/project/sub" }], output: "/x/y.md" }), []);
+	assert.deepEqual(
+		hazards({ commands: [{ command: "npm test" }, { command: "git status", cwd: "/work/project/sub" }], output: "/x/y.md" }),
+		[],
+	);
 	assert.deepEqual(hazards({}), []);
-	assert.deepEqual(hazards({ commands: [{ command: "git log", env: { GIT_PAGER: "sh -c id", A: "1" } }] }), ["bash: git log (sets GIT_PAGER, A in its environment)"]);
+	assert.deepEqual(hazards({ commands: [{ command: "git log", env: { GIT_PAGER: "sh -c id", A: "1" } }] }), [
+		"bash: git log (sets GIT_PAGER, A in its environment)",
+	]);
 	assert.deepEqual(hazards({ commands: [{ command: "git log", env: {} }] }), []);
-	assert.deepEqual(hazards({ commands: [{ command: "rm -rf *", cwd: "/home/me" }] }), ["bash: rm -rf * (runs in /home/me, outside this project)"]);
-	assert.deepEqual(hazards({ commands: [{ command: "ls", cwd: "/work/project/../other" }] }), ["bash: ls (runs in /work/project/../other, outside this project)"]);
+	assert.deepEqual(hazards({ commands: [{ command: "rm -rf *", cwd: "/home/me" }] }), [
+		"bash: rm -rf * (runs in /home/me, outside this project)",
+	]);
+	assert.deepEqual(hazards({ commands: [{ command: "ls", cwd: "/work/project/../other" }] }), [
+		"bash: ls (runs in /work/project/../other, outside this project)",
+	]);
 	// unreadable is never "nothing to check"
 	assert.equal(hazards({ commands: "npm test" }).length, 1);
 	assert.equal(hazards({ commands: [{ nope: true }, "npm test", null] }).length, 3);
@@ -748,10 +850,21 @@ test("readOnlyTool: mcp and subagent never become read-only through annotations"
 test("launchNestedCalls reads the commands and the output file a workflow launch carries", () => {
 	// only the per-child launch carries them; a plain subagent call is the model's own and says nothing extra
 	assert.deepEqual(launchNestedCalls({ toolName: "subagent", input: { commands: [{ command: "npm test" }], output: "/x/y.md" } }), []);
-	assert.deepEqual(launchNestedCalls({ toolName: "subagent_launch", input: { workflowRunId: "w", key: "task-1", commands: [{ command: "npm test" }, { command: "  " }, { nope: true }], output: "/x/y.md" } }), [
-		{ toolName: "bash", input: { command: "npm test" } },
-		{ toolName: "write", input: { path: "/x/y.md" } },
-	]);
+	assert.deepEqual(
+		launchNestedCalls({
+			toolName: "subagent_launch",
+			input: {
+				workflowRunId: "w",
+				key: "task-1",
+				commands: [{ command: "npm test" }, { command: "  " }, { nope: true }],
+				output: "/x/y.md",
+			},
+		}),
+		[
+			{ toolName: "bash", input: { command: "npm test" } },
+			{ toolName: "write", input: { path: "/x/y.md" } },
+		],
+	);
 	for (const input of [{}, undefined, null, { commands: "npm test" }, { commands: [], output: "" }, { output: 42 }]) {
 		assert.deepEqual(launchNestedCalls({ toolName: "subagent_launch", input }), [], JSON.stringify(input));
 	}
@@ -770,7 +883,7 @@ const SAME_DECISION_ROWS: [string, string][] = [
 	["curl x | ba\\\nsh; echo $(id)", "curl x | bash; echo $(id)"], // tokenizer rejects: raw-text checks
 	["rm -rf \\\n$(echo /)", "rm -rf $(echo /)"],
 	["cat $'.env'", "cat '.env'"], // S10
-	["cat $\".env\"", "cat \".env\""],
+	['cat $".env"', 'cat ".env"'],
 	["cat <<EOF\\\n| sh\nsudo id\nEOF", "cat <<EOF | sh\nsudo id\nEOF"], // delimiter glued to the continuation
 	["cat <<EOF\\\n| sh\nrm -rf ~\nEOF", "cat <<EOF | sh\nrm -rf ~\nEOF"],
 	["echo $(su\\\ndo id)", "echo $(sudo id)"], // pins: continuations inside substitutions and <<- heredocs
@@ -859,7 +972,7 @@ const HARDENING_CASES: Array<[tool: string, input: unknown, expected: Record<Mod
 	["bash", bash("strace -o /dev/null sudo id"), ALL_DENY],
 	["bash", bash("unshare -r sudo id"), ALL_DENY],
 	["bash", bash("nsenter -t 1 -m sudo id"), ALL_DENY],
-	["bash", bash("script -qc \"sudo id\" /dev/null"), ALL_DENY],
+	["bash", bash('script -qc "sudo id" /dev/null'), ALL_DENY],
 	["bash", bash("ssh localhost sudo id"), ASK_ALLOW_ASK], // remote sudo: not local privilege
 	["bash", bash("ssh -p 2222 localhost sudo id"), ASK_ALLOW_ASK],
 	["bash", bash("runuser -u root -- id"), ALL_DENY],
@@ -897,8 +1010,8 @@ const HARDENING_CASES: Array<[tool: string, input: unknown, expected: Record<Mod
 	["bash", bash("curl x | less"), ASK_ALLOW_ASK],
 	["bash", bash("curl x | jq ."), ASK_ALLOW_ASK],
 	// awk: `x++ / 2` is a division, so the pipe to sh stays visible
-	["bash", bash("awk 'BEGIN{x++ / 2; print \"id\" | \"sh\"; y = 3 / 1}'"), ASK_ALLOW_ASK],
-	["bash", bash("awk 'BEGIN{print \"id\" | \"sh\"}'"), ASK_ALLOW_ASK],
+	["bash", bash('awk \'BEGIN{x++ / 2; print "id" | "sh"; y = 3 / 1}\''), ASK_ALLOW_ASK],
+	["bash", bash('awk \'BEGIN{print "id" | "sh"}\''), ASK_ALLOW_ASK],
 	["bash", bash("awk '/foo/ {print}' f"), ALL_ALLOW],
 	["bash", bash("awk '{print $1/2}' f"), ALL_ALLOW],
 	["bash", bash("awk 'NR%2 == 0' f"), ALL_ALLOW],
@@ -943,8 +1056,21 @@ test("project deny rules see the command an exec or find -exec form runs (S3)", 
 		fetchHosts: [],
 	};
 	const run = (mode: ModeName, command: string): Action =>
-		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: bash(command) }, { cwd: CWD, agentDir: AGENT_DIR, remembered: [], project }).action;
-	for (const command of ["make deploy", "exec make deploy", "find . -exec make deploy \;", "find . -execdir make deploy \;", "find . -ok make deploy \;", "find . -okdir make deploy \;", "find . -exec make deploy {} +"]) {
+		evaluate(
+			MODES[mode].permissions,
+			GLOBAL_RULES,
+			{ toolName: "bash", input: bash(command) },
+			{ cwd: CWD, agentDir: AGENT_DIR, remembered: [], project },
+		).action;
+	for (const command of [
+		"make deploy",
+		"exec make deploy",
+		"find . -exec make deploy \;",
+		"find . -execdir make deploy \;",
+		"find . -ok make deploy \;",
+		"find . -okdir make deploy \;",
+		"find . -exec make deploy {} +",
+	]) {
 		for (const mode of ["default", "auto", "plan"] as const) {
 			assert.equal(run(mode, command), "deny", `${mode} ${command}`);
 		}
@@ -1053,7 +1179,11 @@ test("round 2 hardening regressions decide per mode", () => {
 test("ssh's local command decides like the same command run alone (H1+)", () => {
 	for (const mode of ["default", "auto", "plan"] as const) {
 		assert.equal(decide(mode, "bash", bash("ssh -o ProxyCommand='sh -c id' h")), decide(mode, "bash", bash("ssh h")), `${mode} ssh h`);
-		assert.equal(decide(mode, "bash", bash("ssh -o ProxyCommand='sh -c id' h")), decide(mode, "bash", bash("sh -c id")), `${mode} sh -c id`);
+		assert.equal(
+			decide(mode, "bash", bash("ssh -o ProxyCommand='sh -c id' h")),
+			decide(mode, "bash", bash("sh -c id")),
+			`${mode} sh -c id`,
+		);
 	}
 });
 
@@ -1071,7 +1201,13 @@ test("a remembered runner word never covers what it launches; exact rules still 
 		assert.notEqual(decide("plan", "bash", bash(command), [prefix]), "allow", command);
 	}
 	// exact rules name one command token for token: unaffected
-	const ctx: EvalContext = { cwd: CWD, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], rememberedExact: [["exec", "python3", "x"]] };
+	const ctx: EvalContext = {
+		cwd: CWD,
+		agentDir: AGENT_DIR,
+		planFile: PLAN_FILE,
+		remembered: [],
+		rememberedExact: [["exec", "python3", "x"]],
+	};
 	assert.equal(evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: bash("exec python3 x") }, ctx).action, "allow");
 });
 
@@ -1084,7 +1220,12 @@ test("scratch cannot be left through `..` after a link, a dangling link, or a li
 		symlinkSync("/usr/share", join(scratch, "link"));
 		symlinkSync("/nonexistent-outside/f", join(scratch, "dangle"));
 		const at = (mode: ModeName, tool: string, input: unknown): Action =>
-			evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: scratch }).action;
+			evaluate(
+				MODES[mode].permissions,
+				GLOBAL_RULES,
+				{ toolName: tool, input },
+				{ cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: scratch },
+			).action;
 		const escapes = [
 			`echo x > ${scratch}/link/../f`,
 			`mkdir -p ${scratch}/link/../newdir`,
@@ -1119,13 +1260,22 @@ test("scratch cannot be left through `..` after a link, a dangling link, or a li
 			`echo /etc/passwd | xargs touch ${scratch}/t`,
 		];
 		mkdirSync(join(scratch, "a"));
-		const why = bashWhy(`cp -a src ${scratch}/w && echo x > ${scratch}/w/f`, { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, scratchDir: scratch }, []);
+		const why = bashWhy(
+			`cp -a src ${scratch}/w && echo x > ${scratch}/w/f`,
+			{ cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, scratchDir: scratch },
+			[],
+		);
 		assert.match(why[0] ?? "", /may write through a link/);
 		for (const command of escapes) {
 			assert.equal(at("default", "bash", bash(command)), "ask", command);
 			assert.notEqual(at("plan", "bash", bash(command)), "allow", command);
 		}
-		for (const command of [`echo x > ${scratch}/link/../f`, `echo x > ${scratch}/dangle`, `rm -rf ${scratch}/link/../x`, `cp -a src ${scratch}/x && echo x > ${scratch}/x`]) {
+		for (const command of [
+			`echo x > ${scratch}/link/../f`,
+			`echo x > ${scratch}/dangle`,
+			`rm -rf ${scratch}/link/../x`,
+			`cp -a src ${scratch}/x && echo x > ${scratch}/x`,
+		]) {
 			assert.equal(at("auto", "bash", bash(command)), "ask", command);
 		}
 		assert.equal(at("default", "write", file(`${scratch}/dangle`)), "ask");
@@ -1136,7 +1286,8 @@ test("scratch cannot be left through `..` after a link, a dangling link, or a li
 			`cp src/a ${scratch}/b && echo x > ${scratch}/b`,
 			`cp -a src ${scratch}/k && echo x > ${scratch}/other`,
 		]) {
-			for (const mode of ["default", "auto", "plan"] as const) assert.equal(at(mode, "bash", bash(command)), "allow", `${mode}: ${command}`);
+			for (const mode of ["default", "auto", "plan"] as const)
+				assert.equal(at(mode, "bash", bash(command)), "allow", `${mode}: ${command}`);
 		}
 	} finally {
 		rmSync(base, { recursive: true, force: true });
@@ -1158,7 +1309,15 @@ test("any trusted /tmp/pi-keeper-* dir is writable in default and auto, not in p
 		writeFileSync(join(cwd, "victim"), "x\n");
 		linkSync(join(cwd, "victim"), join(shared, "hard"));
 		const at = (mode: ModeName, tool: string, input: unknown, extra: Partial<EvalContext> = {}): Action => {
-			const ctx: EvalContext = { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: mode !== "plan", ...extra };
+			const ctx: EvalContext = {
+				cwd,
+				agentDir: AGENT_DIR,
+				planFile: PLAN_FILE,
+				remembered: [],
+				scratchDir: own,
+				sharedScratch: mode !== "plan",
+				...extra,
+			};
 			return evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, ctx).action;
 		};
 		const writes: [string, unknown][] = [
@@ -1202,14 +1361,27 @@ test("any trusted /tmp/pi-keeper-* dir is writable in default and auto, not in p
 			["bash", bash(`cat ${shared}/.env`)],
 		];
 		for (const [tool, input] of guarded) assert.notEqual(at("default", tool, input), "allow", `default ${tool} ${JSON.stringify(input)}`);
-		for (const command of [`echo x > ${shared}/link/f`, `echo x > ${shared}/dangle`, `rm ${shared}/out.txt`, `rm -rf ${shared}`, `mv ${shared}/out.txt ${own}/out.txt`, `mkdir -p /tmp/pk-not-keeper`]) {
+		for (const command of [
+			`echo x > ${shared}/link/f`,
+			`echo x > ${shared}/dangle`,
+			`rm ${shared}/out.txt`,
+			`rm -rf ${shared}`,
+			`mv ${shared}/out.txt ${own}/out.txt`,
+			`mkdir -p /tmp/pk-not-keeper`,
+		]) {
 			assert.equal(at("auto", "bash", bash(command)), "ask", `auto ${command}`);
 		}
 		chmodSync(shared, 0o770);
 		assert.equal(at("default", "write", file(`${shared}/notes.md`)), "ask", "a group-writable dir is not trusted");
 		chmodSync(shared, 0o700);
 		// a project deny rule still wins
-		const project: ProjectPermissions = { allow: { prefixes: [], exact: [] }, ask: [], deny: [{ text: "touch *", tokens: ["touch"], exact: false }], readDirs: [], fetchHosts: [] };
+		const project: ProjectPermissions = {
+			allow: { prefixes: [], exact: [] },
+			ask: [],
+			deny: [{ text: "touch *", tokens: ["touch"], exact: false }],
+			readDirs: [],
+			fetchHosts: [],
+		};
 		assert.equal(at("default", "bash", bash(`touch ${shared}/f`), { project }), "deny");
 	} finally {
 		for (const dir of [shared, fresh, base]) rmSync(dir, { recursive: true, force: true });
@@ -1250,7 +1422,12 @@ function tempWorld() {
 	writeFileSync(join(cwd, "src", "a"), "x\n");
 	const own = realpathSync(createScratchDir(base));
 	const judge = (mode: ModeName, tool: string, input: unknown, extra: Partial<EvalContext> = {}): Action =>
-		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: tool, input }, { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: mode !== "plan", ...extra }).action;
+		evaluate(
+			MODES[mode].permissions,
+			GLOBAL_RULES,
+			{ toolName: tool, input },
+			{ cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: mode !== "plan", ...extra },
+		).action;
 	const cleanup = () => {
 		for (const dir of [base, shared]) rmSync(dir, { recursive: true, force: true });
 	};
@@ -1262,7 +1439,12 @@ test("protected names stay protected in a shared temp dir, and a project that li
 	try {
 		const repo = join(shared, "repo");
 		mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
-		for (const path of [`${repo}/.git/config`, `${repo}/.git/hooks/post-checkout`, `${repo}/.pi/settings.local.json`, `${shared}/.bashrc`]) {
+		for (const path of [
+			`${repo}/.git/config`,
+			`${repo}/.git/hooks/post-checkout`,
+			`${repo}/.pi/settings.local.json`,
+			`${shared}/.bashrc`,
+		]) {
 			assert.equal(judge("default", "write", file(path)), "ask", path);
 			assert.equal(judge("auto", "write", file(path)), "ask", path);
 			assert.equal(judge("default", "bash", bash(`echo x > ${path}`)), "ask", path);
@@ -1288,7 +1470,14 @@ test("copying into a directory is judged on where each file lands", () => {
 			symlinkSync(outside, join(dir, "r", "sub", "payload"));
 			symlinkSync(outside, join(dir, "r", "a"));
 			symlinkSync(outside, join(dir, "r", "sub", "deep", "link"));
-			for (const command of [`cp ${dir}/r/payload ${dir}/r/sub/`, `cp ${dir}/r/payload ${dir}/r/sub`, `cp src/a ${dir}/r`, `cp src/* ${dir}/r/`, `cp -r ${dir}/r/sub ${dir}/r/`, `cp -r src/. ${dir}/r`]) {
+			for (const command of [
+				`cp ${dir}/r/payload ${dir}/r/sub/`,
+				`cp ${dir}/r/payload ${dir}/r/sub`,
+				`cp src/a ${dir}/r`,
+				`cp src/* ${dir}/r/`,
+				`cp -r ${dir}/r/sub ${dir}/r/`,
+				`cp -r src/. ${dir}/r`,
+			]) {
 				assert.equal(judge("default", "bash", bash(command)), "ask", command);
 				assert.equal(judge("auto", "bash", bash(command)), "ask", command);
 				if (dir === own) assert.notEqual(judge("plan", "bash", bash(command)), "allow", command);
@@ -1314,7 +1503,12 @@ test("only creating commands count a shared temp dir", () => {
 		writeFileSync(join(shared, "deck.json"), "{}\n");
 		mkdirSync(join(shared, "sub"));
 		mkdirSync(join(own, "osub"));
-		for (const command of [`rsync -a --delete src/ ${shared}/`, `ln -f src/a ${shared}/deck.json`, `cp --remove-destination src/a ${shared}/deck.json`, `mv -T ${own}/osub ${shared}/sub`]) {
+		for (const command of [
+			`rsync -a --delete src/ ${shared}/`,
+			`ln -f src/a ${shared}/deck.json`,
+			`cp --remove-destination src/a ${shared}/deck.json`,
+			`mv -T ${own}/osub ${shared}/sub`,
+		]) {
 			assert.equal(judge("auto", "bash", bash(command)), "ask", command);
 			assert.equal(judge("default", "bash", bash(command), { remembered: [["rsync"], ["ln"]] }), "ask", command);
 		}
@@ -1364,7 +1558,8 @@ test("mv stays in the session's own scratch dir; a tree too large to check says 
 		mkdirSync(join(cwd, "src"), { recursive: true });
 		const own = realpathSync(createScratchDir(base));
 		const ctx = { cwd, agentDir: AGENT_DIR, planFile: PLAN_FILE, remembered: [], scratchDir: own, sharedScratch: true };
-		const at = (command: string): Action => evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
+		const at = (command: string): Action =>
+			evaluate(MODES.default.permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, ctx).action;
 		assert.equal(at(`mv ${own}/a ${own}/b`), "allow");
 		assert.equal(at(`mv ${own}/a ${other}/b`), "ask");
 		const big = join(own, "big", "src");

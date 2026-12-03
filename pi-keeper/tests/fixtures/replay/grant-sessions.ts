@@ -34,22 +34,109 @@ export function grantCases(outside: string): GrantCase[] {
 	const whileScript = "python3 -c 'n = 0\nwhile n < 3:\n    n += 1\nprint(n)'";
 	return [
 		// the edits grant covers the file tools only: replay judges bash calls, so none changes
-		{ name: "edits", answered: { tool: "edit", input: { path: "src/a.txt" } }, choice: { grant: { kind: "edits" } }, covered: [], still: ["mkdir newdir"] },
-		{ name: "outside-reads", answered: { tool: "read", input: { path: "/etc/hosts" } }, choice: { grant: { kind: "outside-reads" } }, covered: ["wc -l /etc/hosts"], still: ["cat /etc/.env"] },
-		{ name: "read-dirs", answered: { tool: "read", input: { path: "/etc/hosts" } }, choice: { grant: { kind: "read-dirs", dirs: ["/etc"] } }, covered: ["wc -l /etc/hosts"], still: ["wc -l /usr/bin/env"] },
-		{ name: "run-dirs", mode: "auto", answered: "make -C /srv/example/build", choice: { grant: { kind: "run-dirs", dirs: ["/srv/example/build"] }, remembered: "work in /srv/example/build/" }, covered: ["make -C /srv/example/build test"], still: ["make -C /srv/example/other"] },
-		{ name: "git-dirs", answered: `cd ${repo} && git log`, choice: { grant: { kind: "git-dirs", dirs: [repo] }, remembered: `git in ${repo}/` }, covered: [`cd ${repo} && git status`], still: ["cd /srv/example/other && git status"] },
-		{ name: "loop-globs", answered: loop, choice: { grant: { kind: "loop-globs" }, remembered: "loops over globs" }, covered: [loop], still: ['for f in data/*.json; do rm "$f"; done'] },
-		{ name: "python-while", answered: whileScript, choice: { grant: { kind: "python-while" }, remembered: "python while loops" }, covered: [whileScript], still: ["python3 -c 'import requests'"], needsPython: true },
-		{ name: "secret-call", answered: "cat .env", choice: { grant: { kind: "secret-call" }, remembered: "this exact command, for the secret it touches" }, covered: ["cat .env"], still: ["head .env"] },
-		{ name: "prefixes", answered: "npm install left-pad", choice: { grant: { kind: "prefixes", prefixes: [["npm", "install"]] }, remembered: "npm install *" }, covered: ["npm install right-pad"], still: ["npm publish"] },
-		{ name: "exact-verbatim", answered: 'bash tool.sh "a b"', choice: { grant: { kind: "exact" }, remembered: 'exact: bash tool.sh "a b"' }, covered: ['bash tool.sh "a b"'], still: ['bash tool.sh "a c"'] },
-		{ name: "exact-tokens", answered: "npm run build", choice: { grant: { kind: "exact", tokens: true }, remembered: "exact: npm run build" }, covered: ["npm run build"], still: ["npm run build --watch"] },
+		{
+			name: "edits",
+			answered: { tool: "edit", input: { path: "src/a.txt" } },
+			choice: { grant: { kind: "edits" } },
+			covered: [],
+			still: ["mkdir newdir"],
+		},
+		{
+			name: "outside-reads",
+			answered: { tool: "read", input: { path: "/etc/hosts" } },
+			choice: { grant: { kind: "outside-reads" } },
+			covered: ["wc -l /etc/hosts"],
+			still: ["cat /etc/.env"],
+		},
+		{
+			name: "read-dirs",
+			answered: { tool: "read", input: { path: "/etc/hosts" } },
+			choice: { grant: { kind: "read-dirs", dirs: ["/etc"] } },
+			covered: ["wc -l /etc/hosts"],
+			still: ["wc -l /usr/bin/env"],
+		},
+		{
+			name: "run-dirs",
+			mode: "auto",
+			answered: "make -C /srv/example/build",
+			choice: { grant: { kind: "run-dirs", dirs: ["/srv/example/build"] }, remembered: "work in /srv/example/build/" },
+			covered: ["make -C /srv/example/build test"],
+			still: ["make -C /srv/example/other"],
+		},
+		{
+			name: "git-dirs",
+			answered: `cd ${repo} && git log`,
+			choice: { grant: { kind: "git-dirs", dirs: [repo] }, remembered: `git in ${repo}/` },
+			covered: [`cd ${repo} && git status`],
+			still: ["cd /srv/example/other && git status"],
+		},
+		{
+			name: "loop-globs",
+			answered: loop,
+			choice: { grant: { kind: "loop-globs" }, remembered: "loops over globs" },
+			covered: [loop],
+			still: ['for f in data/*.json; do rm "$f"; done'],
+		},
+		{
+			name: "python-while",
+			answered: whileScript,
+			choice: { grant: { kind: "python-while" }, remembered: "python while loops" },
+			covered: [whileScript],
+			still: ["python3 -c 'import requests'"],
+			needsPython: true,
+		},
+		{
+			name: "secret-call",
+			answered: "cat .env",
+			choice: { grant: { kind: "secret-call" }, remembered: "this exact command, for the secret it touches" },
+			covered: ["cat .env"],
+			still: ["head .env"],
+		},
+		{
+			name: "prefixes",
+			answered: "npm install left-pad",
+			choice: { grant: { kind: "prefixes", prefixes: [["npm", "install"]] }, remembered: "npm install *" },
+			covered: ["npm install right-pad"],
+			still: ["npm publish"],
+		},
+		{
+			name: "exact-verbatim",
+			answered: 'bash tool.sh "a b"',
+			choice: { grant: { kind: "exact" }, remembered: 'exact: bash tool.sh "a b"' },
+			covered: ['bash tool.sh "a b"'],
+			still: ['bash tool.sh "a c"'],
+		},
+		{
+			name: "exact-tokens",
+			answered: "npm run build",
+			choice: { grant: { kind: "exact", tokens: true }, remembered: "exact: npm run build" },
+			covered: ["npm run build"],
+			still: ["npm run build --watch"],
+		},
 		// an old log has no `grant`: only the prefix form of `remembered` applies, as before
-		{ name: "old-log-prefix", answered: "npm install left-pad", choice: { remembered: "npm install *" }, covered: ["npm install right-pad"], still: ["npm publish"] },
-		{ name: "old-log-other", mode: "auto", answered: "make -C /srv/example/build", choice: { remembered: "work in /srv/example/build/" }, covered: [], still: ["make -C /srv/example/build test"] },
+		{
+			name: "old-log-prefix",
+			answered: "npm install left-pad",
+			choice: { remembered: "npm install *" },
+			covered: ["npm install right-pad"],
+			still: ["npm publish"],
+		},
+		{
+			name: "old-log-other",
+			mode: "auto",
+			answered: "make -C /srv/example/build",
+			choice: { remembered: "work in /srv/example/build/" },
+			covered: [],
+			still: ["make -C /srv/example/build test"],
+		},
 		// a field this script does not know, or a broken one, grants nothing
-		{ name: "malformed", answered: "npm install left-pad", choice: { grant: { kind: "read-dirs", dirs: "/" } }, covered: [], still: ["wc -l /etc/hosts"] },
+		{
+			name: "malformed",
+			answered: "npm install left-pad",
+			choice: { grant: { kind: "read-dirs", dirs: "/" } },
+			covered: [],
+			still: ["wc -l /etc/hosts"],
+		},
 	];
 }
 
@@ -64,8 +151,17 @@ export function buildGrantSession(root: string, test: GrantCase): string {
 	let n = 1;
 	const add = (id: string, tool: string, input: Record<string, unknown>, choice?: Record<string, unknown>) => {
 		const target = shrinkTarget(String(input.command ?? input.path));
-		const row = (data: Record<string, unknown>) => ({ type: "custom", customType: "pi-keeper-permission", timestamp: at(n++), data: { toolCallId: id, tool, mode, target, matcher: null, ...data } });
-		lines.push({ type: "message", timestamp: at(n++), message: { role: "assistant", content: [{ type: "toolCall", id, name: tool, arguments: input }] } });
+		const row = (data: Record<string, unknown>) => ({
+			type: "custom",
+			customType: "pi-keeper-permission",
+			timestamp: at(n++),
+			data: { toolCallId: id, tool, mode, target, matcher: null, ...data },
+		});
+		lines.push({
+			type: "message",
+			timestamp: at(n++),
+			message: { role: "assistant", content: [{ type: "toolCall", id, name: tool, arguments: input }] },
+		});
 		lines.push(row({ phase: "decide", action: "ask" }));
 		if (choice !== undefined) lines.push(row({ phase: "choice", options: { primary: [], secondary: [] }, waitMs: 1, ...choice }));
 	};

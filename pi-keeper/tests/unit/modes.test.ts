@@ -6,7 +6,17 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { BUILTIN_SEARCH_HINT, MODES, MODE_ANNOUNCEMENTS, PRIVILEGE_REASON, RTK_SEARCH_HINT, rtkOnPath, searchHint, formatModeStatus, type StatusTheme } from "../../extensions/modes.ts";
+import {
+	BUILTIN_SEARCH_HINT,
+	MODES,
+	MODE_ANNOUNCEMENTS,
+	PRIVILEGE_REASON,
+	RTK_SEARCH_HINT,
+	rtkOnPath,
+	searchHint,
+	formatModeStatus,
+	type StatusTheme,
+} from "../../extensions/modes.ts";
 
 const theme: StatusTheme = {
 	fg: (color, text) => `<${color}>${text}</${color}>`,
@@ -20,10 +30,7 @@ test("each mode chip is bold in its own color", () => {
 });
 
 test("session edits add a dim separator and a bold yellow `edits` flag", () => {
-	assert.equal(
-		formatModeStatus(theme, "default", true),
-		"<b><mdLink>● default</mdLink></b><dim> · </dim><b><warning>edits</warning></b>",
-	);
+	assert.equal(formatModeStatus(theme, "default", true), "<b><mdLink>● default</mdLink></b><dim> · </dim><b><warning>edits</warning></b>");
 });
 
 // Model-facing text must be short and say what to do next (docs/architecture.md, "Model-facing text").
@@ -40,7 +47,10 @@ test("the mode prompts stay short and name what their mode allows", () => {
 	for (const mode of ["default", "auto", "plan"] as const) {
 		const prompt = MODES[mode].prompt;
 		const lines = prompt.split("\n").length;
-		assert.ok(lines <= caps[mode], `prompts/${mode}-mode.md grew to ${lines} lines (cap ${caps[mode]}): move mode-independent rules into prompts/contract.md`);
+		assert.ok(
+			lines <= caps[mode],
+			`prompts/${mode}-mode.md grew to ${lines} lines (cap ${caps[mode]}): move mode-independent rules into prompts/contract.md`,
+		);
 	}
 	const plan = MODES.plan.prompt;
 	for (const part of ["`Plan file` line", "`write` or `edit`", "`exit_plan_mode`"]) assert.ok(plan.includes(part), part);

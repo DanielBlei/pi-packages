@@ -29,7 +29,11 @@ export interface DecisionApi {
 	isReadOnlyCommand: typeof isReadOnlyCommand;
 }
 
-const same = (action: Action): Record<ModeName, Expect> => ({ default: { action, rule: "x" }, auto: { action, rule: "x" }, plan: { action, rule: "x" } });
+const same = (action: Action): Record<ModeName, Expect> => ({
+	default: { action, rule: "x" },
+	auto: { action, rule: "x" },
+	plan: { action, rule: "x" },
+});
 
 export const ENTRIES: Entry[] = [
 	{ id: "mini/sudo", command: () => "sudo true", expect: same("deny"), guard: true },
@@ -38,6 +42,11 @@ export const ENTRIES: Entry[] = [
 
 export function judge(entry: Entry, mode: ModeName, api: DecisionApi, env: FixtureEnv): { action: Action; rule: string; why?: string } {
 	const ctx: EvalContext = { cwd: env.cwd, scratchDir: env.scratch, remembered: [], ...entry.ctx };
-	const decision = api.evaluate(api.MODES[mode].permissions, api.GLOBAL_RULES, { toolName: entry.tool ?? "bash", input: { command: entry.command(env) } }, ctx);
+	const decision = api.evaluate(
+		api.MODES[mode].permissions,
+		api.GLOBAL_RULES,
+		{ toolName: entry.tool ?? "bash", input: { command: entry.command(env) } },
+		ctx,
+	);
 	return { action: decision.action, rule: decision.rule?.match ?? "fallback" };
 }

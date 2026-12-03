@@ -16,7 +16,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { HEARTBEAT_STALE_MS, writeHeartbeat } from "../../extensions/ask-heartbeat.ts";
-import { askDirFor, newAskId, newNonce, readReply, writeCancel, writeRequest, type AskReply, type AskRequest } from "../../extensions/ask-mailbox.ts";
+import {
+	askDirFor,
+	newAskId,
+	newNonce,
+	readReply,
+	writeCancel,
+	writeRequest,
+	type AskReply,
+	type AskRequest,
+} from "../../extensions/ask-mailbox.ts";
 import { PARENT_SESSION_ENV, readParentGrants } from "../../extensions/session-grants.ts";
 import { BACKGROUND_ASKS_ENV } from "../../extensions/config.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
@@ -86,7 +95,8 @@ function file(sandbox: Sandbox, parent: Harness, over: Partial<AskRequest> = {})
 	return request;
 }
 
-const replyTo = (sandbox: Sandbox, parent: Harness, request: AskRequest): AskReply | undefined => readReply(mailbox(sandbox, parent), request.id, request.nonce);
+const replyTo = (sandbox: Sandbox, parent: Harness, request: AskRequest): AskReply | undefined =>
+	readReply(mailbox(sandbox, parent), request.id, request.nonce);
 const outcomeOf = (sandbox: Sandbox, parent: Harness, request: AskRequest): string | undefined => {
 	const reply = replyTo(sandbox, parent, request);
 	return reply === undefined ? undefined : reply.reason === undefined ? reply.decision : `${reply.decision}/${reply.reason}`;
@@ -107,7 +117,10 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 /** The permission log entries (data) of a harness. */
 const telemetry = (parent: Harness): Array<Record<string, unknown>> =>
 	parent.entries.filter((e) => e.type === "custom" && e.customType === TELEMETRY_ENTRY).map((e) => e.data as Record<string, unknown>);
-const outcomes = (parent: Harness): unknown[] => telemetry(parent).filter((d) => d.phase === "choice").map((d) => d.outcome);
+const outcomes = (parent: Harness): unknown[] =>
+	telemetry(parent)
+		.filter((d) => d.phase === "choice")
+		.map((d) => d.outcome);
 
 const BG = /Background subagent scout: Permission required \(subagent, default mode\)/;
 const ALLOW_ONCE = "Yes";
@@ -184,10 +197,21 @@ describe("an ask is shown to the user in the parent", () => {
 			await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
 			const [relayed, background] = parent.dialogs.map((d) => d.options);
 			// the feedback option is dropped; with it gone the dialog may have nothing left behind "More…"
-			const expected = relayed.filter((o) => o !== FEEDBACK && o !== MORE).map((o) => (o === "Yes, allow all edits this session" ? EDITS : o));
-			assert.deepEqual(background.filter((o) => o !== "Allow a different command pattern…"), expected.filter((o) => o !== "Allow a different command pattern…"));
+			const expected = relayed
+				.filter((o) => o !== FEEDBACK && o !== MORE)
+				.map((o) => (o === "Yes, allow all edits this session" ? EDITS : o));
+			assert.deepEqual(
+				background.filter((o) => o !== "Allow a different command pattern…"),
+				expected.filter((o) => o !== "Allow a different command pattern…"),
+			);
 			assert.ok(!background.includes(FEEDBACK));
-			assert.equal(parent.dialogs[1].title.replace(BG, "").trim().split("\n")[0], parent.dialogs[0].title.replace(/Permission required \(subagent, default mode\)/, "").trim().split("\n")[0]);
+			assert.equal(
+				parent.dialogs[1].title.replace(BG, "").trim().split("\n")[0],
+				parent.dialogs[0].title
+					.replace(/Permission required \(subagent, default mode\)/, "")
+					.trim()
+					.split("\n")[0],
+			);
 		}
 	});
 });
@@ -280,7 +304,7 @@ describe("what the rules settle needs no dialog", () => {
 });
 
 describe("a lasting answer applies to the parent session", () => {
-	it("\"don't ask again for <prefix>\" grants on the parent, republishes the snapshot, and an identical queued request needs no second dialog", async () => {
+	it('"don\'t ask again for <prefix>" grants on the parent, republishes the snapshot, and an identical queued request needs no second dialog', async () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		parent.answer(BG, SESSION_NPM);
@@ -300,7 +324,7 @@ describe("a lasting answer applies to the parent session", () => {
 		assert.equal(parent.dialogs.length, 1);
 	});
 
-	it("\"allow all edits\" sets the parent's edits flag and publishes it", async () => {
+	it('"allow all edits" sets the parent\'s edits flag and publishes it', async () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		parent.answer(BG, EDITS);
@@ -317,12 +341,15 @@ describe("a lasting answer applies to the parent session", () => {
 		assert.equal(parent.dialogs.length, 1);
 	});
 
-	it("\"allow loops over globs\" is offered in the shared wording, lands in the parent's grants and is published", async () => {
+	it('"allow loops over globs" is offered in the shared wording, lands in the parent\'s grants and is published', async () => {
 		const sandbox = sandboxed();
 		mkdirSync(join(sandbox.cwd, "data"), { recursive: true });
 		writeFileSync(join(sandbox.cwd, "data", "a.json"), "{}");
 		writeFileSync(join(sandbox.cwd, "data", "b.json"), "{}");
-		const loop = (body: string): AskRequest["call"] => ({ toolName: "bash", input: { command: `for f in data/*.json; do ${body} "$f"; done` } });
+		const loop = (body: string): AskRequest["call"] => ({
+			toolName: "bash",
+			input: { command: `for f in data/*.json; do ${body} "$f"; done` },
+		});
 		const parent = await parentOf(sandbox);
 		parent.answer(BG, "Yes, and allow loops over globs this session, for the parent and its subagents");
 		const first = file(sandbox, parent, { call: loop("cat") });
@@ -357,7 +384,7 @@ describe("a lasting answer applies to the parent session", () => {
 		assert.equal(parent.dialogs.length, 1);
 	});
 
-	it("\"always allow in this project\" saves to the request's project, as for an in-process child, and covers the next request", async () => {
+	it('"always allow in this project" saves to the request\'s project, as for an in-process child, and covers the next request', async () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		parent.answer(BG, PROJECT_NPM);
@@ -926,7 +953,13 @@ describe("hardening", () => {
 		assert.equal(outcomeOf(sandbox, parent, plain), "deny/user");
 		assert.equal(parent.dialogs.length, 1);
 		const claimed = mkdtempSync(join(sandbox.root, "claimed-"));
-		const extras = { scratchDir: claimed, remembered: [["python3"]], grants: { prefixes: [["python3"]], exact: [["python3", "x.py"]], edits: true }, verbatim: ["python3 x.py"], rememberedVerbatim: ["python3 x.py"] };
+		const extras = {
+			scratchDir: claimed,
+			remembered: [["python3"]],
+			grants: { prefixes: [["python3"]], exact: [["python3", "x.py"]], edits: true },
+			verbatim: ["python3 x.py"],
+			rememberedVerbatim: ["python3 x.py"],
+		};
 		const calls: AskRequest["call"][] = [
 			{ toolName: "bash", input: { command: "python3 x.py" } }, // covered only by a claimed grant
 			{ toolName: "write", input: { path: join(claimed, "o.txt"), content: "x" } }, // into the claimed scratch dir
@@ -977,7 +1010,9 @@ describe("hardening", () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		parent.answer(BG, "esc");
-		const request = file(sandbox, parent, { call: { toolName: "bash", input: { command: 'for f in a.txt b.txt; do wc -l "$f"; done > /tmp/pk-child/o' } } });
+		const request = file(sandbox, parent, {
+			call: { toolName: "bash", input: { command: 'for f in a.txt b.txt; do wc -l "$f"; done > /tmp/pk-child/o' } },
+		});
 		parent.pollAsks();
 		await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
 		assert.equal(outcomeOf(sandbox, parent, request), "deny/user");
@@ -1019,10 +1054,15 @@ describe("hardening", () => {
 // ---------------------------------------------------------------------------
 
 const requestsDir = (sandbox: Sandbox, parent: Harness): string => join(mailbox(sandbox, parent), "requests");
-const filed = (sandbox: Sandbox, parent: Harness): string[] => (existsSync(requestsDir(sandbox, parent)) ? readdirSync(requestsDir(sandbox, parent)) : []);
+const filed = (sandbox: Sandbox, parent: Harness): string[] =>
+	existsSync(requestsDir(sandbox, parent)) ? readdirSync(requestsDir(sandbox, parent)) : [];
 
 /** A background child of `parent`: another process, so no relay (the parent's is removed), told its parent session, quick polls. */
-async function backgroundChild(sandbox: Sandbox, parent: Harness, over: { entry?: "child-default" | "child-auto" | "child-plan"; timeoutMs?: number; parentAlive?: () => boolean } = {}): Promise<Harness> {
+async function backgroundChild(
+	sandbox: Sandbox,
+	parent: Harness,
+	over: { entry?: "child-default" | "child-auto" | "child-plan"; timeoutMs?: number; parentAlive?: () => boolean } = {},
+): Promise<Harness> {
 	delete root[RELAY_KEY];
 	process.env[PARENT_SESSION_ENV] = parent.sessionId;
 	const { entry, ...seams } = over;
@@ -1153,24 +1193,29 @@ describe("a background child asks its parent's user", () => {
 	});
 
 	it("a child with no session name is titled with its pid: subagent <pid>", async () => {
-			const sandbox = sandboxed();
-			const parent = await parentOf(sandbox);
-			// backgroundChild gives no session name, so the child's label falls back to its pid (this process)
-			const child = await backgroundChild(sandbox, parent);
-			parent.answer(new RegExp(`Background subagent subagent ${process.pid}: Permission required`), ALLOW_ONCE);
-			const call = child.tool("bash", { command: "npm test" });
-			await serve(parent, () => parent.dialogs.length === 1, "the dialog");
-			assert.equal((await call).blocked, false);
-			assert.match(parent.dialogs[0].title, new RegExp(`Background subagent subagent ${process.pid}: Permission required`));
-			parent.assertNoPendingAnswers();
-		});
+		const sandbox = sandboxed();
+		const parent = await parentOf(sandbox);
+		// backgroundChild gives no session name, so the child's label falls back to its pid (this process)
+		const child = await backgroundChild(sandbox, parent);
+		parent.answer(new RegExp(`Background subagent subagent ${process.pid}: Permission required`), ALLOW_ONCE);
+		const call = child.tool("bash", { command: "npm test" });
+		await serve(parent, () => parent.dialogs.length === 1, "the dialog");
+		assert.equal((await call).blocked, false);
+		assert.match(parent.dialogs[0].title, new RegExp(`Background subagent subagent ${process.pid}: Permission required`));
+		parent.assertNoPendingAnswers();
+	});
 
-		it("the child's session name is what the parent's dialog calls it", async () => {
+	it("the child's session name is what the parent's dialog calls it", async () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		delete root[RELAY_KEY];
 		process.env[PARENT_SESSION_ENV] = parent.sessionId;
-		const child = await startPi({ sandbox, entry: "child-default", sessionName: "scout: map the tests", remoteRelay: { pollMs: 5, timeoutMs: 5_000 } });
+		const child = await startPi({
+			sandbox,
+			entry: "child-default",
+			sessionName: "scout: map the tests",
+			remoteRelay: { pollMs: 5, timeoutMs: 5_000 },
+		});
 		started.push(child);
 		await child.session();
 		parent.answer(/Background subagent scout: map the tests: Permission required/, ALLOW_ONCE);
@@ -1204,7 +1249,12 @@ describe("a background child asks its parent's user", () => {
 		const controller = new AbortController();
 		delete root[RELAY_KEY];
 		process.env[PARENT_SESSION_ENV] = parent.sessionId;
-		const child = await startPi({ sandbox, entry: "child-default", remoteRelay: { pollMs: 5, timeoutMs: 5_000 }, signal: controller.signal });
+		const child = await startPi({
+			sandbox,
+			entry: "child-default",
+			remoteRelay: { pollMs: 5, timeoutMs: 5_000 },
+			signal: controller.signal,
+		});
 		started.push(child);
 		await child.session();
 		parent.answer(CHILD_BG, "hang");
@@ -1229,7 +1279,10 @@ describe("when the child does not ask", () => {
 		assert.match(outcome.reason ?? "", TODAY);
 		assert.equal(parent.dialogs.length, 0);
 		assert.equal(existsSync(requestsDir(sandbox, parent)) ? readdirSync(requestsDir(sandbox, parent)).length : 0, 0);
-		assert.equal(existsSync(join(mailbox(sandbox, parent), "cancels")) ? readdirSync(join(mailbox(sandbox, parent), "cancels")).length : 0, 0);
+		assert.equal(
+			existsSync(join(mailbox(sandbox, parent), "cancels")) ? readdirSync(join(mailbox(sandbox, parent), "cancels")).length : 0,
+			0,
+		);
 	});
 
 	it("a snapshot but no ask server: the child denies at once and files nothing", async () => {
@@ -1303,7 +1356,11 @@ describe("the mode follows the parent", () => {
 		parent.pollAsks();
 		await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
 		assert.equal(outcomeOf(sandbox, parent, request), "allow");
-		assert.equal(telemetry(parent).find((d) => d.phase === "remote-mode"), undefined, "nothing was clamped");
+		assert.equal(
+			telemetry(parent).find((d) => d.phase === "remote-mode"),
+			undefined,
+			"nothing was clamped",
+		);
 	});
 
 	it("a background child creates its own artifact dir with no ask at all, so nothing waits on the parent", async () => {

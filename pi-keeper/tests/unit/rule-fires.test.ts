@@ -31,7 +31,10 @@ test("a user rule is counted globally, a project rule per project", () => {
 		const store = JSON.parse(readFileSync(ruleFiresFile(agent), "utf8")) as { version: number; projects: Record<string, unknown> };
 		assert.equal(store.version, 1);
 		assert.equal(Object.keys(store.projects).length, 2);
-		assert.ok(Object.keys(store.projects).every((key) => /^[0-9a-f]{64}$/.test(key)), "keyed by a sha256, not a path");
+		assert.ok(
+			Object.keys(store.projects).every((key) => /^[0-9a-f]{64}$/.test(key)),
+			"keyed by a sha256, not a path",
+		);
 	} finally {
 		done();
 	}

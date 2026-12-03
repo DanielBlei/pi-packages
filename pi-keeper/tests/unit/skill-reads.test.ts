@@ -26,7 +26,13 @@ function promptWithSkills(locations: readonly string[]): string {
 		"Use the read tool to load a skill's file when the task matches its description.",
 		"",
 		"<available_skills>",
-		...locations.flatMap((location) => ["  <skill>", "    <name>alpha</name>", "    <description>d</description>", `    <location>${location}</location>`, "  </skill>"]),
+		...locations.flatMap((location) => [
+			"  <skill>",
+			"    <name>alpha</name>",
+			"    <description>d</description>",
+			`    <location>${location}</location>`,
+			"  </skill>",
+		]),
 		"</available_skills>",
 		"</skills>",
 	].join("\n");

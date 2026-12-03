@@ -97,10 +97,27 @@ export function restoreBell(): void {
  * (sent from the row it opens on) or `feedback` (typed into its field, then Enter). `"hang"` leaves a preview dialog open
  * until the extension aborts it.
  */
-export type Choice = string | RegExp | { input: string; during?: () => unknown } | { keys: string[] } | { feedback: string } | "esc" | "hang";
+export type Choice =
+	| string
+	| RegExp
+	| { input: string; during?: () => unknown }
+	| { keys: string[] }
+	| { feedback: string }
+	| "esc"
+	| "hang";
 
 /** Raw terminal input for `{ keys }` answers; ctrlShiftM is the kitty/CSI-u form (Alt+M works everywhere). */
-export const KEY = { enter: "\r", escape: "\x1b", down: "\x1b[B", up: "\x1b[A", tab: "\t", shiftTab: "\x1b[Z", ctrlG: "\x07", altM: "\x1bm", ctrlShiftM: "\x1b[109;6u" };
+export const KEY = {
+	enter: "\r",
+	escape: "\x1b",
+	down: "\x1b[B",
+	up: "\x1b[A",
+	tab: "\t",
+	shiftTab: "\x1b[Z",
+	ctrlG: "\x07",
+	altM: "\x1bm",
+	ctrlShiftM: "\x1b[109;6u",
+};
 
 interface Answer {
 	title: RegExp | string;
@@ -211,7 +228,12 @@ export function scratchOf(h: Harness): string {
 }
 
 /** An assistant message with these text blocks, as `turn_end` carries it (one text per argument). */
-export function assistantMessage(...texts: string[]): { role: "assistant"; content: Array<{ type: "text"; text: string }>; stopReason: "stop"; timestamp: number } {
+export function assistantMessage(...texts: string[]): {
+	role: "assistant";
+	content: Array<{ type: "text"; text: string }>;
+	stopReason: "stop";
+	timestamp: number;
+} {
 	return { role: "assistant", content: texts.map((text) => ({ type: "text" as const, text })), stopReason: "stop", timestamp: Date.now() };
 }
 
@@ -287,7 +309,10 @@ export interface Harness {
 	session(reason?: "startup" | "reload" | "new" | "resume" | "fork"): Promise<void>;
 	tree(): Promise<void>;
 	/** Fires `input`, then (unless streaming) `before_agent_start`; returns the system prompt after handlers. */
-	prompt(text: string, options?: { streaming?: "steer" | "followUp"; source?: "interactive" | "rpc" | "extension" }): Promise<{ systemPrompt: string }>;
+	prompt(
+		text: string,
+		options?: { streaming?: "steer" | "followUp"; source?: "interactive" | "rpc" | "extension" },
+	): Promise<{ systemPrompt: string }>;
 	/** The texts of the `customType` messages the extension delivered (sent or returned from before_agent_start), in order. */
 	delivered(customType: string): string[];
 	/** The mode messages (`pi-keeper-mode`), in order. */
@@ -306,7 +331,10 @@ export interface Harness {
 	 * custom / custom_message drafts the handlers return the way pi does, and reports
 	 * whether a continuation was asked for.
 	 */
-	turnEnd(message: unknown, options?: { outcome?: "completed" | "aborted" | "error"; toolResults?: unknown[] }): Promise<{ continue: boolean }>;
+	turnEnd(
+		message: unknown,
+		options?: { outcome?: "completed" | "aborted" | "error"; toolResults?: unknown[] },
+	): Promise<{ continue: boolean }>;
 	/** Renders a custom entry with the renderer registered for its `customType`; [] when there is none or it draws nothing. */
 	renderEntry(customType: string, data: unknown, options?: { expanded?: boolean }): string[];
 	/** Fires `session_shutdown`. */
@@ -351,12 +379,18 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 
 	const entries: SessionEntry[] = [...(options.entries ?? [])];
 	const handlers = new Map<string, Handler[]>();
-	const commands = new Map<string, { handler: (args: string, ctx: ExtensionContext) => Promise<void>; getArgumentCompletions?: (prefix: string) => unknown }>();
+	const commands = new Map<
+		string,
+		{ handler: (args: string, ctx: ExtensionContext) => Promise<void>; getArgumentCompletions?: (prefix: string) => unknown }
+	>();
 	const shortcuts = new Map<string, (ctx: ExtensionContext) => unknown>();
 	const tools = new Map<string, ToolSpec>();
 	const rendererResolvers: Array<(toolName: string, next: () => unknown) => unknown> = [];
 	/** Entry renderers by customType (pi.registerEntryRenderer): a card the transcript would draw. */
-	const entryRenderers = new Map<string, (entry: { data?: unknown }, options: { expanded: boolean }, theme: unknown) => { render(width: number): string[] } | undefined>();
+	const entryRenderers = new Map<
+		string,
+		(entry: { data?: unknown }, options: { expanded: boolean }, theme: unknown) => { render(width: number): string[] } | undefined
+	>();
 	let activeTools: string[] = options.activeTools ?? ["read", "bash", "edit", "write", "mcp__srv__list"];
 	let idCounter = 0;
 
@@ -419,7 +453,8 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 
 	function pick(choice: Choice, options: string[], title: string): string | undefined {
 		if (choice === "esc") return undefined;
-		if (typeof choice === "object" && !(choice instanceof RegExp)) throw new Error(`scripted a text answer for a selection dialog: ${JSON.stringify(title)}`);
+		if (typeof choice === "object" && !(choice instanceof RegExp))
+			throw new Error(`scripted a text answer for a selection dialog: ${JSON.stringify(title)}`);
 		const found = typeof choice === "string" ? options.find((o) => o === choice) : options.find((o) => choice.test(o));
 		if (found === undefined) throw new Error(`no option ${String(choice)} in ${JSON.stringify(options)} (dialog ${JSON.stringify(title)})`);
 		return found;
@@ -436,7 +471,11 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 	}
 
 	const ui = {
-		theme: { fg: (color: string, text: string): string => (harness.themed.push({ color, text }), text), bold: (text: string): string => text, bg: (_color: string, text: string): string => text },
+		theme: {
+			fg: (color: string, text: string): string => (harness.themed.push({ color, text }), text),
+			bold: (text: string): string => text,
+			bg: (_color: string, text: string): string => text,
+		},
 		async select(title: string, options: string[]): Promise<string | undefined> {
 			dialogs.push({ kind: "select", title, options: [...options] });
 			if (uiMode === "none") throw new Error(`dialog in a session without UI: ${JSON.stringify(title)}`);
@@ -490,7 +529,10 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				const rows = (): string[] => component.render(240).map(strip);
 				// a selected row is "> label"; the plan selector numbers its rows and puts the feedback field after the label
 				const selected = (): string => {
-					const row = rows().find((l) => l.startsWith("> "))?.slice(2) ?? "";
+					const row =
+						rows()
+							.find((l) => l.startsWith("> "))
+							?.slice(2) ?? "";
 					// the mode selector puts the description behind an em-dash; its label itself may contain padding spaces
 					const dashed = row.replace(/^\d\. /, "").replace(/ — .*$/, "");
 					const label = dashed.replace(/ {2}.*$/, "");
@@ -597,7 +639,11 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			mode: uiMode === "none" ? "print" : uiMode,
 			hasUI: uiMode !== "none",
 			cwd: sandbox.cwd,
-			sessionManager: { getBranch: () => harness.branch ?? entries, getSessionId: () => sessionId, getSessionName: () => options.sessionName },
+			sessionManager: {
+				getBranch: () => harness.branch ?? entries,
+				getSessionId: () => sessionId,
+				getSessionName: () => options.sessionName,
+			},
 			signal,
 			isIdle: () => harness.idle,
 			isProjectTrusted: () => true,
@@ -623,7 +669,10 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		registerTool(tool: ToolSpec & { name: string }): void {
 			tools.set(tool.name, tool);
 		},
-		registerCommand(name: string, spec: { handler: (args: string, ctx: ExtensionContext) => Promise<void>; getArgumentCompletions?: (prefix: string) => unknown }): void {
+		registerCommand(
+			name: string,
+			spec: { handler: (args: string, ctx: ExtensionContext) => Promise<void>; getArgumentCompletions?: (prefix: string) => unknown },
+		): void {
 			commands.set(name, spec);
 		},
 		registerShortcut(key: string, spec: { handler: (ctx: ExtensionContext) => unknown }): void {
@@ -634,7 +683,14 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		registerToolRenderer(resolver: (toolName: string, next: () => unknown) => unknown): void {
 			rendererResolvers.push(resolver);
 		},
-		registerEntryRenderer(customType: string, renderer: (entry: { data?: unknown }, options: { expanded: boolean }, theme: unknown) => { render(width: number): string[] } | undefined): void {
+		registerEntryRenderer(
+			customType: string,
+			renderer: (
+				entry: { data?: unknown },
+				options: { expanded: boolean },
+				theme: unknown,
+			) => { render(width: number): string[] } | undefined,
+		): void {
 			entryRenderers.set(customType, renderer);
 		},
 		sendMessage(message: Harness["sentMessages"][number]["message"], opts?: Harness["sentMessages"][number]["options"]): void {
@@ -664,7 +720,11 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		},
 		getAllTools: () => Object.entries(options.toolAnnotations ?? {}).map(([name, annotations]) => ({ name, annotations })),
 		getCommands: () =>
-			(options.commands ?? []).map((c) => ({ name: c.name, source: c.source, sourceInfo: { path: c.path ?? "", source: c.source, scope: "user", origin: "top-level" } })),
+			(options.commands ?? []).map((c) => ({
+				name: c.name,
+				source: c.source,
+				sourceInfo: { path: c.path ?? "", source: c.source, scope: "user", origin: "top-level" },
+			})),
 	};
 
 	// cast: the fake implements the subset of ExtensionAPI the extension calls
@@ -680,11 +740,21 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 	// (relaylessChildMode, canAskParent) instead of fixed modes.
 	const childModes = { "child-plan": "plan" } as const;
 	const mod = (await import(`${new URL("index.ts", EXTENSION_DIR).href}?fresh=${++instances}`)) as {
-		default: (pi: ExtensionAPI, options?: { childMode?: "default" | "plan" | "auto"; askServer?: { setTimer(tick: () => void, ms: number): { stop(): void } }; remoteRelay?: StartOptions["remoteRelay"] }) => void;
+		default: (
+			pi: ExtensionAPI,
+			options?: {
+				childMode?: "default" | "plan" | "auto";
+				askServer?: { setTimer(tick: () => void, ms: number): { stop(): void } };
+				remoteRelay?: StartOptions["remoteRelay"];
+			},
+		) => void;
 	};
 	const relayless = (registered: "default" | "auto"): "default" | "auto" => {
 		const config = loadConfig(sandbox.agentDir);
-		return relaylessChildMode(registered, { backgroundAsks: canAskParent(config, sandbox.agentDir), backgroundAutoFallback: config.backgroundAutoFallback });
+		return relaylessChildMode(registered, {
+			backgroundAsks: canAskParent(config, sandbox.agentDir),
+			backgroundAutoFallback: config.backgroundAutoFallback,
+		});
 	};
 	if (options.runnerWithAmbientCopy) {
 		process.env.PI_SUBAGENT_CHILD = "1";
@@ -693,7 +763,8 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 	}
 	const remoteRelay = options.remoteRelay;
 	if (entry === "child-auto") mod.default(pi, { childMode: findUiRelay() === undefined ? relayless("auto") : "auto", remoteRelay });
-	else if (entry === "child-default") mod.default(pi, { childMode: findUiRelay() === undefined ? relayless("default") : "default", remoteRelay });
+	else if (entry === "child-default")
+		mod.default(pi, { childMode: findUiRelay() === undefined ? relayless("default") : "default", remoteRelay });
 	else if (entry in childModes) mod.default(pi, { childMode: childModes[entry as keyof typeof childModes], remoteRelay });
 	else mod.default(pi, { askServer });
 	// let the rtk probe (pi.exec at load) settle
@@ -809,7 +880,18 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			const proposal: Array<Record<string, unknown>> = [];
 			let cont = false;
 			for (const handler of handlers.get("turn_end") ?? []) {
-				const event = { type: "turn_end", turnIndex: 1, message, toolResults: opts.toolResults ?? [], messageEntryId: `e${idCounter}`, toolResultEntryIds: [], entries: [...proposal], continue: false, outcome: opts.outcome ?? "completed", context: {} };
+				const event = {
+					type: "turn_end",
+					turnIndex: 1,
+					message,
+					toolResults: opts.toolResults ?? [],
+					messageEntryId: `e${idCounter}`,
+					toolResultEntryIds: [],
+					entries: [...proposal],
+					continue: false,
+					outcome: opts.outcome ?? "completed",
+					context: {},
+				};
 				const result = (await handler(event, makeContext())) as { entries?: unknown[]; continue?: boolean } | undefined;
 				if (result?.entries !== undefined) {
 					proposal.length = 0;
@@ -820,9 +902,23 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			// pi commits the drafts after every handler has seen them, in list order
 			for (const draft of proposal) {
 				if (draft.type === "custom_message") {
-					entries.push({ type: "custom_message", id: `e${++idCounter}`, timestamp: new Date().toISOString(), customType: draft.customType, content: draft.content, display: draft.display ?? true, details: draft.details } as SessionEntry);
+					entries.push({
+						type: "custom_message",
+						id: `e${++idCounter}`,
+						timestamp: new Date().toISOString(),
+						customType: draft.customType,
+						content: draft.content,
+						display: draft.display ?? true,
+						details: draft.details,
+					} as SessionEntry);
 				} else if (draft.type === "custom") {
-					entries.push({ type: "custom", id: `e${++idCounter}`, timestamp: new Date().toISOString(), customType: draft.customType, data: draft.data } as SessionEntry);
+					entries.push({
+						type: "custom",
+						id: `e${++idCounter}`,
+						timestamp: new Date().toISOString(),
+						customType: draft.customType,
+						data: draft.data,
+					} as SessionEntry);
 				}
 			}
 			return { continue: cont };
@@ -906,7 +1002,15 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		renderToolResult(toolName, result, opts = {}) {
 			const tool = tools.get(toolName);
 			assert.ok(tool?.renderResult, `tool ${toolName} has no renderResult`);
-			const context = { toolCallId: "render", lastComponent: opts.lastComponent, isPartial: opts.isPartial === true, expanded: false, isError: false, state: {}, args: {} };
+			const context = {
+				toolCallId: "render",
+				lastComponent: opts.lastComponent,
+				isPartial: opts.isPartial === true,
+				expanded: false,
+				isError: false,
+				state: {},
+				args: {},
+			};
 			const component = tool.renderResult(result, { expanded: false, isPartial: opts.isPartial === true }, ui.theme, context);
 			return { lines: component.render(opts.width ?? 100).map(strip), component };
 		},
@@ -919,7 +1023,8 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				const previous = renderers;
 				renderers = resolver(toolName, () => previous);
 			}
-			const renderCall = (renderers as { renderCall?: (args: unknown, theme: unknown, context: unknown) => DialogComponent } | undefined)?.renderCall;
+			const renderCall = (renderers as { renderCall?: (args: unknown, theme: unknown, context: unknown) => DialogComponent } | undefined)
+				?.renderCall;
 			assert.ok(renderCall, "no renderCall for the tool");
 			return renderCall({}, ui.theme, { toolCallId, lastComponent: undefined }).render(100).map(strip);
 		},
@@ -935,13 +1040,24 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 					type: "message",
 					id: `m-${record.id}`,
 					timestamp: record.at,
-					message: { role: "assistant", content: [{ type: "toolCall", id: record.id, name: record.name, arguments: record.input }], timestamp: Date.parse(record.at) },
+					message: {
+						role: "assistant",
+						content: [{ type: "toolCall", id: record.id, name: record.name, arguments: record.input }],
+						timestamp: Date.parse(record.at),
+					},
 				});
 				lines.push({
 					type: "message",
 					id: `r-${record.id}`,
 					timestamp: record.at,
-					message: { role: "toolResult", toolCallId: record.id, toolName: record.name, isError: record.blocked, content: [], timestamp: Date.parse(record.at) },
+					message: {
+						role: "toolResult",
+						toolCallId: record.id,
+						toolName: record.name,
+						isError: record.blocked,
+						content: [],
+						timestamp: Date.parse(record.at),
+					},
 				});
 			}
 			writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);

@@ -76,7 +76,10 @@ describe("remembering an exact command that no prefix can cover", () => {
 		h.answer(/Permission rules/, "esc");
 		await h.command("permissions");
 		const list = h.dialogs.at(-1);
-		assert.ok(list?.options.some((o) => o.includes("[session] exact command:") && o.includes("inspect-session.py")), String(list?.options));
+		assert.ok(
+			list?.options.some((o) => o.includes("[session] exact command:") && o.includes("inspect-session.py")),
+			String(list?.options),
+		);
 	});
 
 	it("plan mode does not honour it", async () => {
@@ -154,10 +157,22 @@ describe("read-only tools from other packages", () => {
 		await h.session();
 		await h.command("plan");
 		for (const tool of [
-			"web_search", "fetch_content", "get_search_content", "code_overview", "lsp_diagnostics",
+			"web_search",
+			"fetch_content",
+			"get_search_content",
+			"code_overview",
+			"lsp_diagnostics",
 			// the LSP, ast and MCP readers the default list gained
-			"lsp_hover", "lsp_definition", "lsp_references", "lsp_symbols", "lsp_code_actions", "lsp_completions",
-			"ast_search", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
+			"lsp_hover",
+			"lsp_definition",
+			"lsp_references",
+			"lsp_symbols",
+			"lsp_code_actions",
+			"lsp_completions",
+			"ast_search",
+			"list_mcp_resources",
+			"list_mcp_resource_templates",
+			"read_mcp_resource",
 		]) {
 			const outcome = await h.tool(tool, {});
 			assert.equal(outcome.blocked, false, tool);
@@ -319,14 +334,16 @@ describe("session grants end with the session", () => {
 			() => h.tool("bash", { command: "make test" }),
 			() => h.tool("read", { path: join(data, "a.txt") }),
 			() => h.tool("bash", { command: FETCH }),
-		]) assert.equal((await run()).blocked, false);
+		])
+			assert.equal((await run()).blocked, false);
 		assert.equal(h.dialogs.length, 3);
 		// all three now run unasked
 		for (const run of [
 			() => h.tool("bash", { command: "make test" }),
 			() => h.tool("read", { path: join(data, "a.txt") }),
 			() => h.tool("bash", { command: FETCH }),
-		]) assert.equal((await run()).blocked, false);
+		])
+			assert.equal((await run()).blocked, false);
 		assert.equal(h.dialogs.length, 3);
 
 		h.entries.length = 0;

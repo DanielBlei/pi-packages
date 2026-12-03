@@ -48,13 +48,18 @@ async function session(settings?: Record<string, unknown>, options: Omit<Paramet
 }
 
 const lineOf = (mode: "plan" | "auto" | "default") => `${MODES[mode].icon} ${MODES[mode].badge}`;
-const lastFlashColor = (h: Harness) => h.themed.filter((t) => t.text.endsWith(" plan") || t.text.endsWith(" auto") || t.text.endsWith(" default")).at(-1)?.color;
+const lastFlashColor = (h: Harness) =>
+	h.themed.filter((t) => t.text.endsWith(" plan") || t.text.endsWith(" auto") || t.text.endsWith(" default")).at(-1)?.color;
 
 describe("mode flash", () => {
 	it("shows the mode in its color on a real switch, then clears it after 2 s", async () => {
 		const h = await session();
 		assert.equal(h.widgetOf(KEY), undefined, "nothing on a fresh session");
-		for (const [mode, color] of [["plan", "success"], ["auto", "warning"], ["default", "mdLink"]] as const) {
+		for (const [mode, color] of [
+			["plan", "success"],
+			["auto", "warning"],
+			["default", "mdLink"],
+		] as const) {
 			await h.command("mode", mode);
 			assert.deepEqual(h.widgetOf(KEY), [lineOf(mode)]);
 			assert.equal(lastFlashColor(h), color);
@@ -97,7 +102,9 @@ describe("mode flash", () => {
 	});
 
 	it("does not flash on session restore", async () => {
-		const h = await session(undefined, { entries: [{ type: "custom", id: "e1", timestamp: "2026-01-01T00:00:00Z", customType: "pi-keeper", data: { mode: "auto" } }] });
+		const h = await session(undefined, {
+			entries: [{ type: "custom", id: "e1", timestamp: "2026-01-01T00:00:00Z", customType: "pi-keeper", data: { mode: "auto" } }],
+		});
 		assert.equal(h.statusOf("pi-keeper-mode")?.includes("auto"), true, "the restored mode is in the footer");
 		assert.equal(h.widgetOf(KEY), undefined);
 	});
@@ -142,7 +149,10 @@ describe("mode flash", () => {
 	it("modeWorkingRow false (the default) leaves pi's own working text alone, whatever the flash says", async () => {
 		const h = await session({ modeWorkingRow: false });
 		await h.command("mode", "auto");
-		assert.equal(h.workingMessages.some((m) => m !== undefined), false);
+		assert.equal(
+			h.workingMessages.some((m) => m !== undefined),
+			false,
+		);
 	});
 
 	it("a dialog's waiting text gives the row back to the mode when it closes", async () => {

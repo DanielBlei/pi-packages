@@ -29,7 +29,10 @@ const TITLE: DialogTitle = dialogTitle([
 ]);
 
 /** Opens the dialog in a fake TUI; returns the component and the result. */
-async function open(preview: Preview | undefined, options: { rows?: number; signal?: AbortSignal; encode?: boolean; onModeShortcut?: (data: string) => boolean; title?: DialogTitle } = {}) {
+async function open(
+	preview: Preview | undefined,
+	options: { rows?: number; signal?: AbortSignal; encode?: boolean; onModeShortcut?: (data: string) => boolean; title?: DialogTitle } = {},
+) {
 	let component: Component | undefined;
 	let finishes = 0;
 	const theme = options.encode
@@ -41,15 +44,10 @@ async function open(preview: Preview | undefined, options: { rows?: number; sign
 		ui: {
 			custom: (factory: (...args: unknown[]) => Component) =>
 				new Promise((resolve) => {
-					component = factory(
-						{ requestRender() {}, terminal: { rows: options.rows ?? 30 } },
-						theme,
-						{},
-						(result: unknown) => {
-							finishes++;
-							resolve(result);
-						},
-					);
+					component = factory({ requestRender() {}, terminal: { rows: options.rows ?? 30 } }, theme, {}, (result: unknown) => {
+						finishes++;
+						resolve(result);
+					});
 				}),
 		},
 	} as unknown as ExtensionContext;
@@ -81,9 +79,19 @@ test("renders header, summary, diff viewport and options within the terminal", a
 test("scrolls the preview and selects with arrows, j/k and Enter", async () => {
 	const first = await open(bigDiff);
 	first.component.handleInput(KEYS.pageDown);
-	assert.ok(first.component.render(60).map(strip).some((l) => /lines (?!1–)\d+–\d+ of 100/.test(l)));
+	assert.ok(
+		first.component
+			.render(60)
+			.map(strip)
+			.some((l) => /lines (?!1–)\d+–\d+ of 100/.test(l)),
+	);
 	first.component.handleInput(KEYS.end);
-	assert.ok(first.component.render(60).map(strip).some((l) => /–100 of 100/.test(l)));
+	assert.ok(
+		first.component
+			.render(60)
+			.map(strip)
+			.some((l) => /–100 of 100/.test(l)),
+	);
 	first.component.handleInput(KEYS.down);
 	first.component.handleInput(KEYS.enter);
 	assert.equal(await first.result, "No");
@@ -160,11 +168,26 @@ test("shows fewer than 15 preview rows in full and pages longer previews", async
 	assert.ok(first.some((line) => line.includes("long-0")));
 	assert.ok(first.some((line) => /lines 1–15 of 25/.test(line)));
 	long.component.handleInput(KEYS.pageDown);
-	assert.ok(long.component.render(60).map(strip).some((line) => line.includes("long-14")));
+	assert.ok(
+		long.component
+			.render(60)
+			.map(strip)
+			.some((line) => line.includes("long-14")),
+	);
 	long.component.handleInput(KEYS.pageUp);
-	assert.ok(long.component.render(60).map(strip).some((line) => line.includes("long-0")));
+	assert.ok(
+		long.component
+			.render(60)
+			.map(strip)
+			.some((line) => line.includes("long-0")),
+	);
 	long.component.handleInput(KEYS.end);
-	assert.ok(long.component.render(60).map(strip).some((line) => /–25 of 25/.test(line)));
+	assert.ok(
+		long.component
+			.render(60)
+			.map(strip)
+			.some((line) => /–25 of 25/.test(line)),
+	);
 	long.component.handleInput(KEYS.enter);
 	assert.equal(await long.result, "Yes");
 });
@@ -219,7 +242,10 @@ test("the full command is painted in the configured theme slot (commandColors)",
 });
 
 /** Renders one text preview under `color` and returns the dialog's rows, closed again. */
-async function paintedWith(color: "dim" | "muted" | "text" | "builtin-syntax" | "shell-highlight" | undefined, preview: Preview): Promise<string> {
+async function paintedWith(
+	color: "dim" | "muted" | "text" | "builtin-syntax" | "shell-highlight" | undefined,
+	preview: Preview,
+): Promise<string> {
 	setPreviewTextColor(color);
 	try {
 		const opened = await open(preview, { encode: true });
@@ -232,7 +258,7 @@ async function paintedWith(color: "dim" | "muted" | "text" | "builtin-syntax" | 
 	}
 }
 
-test("commandColors \"builtin-syntax\" colors the command with pi's highlighter", async () => {
+test('commandColors "builtin-syntax" colors the command with pi\'s highlighter', async () => {
 	const command = `rtk grep -n "ask_user_question" extensions | head -5 # why`;
 	const raw = await paintedWith("builtin-syntax", { kind: "text", text: command, lang: "bash" });
 	assert.ok(/\x1b\[[0-9;]*m/.test(raw), "the body carries color codes");
@@ -241,7 +267,7 @@ test("commandColors \"builtin-syntax\" colors the command with pi's highlighter"
 	assert.ok(!raw.includes(`⟦dim⟧${command}`) && !raw.includes(`⟦muted⟧${command}`), "not painted as one plain slot");
 });
 
-test("commandColors \"shell-highlight\" without pi-shell-highlight falls back to dim, not builtin-syntax", async () => {
+test('commandColors "shell-highlight" without pi-shell-highlight falls back to dim, not builtin-syntax', async () => {
 	const preview: Preview = { kind: "text", text: "git status", lang: "bash" };
 	// nothing registered: the plain dim slot
 	const fallback = await paintedWith("shell-highlight", preview);
@@ -288,7 +314,11 @@ test("commandColors \"shell-highlight\" without pi-shell-highlight falls back to
 		},
 	};
 	try {
-		assert.equal(await paintedWith("shell-highlight", preview), await paintedWith("builtin-syntax", preview), "a throw falls back to pi's highlighter");
+		assert.equal(
+			await paintedWith("shell-highlight", preview),
+			await paintedWith("builtin-syntax", preview),
+			"a throw falls back to pi's highlighter",
+		);
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];
 	}
@@ -309,7 +339,11 @@ test("an unset commandColors is shell-highlight while the highlighter is loaded,
 });
 
 test("the command in the title is painted by the shell highlighter when the config asks for it", async () => {
-	const title = dialogTitle([[seg("Permission required (plan mode)", "bold")], blankLine(), ...commandLines("  bash: ", "git status", "bash")]);
+	const title = dialogTitle([
+		[seg("Permission required (plan mode)", "bold")],
+		blankLine(),
+		...commandLines("  bash: ", "git status", "bash"),
+	]);
 	const registry = globalThis as unknown as Record<symbol, unknown>;
 	registry[HIGHLIGHTER_KEY] = { highlightCommand: (text: string) => [`⟦title⟧${text}⟦/⟧`] };
 	try {
@@ -405,7 +439,11 @@ const MODE_ITEMS: ModeDialogItem[] = [
 	{ icon: "»", badge: "auto", color: "warning", description: "trusted task", current: false },
 ];
 
-async function openModes(mode: string, select?: (title: string, options: string[]) => Promise<string | undefined>, onModeShortcut?: (data: string) => boolean) {
+async function openModes(
+	mode: string,
+	select?: (title: string, options: string[]) => Promise<string | undefined>,
+	onModeShortcut?: (data: string) => boolean,
+) {
 	let component: Component | undefined;
 	const theme = { fg: (color: string, text: string) => `⟦${color}⟧${text}`, bold: (text: string) => `⟦bold⟧${text}` };
 	const ctx = {
@@ -427,15 +465,27 @@ test("mode selector colors the label by mode and the description as text", async
 	const { component, result } = await openModes("tui");
 	assert.ok(component !== undefined);
 	const lines = component.render(80);
-	assert.ok(lines.some((l) => l.includes("⟦bold⟧⟦mdLink⟧● default") && l.includes("⟦text⟧ — everyday work") && l.includes("⟦dim⟧ (current)")));
+	assert.ok(
+		lines.some((l) => l.includes("⟦bold⟧⟦mdLink⟧● default") && l.includes("⟦text⟧ — everyday work") && l.includes("⟦dim⟧ (current)")),
+	);
 	assert.ok(lines.some((l) => l.includes("⟦bold⟧⟦warning⟧» auto") && !l.includes("(current)")));
-	assert.ok(lines.some((l) => l.replace(/⟦\w+⟧/g, "").startsWith("> ●")), "opens on the current mode");
+	assert.ok(
+		lines.some((l) => l.replace(/⟦\w+⟧/g, "").startsWith("> ●")),
+		"opens on the current mode",
+	);
 	// the rows stack: icon, badge and description each start at the same column
 	const plain = lines.map((l) => l.replace(/⟦\w+⟧/g, "")).filter((l) => l.includes(" — "));
 	assert.equal(plain.length, 2);
 	const descCols = plain.map((l) => l.indexOf(" — "));
-	assert.ok(descCols.every((c) => c === descCols[0]), `descriptions align: ${JSON.stringify(plain)}`);
-	assert.deepEqual(plain.map((l) => l.search(/default|auto/)), [4, 4], "badges align");
+	assert.ok(
+		descCols.every((c) => c === descCols[0]),
+		`descriptions align: ${JSON.stringify(plain)}`,
+	);
+	assert.deepEqual(
+		plain.map((l) => l.search(/default|auto/)),
+		[4, 4],
+		"badges align",
+	);
 	component.handleInput(KEYS.down);
 	component.handleInput(KEYS.enter);
 	assert.equal(await result, 1);

@@ -49,14 +49,24 @@ async function start(sandbox: Sandbox): Promise<Harness> {
 }
 
 /** Write a rule file; `dir` is the user's rulebook unless given. */
-function writeRule(sandbox: Sandbox, name: string, fields: string, body: string, dir = join(sandbox.agentDir, "pi-keeper", "rules")): string {
+function writeRule(
+	sandbox: Sandbox,
+	name: string,
+	fields: string,
+	body: string,
+	dir = join(sandbox.agentDir, "pi-keeper", "rules"),
+): string {
 	mkdirSync(dir, { recursive: true });
 	const file = join(dir, name);
 	writeFileSync(file, `---\n${fields}\n---\n${body}\n`);
 	return file;
 }
 
-const NO_CLAIMS = ["description: Do not claim tests pass when they did not run.", "condition: (?i)\\ball tests pass\\b", "Run the tests with `npm test`, then quote the line that shows the result."] as const;
+const NO_CLAIMS = [
+	"description: Do not claim tests pass when they did not run.",
+	"condition: (?i)\\ball tests pass\\b",
+	"Run the tests with `npm test`, then quote the line that shows the result.",
+] as const;
 const BREAKS = assistantMessage("All tests pass. Everything is done.");
 
 describe("a rule fires once, as a warning", () => {
@@ -76,8 +86,19 @@ describe("a rule fires once, as a warning", () => {
 
 		const records = h.entries.filter((e) => e.type === "custom" && e.customType === RULE_FIRED_ENTRY);
 		assert.equal(records.length, 1, "one fired record, which is also the card");
-		assert.deepEqual((records[0] as unknown as { data: unknown }).data, { rule: "no-claims", kind: "user", description: NO_CLAIMS[0].replace("description: ", ""), at: (records[0] as unknown as { data: { at: string } }).data.at });
-		assert.equal(h.entries.some((e) => e.type === "custom_message" && e.customType === RULE_MESSAGE && (e as unknown as { display: boolean }).display === false), true, "the correction is hidden from the transcript");
+		assert.deepEqual((records[0] as unknown as { data: unknown }).data, {
+			rule: "no-claims",
+			kind: "user",
+			description: NO_CLAIMS[0].replace("description: ", ""),
+			at: (records[0] as unknown as { data: { at: string } }).data.at,
+		});
+		assert.equal(
+			h.entries.some(
+				(e) => e.type === "custom_message" && e.customType === RULE_MESSAGE && (e as unknown as { display: boolean }).display === false,
+			),
+			true,
+			"the correction is hidden from the transcript",
+		);
 
 		// pi's prompt is untouched: same bytes, and no mode message re-sent because of the fire
 		const afterFire = await h.prompt("keep going");
@@ -131,8 +152,24 @@ describe("a rule fires once, as a warning", () => {
 		const h = await start(sb);
 		await h.session();
 		await h.prompt("go");
-		const inThinking = { role: "assistant", content: [{ type: "thinking", thinking: "All tests pass." }, { type: "text", text: "Looking into it." }], stopReason: "stop", timestamp: Date.now() };
-		const inToolArgs = { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "echo 'All tests pass.'" } }, { type: "text", text: "Checking." }], stopReason: "stop", timestamp: Date.now() };
+		const inThinking = {
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: "All tests pass." },
+				{ type: "text", text: "Looking into it." },
+			],
+			stopReason: "stop",
+			timestamp: Date.now(),
+		};
+		const inToolArgs = {
+			role: "assistant",
+			content: [
+				{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "echo 'All tests pass.'" } },
+				{ type: "text", text: "Checking." },
+			],
+			stopReason: "stop",
+			timestamp: Date.now(),
+		};
 		assert.equal((await h.turnEnd(inThinking)).continue, false, "a match only in thinking does not fire");
 		assert.equal((await h.turnEnd(inToolArgs)).continue, false, "a match only in tool arguments does not fire");
 		assert.deepEqual(h.delivered(RULE_MESSAGE), [], "no correction for either");
@@ -165,7 +202,6 @@ describe("a rule fires once, as a warning", () => {
 		const expanded = h.renderEntry(RULE_FIRED_ENTRY, data, { expanded: true }).join("\n");
 		assert.match(expanded, /hidden message/);
 	});
-
 });
 
 describe("a project rule needs one review", () => {
@@ -200,7 +236,10 @@ describe("a project rule needs one review", () => {
 		await h.prompt("go");
 		await h.turnEnd(BREAKS);
 		assert.equal(h.delivered(RULE_MESSAGE).length, 1, "the approved rule fires in this session");
-		assert.ok(h.notifications.some((n) => n.type === "warning" && /trusted-rules\.json is not valid JSON/.test(n.message)), JSON.stringify(h.notifications));
+		assert.ok(
+			h.notifications.some((n) => n.type === "warning" && /trusted-rules\.json is not valid JSON/.test(n.message)),
+			JSON.stringify(h.notifications),
+		);
 	});
 
 	it("a user rule and a project rule of the same name: the user's fires, once", async () => {
@@ -285,7 +324,11 @@ describe("/rules renders the rulebook", () => {
 		assert.match(panel?.title ?? "", /1 fire/);
 		assert.match(panel?.title ?? "", /Do not claim tests pass/);
 		assert.match(panel?.title ?? "", /Enter shows the rule/, "the footer says how to get more");
-		assert.deepEqual(h.notifications.filter((n) => /Rulebook rules/.test(n.message)), [], "no plain-text listing when a panel opened");
+		assert.deepEqual(
+			h.notifications.filter((n) => /Rulebook rules/.test(n.message)),
+			[],
+			"no plain-text listing when a panel opened",
+		);
 	});
 
 	it("session start alone creates the folder and the example, so an updated install is retrofitted", async () => {
@@ -322,28 +365,28 @@ describe("/rules renders the rulebook", () => {
 	});
 
 	it("without a TUI, /rules <name> prints that one rule; an unknown name says so", async () => {
-			const sb = sandboxed();
-			writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
-			writeRule(sb, "other.md", "description: Another rule.\ncondition: (?i)\\bother thing\\b", "Other body.");
-			const h = await startPi({ sandbox: sb, ui: "none" });
-			started.push(h);
-			await h.session();
-			await h.command("rules", "no-claims");
-			const shown = h.notifications.at(-1);
-			assert.equal(shown?.type, "info");
-			assert.match(shown?.message ?? "", /no-claims \(user\) — not fired/);
-			assert.match(shown?.message ?? "", /Do not claim tests pass when they did not run\./);
-			assert.match(shown?.message ?? "", /condition: \(\?i\)\\ball tests pass\\b/);
-			assert.match(shown?.message ?? "", /Run the tests with `npm test`, then quote the line that shows the result\./);
-			assert.doesNotMatch(shown?.message ?? "", /Other body\./, "only the named rule is printed");
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		writeRule(sb, "other.md", "description: Another rule.\ncondition: (?i)\\bother thing\\b", "Other body.");
+		const h = await startPi({ sandbox: sb, ui: "none" });
+		started.push(h);
+		await h.session();
+		await h.command("rules", "no-claims");
+		const shown = h.notifications.at(-1);
+		assert.equal(shown?.type, "info");
+		assert.match(shown?.message ?? "", /no-claims \(user\) — not fired/);
+		assert.match(shown?.message ?? "", /Do not claim tests pass when they did not run\./);
+		assert.match(shown?.message ?? "", /condition: \(\?i\)\\ball tests pass\\b/);
+		assert.match(shown?.message ?? "", /Run the tests with `npm test`, then quote the line that shows the result\./);
+		assert.doesNotMatch(shown?.message ?? "", /Other body\./, "only the named rule is printed");
 
-			await h.command("rules", "nope");
-			const missing = h.notifications.at(-1);
-			assert.equal(missing?.type, "error");
-			assert.match(missing?.message ?? "", /No rulebook rule is named nope\. Known: no-claims, other/);
-		});
+		await h.command("rules", "nope");
+		const missing = h.notifications.at(-1);
+		assert.equal(missing?.type, "error");
+		assert.match(missing?.message ?? "", /No rulebook rule is named nope\. Known: no-claims, other/);
+	});
 
-		it("without a TUI it notifies the plain listing, including the files it skipped", async () => {
+	it("without a TUI it notifies the plain listing, including the files it skipped", async () => {
 		const sb = sandboxed();
 		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
 		writeRule(sb, "broken.md", "description: Broken.\ncondition: (?i)[", "body");
@@ -394,7 +437,13 @@ describe("lifetime fire counts", () => {
 		mkdirSync(join(other.cwd, ".git"), { recursive: true });
 		writeRule(sb, "global.md", "description: Global.\ncondition: (?i)\\ball tests pass\\b", "Global fix.");
 		writeRule(sb, "local.md", "description: Local.\ncondition: (?i)\\beverything is done\\b", "Local fix.", join(sb.cwd, ".pi", "rules"));
-		writeRule(other, "local.md", "description: Local.\ncondition: (?i)\\beverything is done\\b", "Local fix.", join(other.cwd, ".pi", "rules"));
+		writeRule(
+			other,
+			"local.md",
+			"description: Local.\ncondition: (?i)\\beverything is done\\b",
+			"Local fix.",
+			join(other.cwd, ".pi", "rules"),
+		);
 
 		for (const box of [sb, sb, other]) {
 			const h = await start(box);
@@ -405,7 +454,13 @@ describe("lifetime fire counts", () => {
 		}
 		const store = readStore(sb);
 		assert.deepEqual(store.user, { global: 3 }, "a user rule is counted across all projects");
-		assert.deepEqual(Object.values(store.projects).map((counts) => counts.local).sort(), [1, 2], "a project rule is counted in its own project");
+		assert.deepEqual(
+			Object.values(store.projects)
+				.map((counts) => counts.local)
+				.sort(),
+			[1, 2],
+			"a project rule is counted in its own project",
+		);
 
 		const again = await start(other); // reviewed already: no prompt
 		await again.session();

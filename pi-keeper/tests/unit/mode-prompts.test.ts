@@ -95,11 +95,14 @@ for (const mode of ["default", "plan", "auto"] as ChildMode[]) {
 		for (const rule of rules) {
 			const gate = GATED[rule.match as string];
 			if (gate === undefined) {
-				missing.push(`${rule.match} (${rule.action}): unknown gate, describe it in prompts/${mode}-mode.md and prompts/child-${mode}.md, then add it to GATED`);
+				missing.push(
+					`${rule.match} (${rule.action}): unknown gate, describe it in prompts/${mode}-mode.md and prompts/child-${mode}.md, then add it to GATED`,
+				);
 				continue;
 			}
 			if ("exempt" in gate) continue;
-			if (!gate.words.test(parentText(mode))) missing.push(`${rule.match} (${rule.action}) not named in prompts/${mode}-mode.md nor prompts/contract.md`);
+			if (!gate.words.test(parentText(mode)))
+				missing.push(`${rule.match} (${rule.action}) not named in prompts/${mode}-mode.md nor prompts/contract.md`);
 			if (!gate.words.test(CHILD_PROMPTS[mode])) missing.push(`${rule.match} (${rule.action}) not named in prompts/child-${mode}.md`);
 		}
 		assert.deepEqual([...new Set(missing)], []);

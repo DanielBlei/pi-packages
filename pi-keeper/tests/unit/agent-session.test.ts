@@ -28,13 +28,31 @@ describe("agent-style synthetic session", () => {
 		work = mkdtempSync(join(tmpdir(), "agent-session-test-"));
 		session = writeAgentSession(join(work, "tree"));
 		const out = join(work, "out", "new.jsonl");
-		const run = spawnSync(process.execPath, [join(PACKAGE, "scripts", "replay.ts"), "run", "--session", session.parentPath, "--code", PACKAGE, "--out", out, "--agent-dir", join(work, "agent")], {
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "pipe"],
-			timeout: 120_000,
-		});
+		const run = spawnSync(
+			process.execPath,
+			[
+				join(PACKAGE, "scripts", "replay.ts"),
+				"run",
+				"--session",
+				session.parentPath,
+				"--code",
+				PACKAGE,
+				"--out",
+				out,
+				"--agent-dir",
+				join(work, "agent"),
+			],
+			{
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "pipe"],
+				timeout: 120_000,
+			},
+		);
 		assert.equal(run.status, 0, run.stderr);
-		const lines = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+		const lines = readFileSync(out, "utf8")
+			.trim()
+			.split("\n")
+			.map((l) => JSON.parse(l) as Record<string, unknown>);
 		meta = lines[0].meta as Record<string, unknown>;
 		rows = lines.slice(1) as unknown as Row[];
 	});
@@ -56,7 +74,10 @@ describe("agent-style synthetic session", () => {
 	});
 
 	it("has the measured wait profile and mode mix", () => {
-		const waits = rows.filter((row) => row.recorded.action === "ask").map((row) => (row.recorded.waitMs ?? 0) / 1000).sort((a, b) => a - b);
+		const waits = rows
+			.filter((row) => row.recorded.action === "ask")
+			.map((row) => (row.recorded.waitMs ?? 0) / 1000)
+			.sort((a, b) => a - b);
 		const sum = waits.reduce((a, b) => a + b, 0);
 		assert.ok(Math.abs((waits[57] + waits[58]) / 2 - 2.4) < 0.3, `median ${waits[57]}`);
 		assert.ok(waits[110] >= 120 && waits[110] <= 130, `p95 ${waits[110]}`);
@@ -71,6 +92,16 @@ describe("agent-style synthetic session", () => {
 		assert.deepEqual([...keys].sort(), Object.keys(session.categories).sort());
 		const counts = new Map<string, number>();
 		for (const category of Object.values(session.categories)) counts.set(category, (counts.get(category) ?? 0) + 1);
-		assert.deepEqual(Object.fromEntries([...counts].sort()), { assign: 3, cd: 4, checksum: 2, glob: 3, heredoc: 20, interp: 14, loop: 56, redirect: 8, subst: 6 });
+		assert.deepEqual(Object.fromEntries([...counts].sort()), {
+			assign: 3,
+			cd: 4,
+			checksum: 2,
+			glob: 3,
+			heredoc: 20,
+			interp: 14,
+			loop: 56,
+			redirect: 8,
+			subst: 6,
+		});
 	});
 });

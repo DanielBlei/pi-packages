@@ -65,7 +65,10 @@ describe("fetch grants", () => {
 	it("a Fetch(github.com) project rule lets that GET run without a dialog in default and plan mode", async () => {
 		const sb = sandboxed();
 		mkdirSync(join(sb.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(sb.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { allow: ["Fetch(github.com)", "Fetch(api.github.com)"] } } }));
+		writeFileSync(
+			join(sb.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { allow: ["Fetch(github.com)", "Fetch(api.github.com)"] } } }),
+		);
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 2 allow rules/, "Load them");
 		await h.session();
@@ -79,7 +82,10 @@ describe("fetch grants", () => {
 	it("a hand-written file of only Fetch(github.com) is reviewed, then lets the GET run", async () => {
 		const sb = sandboxed();
 		mkdirSync(join(sb.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(sb.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { allow: ["Fetch(github.com)"] } } }));
+		writeFileSync(
+			join(sb.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { allow: ["Fetch(github.com)"] } } }),
+		);
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 1 allow rule/, "Load them");
 		await h.session();
@@ -91,7 +97,10 @@ describe("fetch grants", () => {
 	it("a WebFetch(domain:<host>) alias in .pi/settings.local.json acts like Fetch(<host>)", async () => {
 		const sb = sandboxed();
 		mkdirSync(join(sb.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(sb.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { allow: ["WebFetch(domain:api.github.com)"] } } }));
+		writeFileSync(
+			join(sb.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { allow: ["WebFetch(domain:api.github.com)"] } } }),
+		);
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 1 allow rule/, "Load them");
 		await h.session();
@@ -103,7 +112,10 @@ describe("fetch grants", () => {
 	it("ignoring the review leaves the GET asking", async () => {
 		const sb = sandboxed();
 		mkdirSync(join(sb.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(sb.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { allow: ["Fetch(github.com)"] } } }));
+		writeFileSync(
+			join(sb.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { allow: ["Fetch(github.com)"] } } }),
+		);
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 1 allow rule/, "Ignore for this session");
 		await h.session();
@@ -135,7 +147,10 @@ describe("fetch grants", () => {
 		const sb = sandboxed();
 		const outside = sandboxed();
 		mkdirSync(join(sb.cwd, ".pi"), { recursive: true });
-		writeFileSync(join(sb.cwd, ".pi", "settings.local.json"), JSON.stringify({ "pi-keeper": { permissions: { allow: [`Read(${outside.cwd}/**)`] } } }));
+		writeFileSync(
+			join(sb.cwd, ".pi", "settings.local.json"),
+			JSON.stringify({ "pi-keeper": { permissions: { allow: [`Read(${outside.cwd}/**)`] } } }),
+		);
 		const h = await startPi({ sandbox: sb });
 		h.answer(/Load 1 allow rule/, "Load them");
 		await h.session();

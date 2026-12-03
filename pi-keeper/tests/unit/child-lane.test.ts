@@ -48,7 +48,10 @@ test("plan child without write tools says so instead of naming absent tools", ()
 test("default child with a relay: mutations ask through the relay", () => {
 	const line = childLaneLine({ mode: "default", relay: true, activeTools: WORKER_TOOLS });
 	assert.match(line, /Your lane: default child with a relay\./);
-	assert.match(line, /Mutations, secrets and first reads outside the working directory ask first: the permission dialog is relayed to the parent's user/);
+	assert.match(
+		line,
+		/Mutations, secrets and first reads outside the working directory ask first: the permission dialog is relayed to the parent's user/,
+	);
 	assert.match(line, /project-allowed commands/);
 	assert.doesNotMatch(line, /do not probe/);
 });
@@ -143,13 +146,23 @@ test("background child with parent asks: relayed wording, decline guidance, neve
 	for (const mode of ["plan", "default", "auto"] as const) {
 		const line = childLaneLine({ mode, relay: false, parentAsks: true, activeTools: WORKER_TOOLS });
 		assert.match(line, /relayed to the parent's user/, mode);
-		assert.match(line, /The user may approve or decline each ask\. If one is declined or goes unanswered, continue without that call: do not retry it or probe variants/, mode);
+		assert.match(
+			line,
+			/The user may approve or decline each ask\. If one is declined or goes unanswered, continue without that call: do not retry it or probe variants/,
+			mode,
+		);
 		assert.doesNotMatch(line, /no relay|fail-closed|no interactive user|Stage deliverables/, mode);
 		assert.doesNotMatch(line, /\S {2,}\S/, mode);
 	}
-	assert.match(childLaneLine({ mode: "default", relay: false, parentAsks: true, activeTools: WORKER_TOOLS }), /Your lane: default background child\./);
+	assert.match(
+		childLaneLine({ mode: "default", relay: false, parentAsks: true, activeTools: WORKER_TOOLS }),
+		/Your lane: default background child\./,
+	);
 	// a foreground relay lane says the same about approving or declining
-	assert.match(childLaneLine({ mode: "default", relay: true, activeTools: WORKER_TOOLS }), /The user may approve or decline each ask\. If an ask is rejected, do not retry it or probe variants/);
+	assert.match(
+		childLaneLine({ mode: "default", relay: true, activeTools: WORKER_TOOLS }),
+		/The user may approve or decline each ask\. If an ask is rejected, do not retry it or probe variants/,
+	);
 });
 
 test("parent hint with background asks on: children ask the user, nothing about denial or backgroundAutoFallback", () => {
