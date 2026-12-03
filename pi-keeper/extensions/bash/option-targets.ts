@@ -384,6 +384,37 @@ const GIT_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
 	worktree: new Set(["-b", "-B", "--reason"]),
 };
 
+/** The files and directories a git command names as output. */
+function gitNamedTargets(
+	args: string[],
+	globs: boolean[],
+	at: (k: number) => Target,
+	valueOf: (...flags: string[]) => Target[],
+	some: (targets: Target[]) => Target[] | undefined,
+): Target[] | undefined {
+	let i = 0;
+	while (i < args.length && (args[i] ?? "").startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i] ?? "") ? 2 : 1;
+	const sub = args[i];
+	// `git -C d config -f x` writes `d/x`; a `-C` nobody can read leaves the name as typed
+	const moved = args.slice(0, i).reduce((at, a, k) => (args[k - 1] !== "-C" ? at : /^[/~]/.test(a) || at === "" ? a : `${at}/${a}`), "");
+	const inMoved = (t: Target): Target =>
+		moved === "" || /^[/~]/.test(t.word) || /[$`*?[{]/.test(moved) ? t : { ...t, word: `${moved}/${t.word}` };
+	const words: Target[] = [];
+	for (let k = i + 1; k < args.length; k++) {
+		const arg = args[k] ?? "";
+		if (Object.hasOwn(GIT_VALUE_FLAGS, sub ?? "") && GIT_VALUE_FLAGS[sub ?? ""]?.has(arg)) k++;
+		else if (!arg.startsWith("-")) words.push(at(k));
+	}
+	if (sub === "config") return gitConfigTargets(args.slice(i + 1), globs.slice(i + 1))?.map(inMoved);
+	if (sub === "init") return words.length > 0 ? words.slice(-1) : undefined;
+	if (sub === "clone") return words.length > 1 ? words.slice(-1) : undefined;
+	if (sub === "worktree" && args[i + 1] === "add") return words.slice(1, 2);
+	if (sub === "archive") return some(valueOf("-o", "--output"));
+	if (sub === "format-patch") return some(valueOf("-o", "--output-directory"));
+	if (sub === "bundle" && args[i + 1] === "create") return words.slice(1, 2);
+	return undefined;
+}
+
 export function namedWriteTargets(name: string, args: string[], globs: boolean[]): Target[] | undefined {
 	const at = (k: number): Target => ({ word: args[k] ?? "", glob: globs[k] === true });
 	const operands: Target[] = [];
@@ -464,32 +495,8 @@ export function namedWriteTargets(name: string, args: string[], globs: boolean[]
 			// the word after -e is the program, not a file
 			return some(operands.filter((t) => !args.some((a, k) => /^-[a-zA-Z0-9]*e$/i.test(a) && args[k + 1] === t.word)));
 		}
-		case "git": {
-			let i = 0;
-			while (i < args.length && (args[i] ?? "").startsWith("-"))
-				i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i] ?? "") ? 2 : 1;
-			const sub = args[i];
-			// `git -C d config -f x` writes `d/x`; a `-C` nobody can read leaves the name as typed
-			const moved = args
-				.slice(0, i)
-				.reduce((at, a, k) => (args[k - 1] !== "-C" ? at : /^[/~]/.test(a) || at === "" ? a : `${at}/${a}`), "");
-			const inMoved = (t: Target): Target =>
-				moved === "" || /^[/~]/.test(t.word) || /[$`*?[{]/.test(moved) ? t : { ...t, word: `${moved}/${t.word}` };
-			const words: Target[] = [];
-			for (let k = i + 1; k < args.length; k++) {
-				const arg = args[k] ?? "";
-				if (Object.hasOwn(GIT_VALUE_FLAGS, sub ?? "") && GIT_VALUE_FLAGS[sub ?? ""]?.has(arg)) k++;
-				else if (!arg.startsWith("-")) words.push(at(k));
-			}
-			if (sub === "config") return gitConfigTargets(args.slice(i + 1), globs.slice(i + 1))?.map(inMoved);
-			if (sub === "init") return words.length > 0 ? words.slice(-1) : undefined;
-			if (sub === "clone") return words.length > 1 ? words.slice(-1) : undefined;
-			if (sub === "worktree" && args[i + 1] === "add") return words.slice(1, 2);
-			if (sub === "archive") return some(valueOf("-o", "--output"));
-			if (sub === "format-patch") return some(valueOf("-o", "--output-directory"));
-			if (sub === "bundle" && args[i + 1] === "create") return words.slice(1, 2);
-			return undefined;
-		}
+		case "git":
+			return gitNamedTargets(args, globs, at, valueOf, some);
 		default:
 			return undefined;
 	}

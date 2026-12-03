@@ -63,6 +63,86 @@ import { CURL_FETCH_DISQUALIFIERS, FETCH_SENDING_FLAGS, outputWriterTargets, url
 import { foreignGitDir, gitBlocker, gitSubcommandStart, inGrantedRepo, rtkBlocker } from "./git-repos.ts";
 import { runsAtHome, stepDirs, type Dir, type DirState } from "./walk.ts";
 
+/** Why a command on the read-only list isn't read-only with these arguments. */
+function listedBlocker(
+	root: string,
+	args: string[],
+	argGlobs: boolean[],
+	cwd: string | undefined,
+	dir: string | undefined,
+	scratch: Scratch | undefined,
+	gitRepos: readonly string[] | undefined,
+): Blocker | undefined {
+	switch (root) {
+		case "git":
+			return gitBlocker(args, cwd, "git", gitRepos);
+		case "xxd":
+			// an outfile is a write target above; `-r` turns a dump back into bytes
+			return xxdOperands(args, argGlobs).revert ? plain("`xxd -r` isn't on the read-only list") : undefined;
+		case "rtk":
+			return rtkBlocker(args, argGlobs, cwd, gitRepos);
+		case "node":
+			return args.length > 0 && args.every((a) => a === "--version" || a === "-v")
+				? undefined
+				: plain("`node` runs code (only `node --version` is read-only)");
+		case "npm":
+		case "pnpm":
+		case "yarn":
+			// npm hides tokens, so `config list` and `config get <key>` only print; a key that names a credential asks
+			if (
+				root === "npm" &&
+				args[0] === "config" &&
+				(args[1] === "list" || (args[1] === "get" && args.slice(2).every((a) => !a.startsWith("-") && !SECRET_ENV_NAME.test(a))))
+			)
+				return undefined;
+			return args[0] !== undefined && (READ_ONLY_PACKAGE_SUBCOMMANDS[root] ?? []).includes(args[0])
+				? undefined
+				: plain(`\`${[root, args[0]].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
+		case "cd":
+			// a cd into a git repo the user granted (see inGrantedRepo) is no blocker, so git there can be judged
+			// judged where it lands from the directory it runs in; a `..` that leaves from the session cwd still counts (`cd a && cd ..`)
+			return cwd !== undefined &&
+				args.length === 1 &&
+				([cwd, dir ?? cwd].every((from) => isInside(resolvePath(args[0], from), resolve(cwd))) ||
+					cdIntoScratch(args[0], dir ?? cwd, scratch) ||
+					inGrantedRepo(resolvePath(args[0], dir ?? cwd), gitRepos))
+				? undefined
+				: plain("`cd` leaves the working directory");
+		case "crontab":
+			return args.length === 1 && args[0] === "-l"
+				? undefined
+				: plain("`crontab` changes the scheduled jobs (only `crontab -l` is read-only)");
+		case "uniq":
+			// `uniq in out` writes `out`
+			return uniqBlocker(args);
+		case "gh":
+			return ghBlocker(args);
+		case "kubectl":
+		case "oc":
+			return kubectlBlocker(root, args);
+		case "docker":
+		case "podman":
+			return containerBlocker(root, args);
+		case "env":
+			// `env` alone prints every variable, credentials included; with arguments it sets variables or runs a command
+			return args.length === 0
+				? plain("`env` prints the whole environment, including credentials")
+				: execBlock("`env` with arguments runs a command");
+		case "printenv": {
+			if (!args.every((a) => a === "-0" || a === "--null" || /^[A-Za-z_][A-Za-z0-9_]*$/.test(a)))
+				return plain("`printenv` with options that can't be checked");
+			const names = args.filter((a) => !a.startsWith("-"));
+			if (names.length === 0) return plain("`printenv` prints the whole environment, including credentials");
+			const secret = names.find((n) => SECRET_ENV_NAME.test(n));
+			return secret === undefined ? undefined : plain(`\`printenv ${secret}\` prints a credential`);
+		}
+		case "hostname":
+			return args.every((a) => HOSTNAME_READ_FLAGS.has(a)) ? undefined : execBlock("`hostname` with arguments can change the hostname");
+		default:
+			return undefined;
+	}
+}
+
 /**
  * Why one simple command isn't read-only, or undefined when it is. The
  * single source of truth for read-only detection: isReadOnlySegment and
@@ -149,74 +229,7 @@ export function segmentBlocker(
 	// these are read-only only for the exact arguments seen: words from xargs' stdin could add -C, -H, -X, a name to print, ...
 	if (viaXargs && XARGS_UNTRUSTED.has(root)) return plain(`\`${root}\` run through xargs gets arguments that can't be checked`);
 
-	switch (root) {
-		case "git":
-			return gitBlocker(args, cwd, "git", gitRepos);
-		case "xxd":
-			// an outfile is a write target above; `-r` turns a dump back into bytes
-			return xxdOperands(args, argGlobs).revert ? plain("`xxd -r` isn't on the read-only list") : undefined;
-		case "rtk":
-			return rtkBlocker(args, argGlobs, cwd, gitRepos);
-		case "node":
-			return args.length > 0 && args.every((a) => a === "--version" || a === "-v")
-				? undefined
-				: plain("`node` runs code (only `node --version` is read-only)");
-		case "npm":
-		case "pnpm":
-		case "yarn":
-			// npm hides tokens, so `config list` and `config get <key>` only print; a key that names a credential asks
-			if (
-				root === "npm" &&
-				args[0] === "config" &&
-				(args[1] === "list" || (args[1] === "get" && args.slice(2).every((a) => !a.startsWith("-") && !SECRET_ENV_NAME.test(a))))
-			)
-				return undefined;
-			return args[0] !== undefined && (READ_ONLY_PACKAGE_SUBCOMMANDS[root] ?? []).includes(args[0])
-				? undefined
-				: plain(`\`${[root, args[0]].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
-		case "cd":
-			// a cd into a git repo the user granted (see inGrantedRepo) is no blocker, so git there can be judged
-			// judged where it lands from the directory it runs in; a `..` that leaves from the session cwd still counts (`cd a && cd ..`)
-			return cwd !== undefined &&
-				args.length === 1 &&
-				([cwd, dir ?? cwd].every((from) => isInside(resolvePath(args[0], from), resolve(cwd))) ||
-					cdIntoScratch(args[0], dir ?? cwd, scratch) ||
-					inGrantedRepo(resolvePath(args[0], dir ?? cwd), gitRepos))
-				? undefined
-				: plain("`cd` leaves the working directory");
-		case "crontab":
-			return args.length === 1 && args[0] === "-l"
-				? undefined
-				: plain("`crontab` changes the scheduled jobs (only `crontab -l` is read-only)");
-		case "uniq":
-			// `uniq in out` writes `out`
-			return uniqBlocker(args);
-		case "gh":
-			return ghBlocker(args);
-		case "kubectl":
-		case "oc":
-			return kubectlBlocker(root, args);
-		case "docker":
-		case "podman":
-			return containerBlocker(root, args);
-		case "env":
-			// `env` alone prints every variable, credentials included; with arguments it sets variables or runs a command
-			return args.length === 0
-				? plain("`env` prints the whole environment, including credentials")
-				: execBlock("`env` with arguments runs a command");
-		case "printenv": {
-			if (!args.every((a) => a === "-0" || a === "--null" || /^[A-Za-z_][A-Za-z0-9_]*$/.test(a)))
-				return plain("`printenv` with options that can't be checked");
-			const names = args.filter((a) => !a.startsWith("-"));
-			if (names.length === 0) return plain("`printenv` prints the whole environment, including credentials");
-			const secret = names.find((n) => SECRET_ENV_NAME.test(n));
-			return secret === undefined ? undefined : plain(`\`printenv ${secret}\` prints a credential`);
-		}
-		case "hostname":
-			return args.every((a) => HOSTNAME_READ_FLAGS.has(a)) ? undefined : execBlock("`hostname` with arguments can change the hostname");
-		default:
-			return undefined;
-	}
+	return listedBlocker(root, args, argGlobs, cwd, dir, scratch, gitRepos);
 }
 
 /**
