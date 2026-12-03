@@ -226,3 +226,78 @@ test("e2e-check.sh fails, not passes, on a file it cannot read", { skip: spawnSy
 		rmSync(dir, { recursive: true, force: true })
 	}
 })
+
+test("pi#10956: a turn_end handler plus a custom message in context kills pi's warmer; we detect and name it", async () => {
+	// The production kill, reproduced deterministically: pi-subagents always
+	// registers a turn_end handler, and its wake-up notify puts a custom message
+	// in the context. pi then re-projects after every turn, the warmer's
+	// identity check fails, and no warming decision is ever asked.
+	const host = await startPi({ turnEndHandler: true })
+	try {
+		stubSubagents(host, () => [{ id: "r1", state: "running" }])
+		await host.prompt("start a subagent")
+		// The wake-up turn leaves subagent-notify in the context.
+		await host.wake("subagent r1 finished")
+		startRun(host)
+		await host.waitFor(() => host.session.isIdle, "the run to settle")
+		// No notice at run end: the risk shows in the status only, and the one
+		// warning comes when pi's first refresh was due and stayed silent.
+		assert.ok(!host.messages().some((m) => /idle warming is dead/.test(m)), host.messages().join("\n---\n"))
+		// Through the time pi's first refresh was due plus the slack: no warm,
+		// and the confirmation naming the model and the likely cause.
+		await sleep(1_000 + 30_000 + 2_000)
+		assert.equal(host.allWarms().length, 0, "pi's warmer is dead, so nothing is warmed")
+		assert.ok(host.messages().some((m) => /went silent on fake\/fake-model/.test(m) && /likely pi#10956/.test(m)), host.messages().join("\n---\n"))
+		// A miss after the silent wait carries the one-line cause.
+		await host.wake("subagent r1 finished again")
+		assert.ok(host.messages().some((m) => /Cache miss cause: pi's warmer stopped silently/.test(m)), host.messages().join("\n---\n"))
+		// Once per idle window: a later run end adds no further warnings (and
+		// that turn's own request revives pi's warmer, which latches it healthy
+		// for the session).
+		await sleep(1_000)
+		assert.equal(host.messages().filter((m) => /went silent/.test(m)).length, 1)
+	} finally {
+		await host.dispose()
+	}
+})
+
+test("a healthy warmer clears the risk at its first decision; the confirmation never comes", async () => {
+	// The same doomed-looking context, but without a turn_end handler pi's
+	// warmer stays alive. Its first decision clears the risk and latches the
+	// warmer healthy for the session — which is also what happens when a pi
+	// release fixes pi#10956.
+	const host = await startPi({})
+	try {
+		stubSubagents(host, () => [{ id: "r1", state: "running" }])
+		await host.prompt("start a subagent")
+		startRun(host)
+		await host.wake("subagent r1 finished")
+		await host.waitFor(() => host.allWarms().length > 0, "the first forced warm")
+		// The decision cleared the silence timer, so a short grace proves no
+		// warning ever comes on a healthy warmer.
+		await sleep(4_000)
+		assert.ok(!host.messages().some((m) => /went silent|idle warming is dead/.test(m)), host.messages().join("\n---\n"))
+		assert.ok(host.allWarms().length > 0, "warming continued")
+	} finally {
+		await host.dispose()
+	}
+})
+
+test("the long tier needs no warmer: nothing is armed, nothing reported, status says not needed", async () => {
+	const host = await startPi({ model: { promptCache: { short: 11, long: 3_600 } }, settings: { cacheWarming: "idle" } } as any)
+	try {
+		process.env.PI_CACHE_RETENTION = "long"
+		stubSubagents(host, () => [{ id: "r1", state: "running" }])
+		await host.prompt("start a subagent")
+		await host.wake("subagent r1 finished")
+		startRun(host)
+		await sleep(3_000)
+		assert.ok(!host.messages().some((m) => /idle warming is dead|went silent/.test(m)), host.messages().join("\n---\n"))
+		await host.command("status")
+		assert.match(host.messages().at(-1) ?? "", /pi warming {4}idle — not needed — cache lifetime 60m outlasts pi's 30m idle limit/)
+		assert.doesNotMatch(host.messages().at(-1) ?? "", /allows no forced warm/)
+	} finally {
+		delete process.env.PI_CACHE_RETENTION
+		await host.dispose()
+	}
+})

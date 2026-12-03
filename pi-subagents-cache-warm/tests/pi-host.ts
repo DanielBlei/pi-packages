@@ -43,6 +43,8 @@ export interface HostOptions {
 	config?: Record<string, unknown>
 	/** Load the real pi-subagents extension. */
 	subagents?: boolean
+	/** Register a no-op turn_end handler, as pi-subagents always does: the trigger for pi#10956. */
+	turnEndHandler?: boolean
 	/** Save the session to a file, as pi normally does. */
 	persist?: boolean
 	/** <agent dir>/models.json contents; the model is then picked by id, so its overrides apply. */
@@ -77,6 +79,8 @@ export interface Host {
 	prompt: (text: string) => Promise<void>
 	/** Wake the main agent the way pi-subagents does: a custom message with triggerTurn. */
 	wake: (text: string) => Promise<void>
+	/** Append a custom message without triggering a turn, as an idle notify does. */
+	notify: (customType: string, content: string) => void
 	command: (args: string) => Promise<void>
 	waitFor: (condition: () => boolean, label: string, timeoutMs?: number) => Promise<void>
 	/** Shut the session down as pi does on quit: session_shutdown, then dispose. */
@@ -202,7 +206,12 @@ export async function startPi(options: HostOptions = {}): Promise<Host> {
 		noThemes: true,
 		noContextFiles: true,
 		additionalExtensionPaths: extensionPaths,
-		extensionFactories: [fakeProvider, capture, cacheWarm],
+		extensionFactories: [
+			fakeProvider,
+			capture,
+			...(options.turnEndHandler ? [(api: any) => api.on("turn_end", () => undefined)] : []),
+			cacheWarm,
+		],
 	})
 	await resourceLoader.reload()
 	const errors = resourceLoader.getExtensions().errors
@@ -278,6 +287,9 @@ export async function startPi(options: HostOptions = {}): Promise<Host> {
 			const before = assistants().length
 			piApi.sendMessage({ customType: "subagent-notify", content: text, display: true }, { triggerTurn: true })
 			await waitFor(() => assistants().length > before && session.isIdle, "the wake-up turn")
+		},
+		notify: (customType: string, content: string) => {
+			piApi.sendMessage({ customType, content, display: false })
 		},
 		command: async (args) => {
 			await session.prompt(`/subagents-cache-warm ${args}`)

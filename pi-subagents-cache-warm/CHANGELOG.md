@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.1.1 - 2026-12-01
+
+### Added
+
+- Detects pi 1.7.0's silently dead cache warmer (earendil-works/pi#10956): any
+  extension that handles `turn_end` — pi-subagents always does — makes pi
+  rebuild custom messages in the context after every turn, and its warmer stops
+  before ever asking for a decision. From the first subagent wake-up on, idle
+  warming cannot work on pi 1.7.0 whatever this extension answers. 0.1.1
+  diagnoses that; it cannot restore warming.
+- An `at risk` status note from the run end on, one warning when pi's warmer
+  stays silent through the time its first refresh was due (custom messages
+  named, pi#10956 cited), and a one-line cause after pi's own
+  "Cache miss after …" notice. Every detector first checks that pi would warm
+  at this cache lifetime (with `PI_CACHE_RETENTION=long`, pi by design never
+  warms idle waits) and that a turn_end-handling extension is present. A warming
+  decision arriving while the risk is armed proves pi's warmer alive and
+  silences the diagnostics for the session — so a pi update that fixes #10956
+  turns them off by itself.
+- The `/subagents-cache-warm` status gains a `cache` row: tier, lifetime and
+  expiry countdown from the last cache touch on the branch (survives a resume;
+  `cold: model changed` when the last request used another model).
+- The `cap` row notes how many forced warms the cache lifetime allows, and
+  warns when the cap ends before pi's first refresh.
+
+### Changed
+
+- The status no longer shows `forcing no` while idle (the live row is renamed
+  `warming now`), and the `file` row appears only when the settings file exists.
+- The `pi warming` row notes `at risk` / `likely at risk` / `silent since` /
+  `not needed` states.
+- Models pi cannot replay safely (thinking on, `anthropic-messages`, no adaptive
+  thinking) now show as `not warmable by pi` instead of being warmed blind.
+
+### Compatibility note
+
+The delay formula, the 30-minute idle limit and the miss detection mirror
+pi-ai 1.7.0 internals. A pi release that changes them can make these
+diagnostics stale; the decision-based self-correction keeps them from lying
+about a healthy warmer.
+
 ## 0.1.0 - 2026-11-28
 
 First release.

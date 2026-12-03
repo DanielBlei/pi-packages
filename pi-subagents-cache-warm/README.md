@@ -4,9 +4,15 @@ A compatibility layer between [pi-subagents](https://www.npmjs.com/package/pi-su
 
 It is an unofficial companion to pi-subagents, not part of it or a general keep-alive. In the default `subagents` mode it does nothing unless pi-subagents is loaded in the same pi process and one of this session's async runs is active. It reads pi-subagents' public bus events and `status` RPC only, and needs no changes to pi-subagents. Tested against pi-subagents 0.90.0. For warming during any idle time without subagents, `on` mode exists, but other packages focus on that.
 
+> **Upstream issue:** pi's idle warmer stops silently once any extension handles `turn_end` and the context holds a custom or compaction message ([pi#10956](https://github.com/earendil-works/pi/issues/10956), still open at the time of writing). pi-subagents meets both conditions, so from its first wake-up on this extension can only detect the silence, name the cause and give you the fix: see [When pi's warmer stops silently](#when-pis-warmer-stops-silently).
+
+## Install
+
 ```bash
 pi install npm:pi-subagents-cache-warm
 ```
+
+`pi update --extensions` picks up new releases. From a checkout: `pi -e ./pi-subagents-cache-warm` for one run, or `pi install "$PWD/pi-subagents-cache-warm"`.
 
 ## Why
 
@@ -48,11 +54,29 @@ Warnings are shown whatever the notices setting: a smart-saving stop, a cache th
 ## What you see
 
 - **Status line** while forcing: `cache warm · 2 subagents · 3 warms $0.012 · stops 14:32 (pi 30m limit)`.
+- **Status command:** a `cache` row with the tier, the lifetime and the expiry countdown (`cache short 300s — expires 14:32 (in 2m 13s)`, `expired 3m ago`, or `cold: model changed`); a `cap` row note on how many forced warms the lifetime allows; `pi warming` notes for `at risk`, `silent since` and `not needed` states; the `file` row only when the settings file exists.
 - **After each forced warm:** `Cache warmed for 2 subagents: $0.004, read 99% (3 warms, $0.012 so far)`. This line is skipped when pi's own `notices.cacheWarming` is on, because pi then prints `Cache warmed (extension override): $…` itself.
 - **At the wake-up turn:** `Cache kept warm: 3 warms $0.012, read 97% from cache, avoided ≈ $0.620 miss`. If the turn still missed, the line says so. After a smart-saving stop the line is dropped on a miss, because that miss was expected and already announced.
 - **When forcing stops early** (cap, pi's limit, unconfirmed, off; not with `notices off`): `Cache warming stopped: …, spent $…`.
+- **When pi's warmer stays silent** through the time its first refresh was due (see below): `pi's cache warmer went silent …` naming what the context holds. The status shows `at risk` from the run end on. After a miss that the silence explains, one line follows pi's own `Cache miss after …` notice.
 
 All of these use `ctx.ui.notify` and `setStatus`. A custom message would enter the LLM context and break the very cache this extension keeps.
+
+## When pi's warmer stops silently
+
+pi's idle warmer stops without telling anyone ([earendil-works/pi#10956](https://github.com/earendil-works/pi/issues/10956)). Two conditions together do it:
+
+1. any loaded extension handles `turn_end` — pi-subagents always does, its watchdog registers one at load, feature on or off;
+2. the context holds a custom message, a compaction or a branch summary — pi-subagents puts a `subagent-notify` message into the context at the first wake-up, so this holds from the first wait on.
+
+pi rebuilds the context after every turn when a `turn_end` handler exists, the rebuilt custom messages are new objects, and pi's warmer compares message objects by identity. The comparison fails, the warmer stops, and it stops before the event this extension answers — so no answer can revive it. On such a release, idle warming while subagents wait works only for the first wait of a session. This extension detects that, names the cause, and tells you the fixes; it cannot restore warming.
+
+The fixes, in order:
+
+1. **`PI_CACHE_RETENTION=long`** — a 1-hour (OpenAI: 24-hour) cache, so waits under an hour stop missing with no warmer at all. Each cache write costs 2× input instead of 1.25×. Check that your gateway honours it: run one turn with it set and look for `cacheWrite1h > 0` in the last assistant's usage (visible in the session file).
+2. **Upgrade pi** once a release closes #10956.
+
+The detectors are careful not to cry wolf: with the long tier pi by design never warms idle waits (its first refresh would come at 54 minutes, past its own 30-minute idle limit), so nothing is reported; the run-end warning is certain only when pi-subagents was detected; and any warming decision arriving while a risk is armed proves pi's warmer alive and silences the diagnostics for the session — a pi update that fixes #10956 turns them off by itself.
 
 ## Providers
 

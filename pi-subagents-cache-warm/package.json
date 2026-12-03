@@ -1,6 +1,6 @@
 {
 	"name": "pi-subagents-cache-warm",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "pi-subagents companion: keeps the main pi agent's prompt cache warm while async pi-subagents run, by steering pi's built-in cache warmer.",
 	"license": "Apache-2.0",
 	"author": "Daniel Blei",

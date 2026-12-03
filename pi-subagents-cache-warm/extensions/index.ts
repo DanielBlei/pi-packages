@@ -21,6 +21,7 @@
 //                        [subagents|on|off] [cap <1-30>|cap max] [notices all|summary|off] [smart on|off]
 //   /subagents-cache-warm-config   the settings panel
 
+import { existsSync } from "node:fs"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import {
 	applyEnv,
@@ -45,32 +46,41 @@ import {
 	describeNotices,
 	describeSmartSaving,
 	formatKeptWarm,
+	formatMissCause,
 	formatNoLifetime,
 	formatStatus,
 	formatStatusLine,
 	formatStopped,
 	formatTooCostly,
 	formatWarmed,
+	formatWarmerDead,
 	PLAIN,
 	type StopReason,
 	type Style,
 	type Warmability,
 } from "./notices.ts"
 import {
+	cacheExpiresAt,
+	capReached,
 	CONFIRM_RATIO,
+	contextCustomEntries,
 	cost,
 	decide,
 	effectiveDeadline,
+	lastCacheTouch,
 	lastPromptTokens,
 	MAX_MISSING_WARMS,
+	missedCache,
 	PI_IDLE_LIMIT_MS,
+	piWarmsAtLifetime,
 	promptTokens,
 	readRatio,
+	SILENCE_SLACK_MS,
+	WARM_DELAY_MS,
 	type EntryLike,
 	type UsageLike,
 	warmConfirmed,
 	warmsSinceLastRequest,
-	capReached,
 } from "./policy.ts"
 import { type PanelResult, type PanelRow, settingsPanel } from "./panel.ts"
 import { SubagentTracker } from "./subagents.ts"
@@ -123,14 +133,26 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	let checkTimer: ReturnType<typeof setTimeout> | undefined
 	let watchdog: ReturnType<typeof setTimeout> | undefined
 	let jobsTimer: ReturnType<typeof setTimeout> | undefined
+	let silenceTimer: ReturnType<typeof setTimeout> | undefined
+	/** When pi last asked for a warming decision; undefined before the first. */
+	let lastDecisionAt: number | undefined
+	/** Context entries whose re-projection kills pi's warmer, set while the risk stands. */
+	let atRiskCount: number | undefined
+	let silentSinceAt: number | undefined
+	/** An armed risk or a confirmed silence not yet explained at a miss. */
+	let idleRisk = false
+	/** pi asked for a decision while a risk was armed: its warmer is alive, so it stays alive for the session. */
+	let warmerHealthy = false
 
 	const clearTimers = () => {
 		if (checkTimer) clearTimeout(checkTimer)
 		if (watchdog) clearTimeout(watchdog)
 		if (jobsTimer) clearTimeout(jobsTimer)
+		if (silenceTimer) clearTimeout(silenceTimer)
 		checkTimer = undefined
 		watchdog = undefined
 		jobsTimer = undefined
+		silenceTimer = undefined
 	}
 
 	const piSettings = () => {
@@ -164,13 +186,21 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	}
 
 	const warmability = (ctx: ExtensionContext | undefined): Warmability => {
-		const model = ctx?.model as { provider?: string; id?: string; promptCache?: { short?: number; long?: number } } | undefined
+		const model = ctx?.model as
+			| { provider?: string; id?: string; api?: string; reasoning?: boolean; compat?: { forceAdaptiveThinking?: boolean }; promptCache?: { short?: number; long?: number } }
+			| undefined
 		if (!model?.provider || !model.id) return { state: "no-model" }
 		if (unconfirmed.has(modelKey(model))) return { state: "unconfirmed" }
+		// pi refuses to replay a request whose thinking budget derives from maxTokens
+		// (pi-ai isCacheWarmingReplayable), so it can never warm this model while
+		// thinking is on and the provider needs adaptive thinking forced.
+		if (model.api === "anthropic-messages" && model.reasoning === true && ctx?.thinkingLevel !== "off" && model.compat?.forceAdaptiveThinking !== true) {
+			return { state: "not-replayable" }
+		}
 		const tier = process.env.PI_CACHE_RETENTION === "long" ? "long" : "short"
 		const ttl = model.promptCache?.[tier]
 		if (typeof ttl !== "number" || ttl <= 0) return { state: "no-lifetime", tier }
-		return { state: "warmable", ttlSeconds: ttl }
+		return { state: "warmable", ttlSeconds: ttl, tier }
 	}
 
 	const currentKey = (ctx: ExtensionContext | undefined): string | undefined => {
@@ -179,6 +209,70 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	}
 
 	const deadline = () => (lastRequestAt === undefined ? undefined : effectiveDeadline(lastRequestAt, config.capMinutes))
+
+	/** The session branch, or nothing when the context is stale. */
+	const branchOf = (ctx: ExtensionContext | undefined): EntryLike[] => {
+		try {
+			return ctx?.sessionManager.getBranch() as unknown as EntryLike[]
+		} catch {
+			return []
+		}
+	}
+
+	/** Whether pi-subagents answered or was seen on the bus: it always registers a turn_end handler. */
+	const turnEndHandlerDetected = () => tracker !== undefined && (tracker.rpcAvailable || tracker.cached().source === "events")
+
+	const clearSilenceTimer = () => {
+		if (silenceTimer) clearTimeout(silenceTimer)
+		silenceTimer = undefined
+	}
+
+	/** Forget the dead-warmer risk entirely: the context or the model changed, or pi's run legitimately ended. */
+	const clearIdleRisk = () => {
+		clearSilenceTimer()
+		atRiskCount = undefined
+		silentSinceAt = undefined
+		idleRisk = false
+	}
+
+	/**
+	 * Watch for pi's warmer dying silently (pi#10956): any turn_end handler plus a
+	 * custom message in the context makes pi stop the warmer before it ever asks
+	 * for a decision. Armed at run end and at subagent start while idle; every
+	 * decision re-anchors it, and a legitimate stop clears it.
+	 */
+	const armDeadWarmerWatch = (ctx: ExtensionContext | undefined) => {
+		if (!ctx || config.mode === "off" || silenceTimer !== undefined || atRiskCount !== undefined) return
+		if (warmerHealthy) return
+		const piMode = piSettings().mode
+		if (piMode === "off" || piMode === "streaming") return
+		const ability = warmability(ctx)
+		if (ability.state !== "warmable" || !piWarmsAtLifetime(ability.ttlSeconds)) return
+		if (lastRequestAt === undefined) return
+		if (config.mode === "subagents" && (tracker?.cached().count ?? 0) === 0) return
+		const customs = contextCustomEntries(branchOf(ctx))
+		if (customs.length === 0) return
+		atRiskCount = customs.length
+		idleRisk = true
+		armSilenceTimer(ctx, ability.ttlSeconds)
+	}
+
+	/** The silence timer: fires when pi's next warming decision is overdue. */
+	const armSilenceTimer = (ctx: ExtensionContext, ttlSeconds: number) => {
+		clearSilenceTimer()
+		const delay = WARM_DELAY_MS(ttlSeconds)
+		if (delay === undefined) return
+		const from = Math.max(lastRequestAt ?? 0, lastDecisionAt ?? 0)
+		const wait = from + delay + SILENCE_SLACK_MS - Date.now()
+		silenceTimer = setTimeout(() => {
+			silenceTimer = undefined
+			// While forcing, the armTimers watchdog already reports a dead warmer.
+			if (window.forcing || !idleRisk || silentSinceAt !== undefined) return
+			silentSinceAt = Date.now()
+			notify(lastCtx ?? ctx, formatWarmerDead(contextCustomEntries(branchOf(lastCtx ?? ctx)), currentKey(lastCtx ?? ctx)), "warning")
+		}, Math.max(0, wait))
+		silenceTimer.unref?.()
+	}
 
 	const refreshStatusLine = (ctx: ExtensionContext | undefined) => {
 		const until = deadline()
@@ -293,6 +387,11 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 						? "pi-limit"
 						: "pi-stopped"
 			stopForcing(context, reason)
+			// A run that was forcing and then fell silent without a decision is the
+			// dead warmer itself; name it, but only when the model did not change.
+			if (reason === "pi-stopped" && window.model === currentKey(context)) {
+				notify(context, formatWarmerDead(contextCustomEntries(branchOf(context)), currentKey(context)), "warning")
+			}
 		}, ttlMs + WATCHDOG_GRACE_MS)
 		watchdog.unref?.()
 	}
@@ -305,6 +404,11 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		sessionIds = safeSessionIds(ctx)
 		lastRequestAt = undefined
 		lastMissCost = undefined
+		lastDecisionAt = undefined
+		atRiskCount = undefined
+		silentSinceAt = undefined
+		idleRisk = false
+		warmerHealthy = false
 		window = emptyWindow()
 		unconfirmed.clear()
 		noticedNoLifetime.clear()
@@ -357,6 +461,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 				notify(ctx, `pi-subagents-cache-warm: pi's cacheWarming is "${piMode}", so the cache is not warmed while waiting for subagents. Set it to "idle".`, "warning")
 			}
 		}
+		if (!window.forcing && kind === "started" && lastCtx?.isIdle()) armDeadWarmerWatch(lastCtx)
 		if (!window.forcing) return
 		if (config.mode === "subagents" && (tracker?.cached().count ?? 0) === 0) stopForcing(ctx, "no-subagents")
 		else refreshStatusLine(ctx)
@@ -373,12 +478,33 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 
 	pi.on("model_select", (_event, ctx) => {
 		lastCtx = ctx
+		clearIdleRisk()
+	})
+
+	// The context legitimately changed: pi's warmer restarts from the next request.
+	pi.on("session_tree", () => {
+		clearIdleRisk()
+	})
+
+	pi.on("session_compact", () => {
+		clearIdleRisk()
+	})
+
+	// The run settled: the next idle wait is what the dead-warmer watch guards.
+	// agent_end is a plain event, not a boundary hook, so handling it cannot
+	// itself trigger the re-projection that kills pi's warmer.
+	pi.on("agent_end", (_event, ctx) => {
+		lastCtx = ctx
+		armDeadWarmerWatch(ctx)
 	})
 
 	// One turn is one real provider request of the main agent; warms are not
 	// turns. pi anchors its idle limit on the request start, so do we.
 	pi.on("turn_start", (_event, ctx) => {
 		lastCtx = ctx
+		// The new request restarts pi's warmer; the risk state stays until this
+		// turn's message_end has checked for a cache miss it would explain.
+		clearSilenceTimer()
 		// Count the last warms now: once this turn's assistant entry exists they
 		// are no longer "since the last request".
 		// A warm still in flight is aborted by this request, so its missing entry
@@ -421,6 +547,10 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 				)
 			}
 		}
+		// A miss this turn, after a wait we believed was doomed: name the cause once,
+		// right after pi's own "Cache miss after …" line.
+		if (idleRisk && message.usage && missedCache(branchOf(ctx), message.usage)) notify(ctx, formatMissCause())
+		clearIdleRisk()
 		clearTimers()
 		setStatus(ctx, undefined)
 		windowGen += 1
@@ -428,7 +558,14 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	})
 
 	pi.on("cache_warming_decision", async (event, ctx) => {
+		lastDecisionAt = Date.now()
 		lastCtx = ctx
+		// A decision at all means pi's warmer is alive. When a fix for pi#10956
+		// ships, this is what silences every dead-warmer diagnostic for good.
+		if (idleRisk) {
+			warmerHealthy = true
+			clearIdleRisk()
+		}
 		lastMissCost = event.missCost
 		checkWarms(ctx, true, true)
 		const asked = tracker
@@ -496,6 +633,9 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	const statusText = async (ctx: ExtensionContext, style: Style): Promise<string> => {
 		const active = tracker ? await tracker.active() : { count: 0, source: "unknown" as const }
 		const settings = piSettings()
+		const ability = warmability(ctx)
+		const touch = lastCacheTouch(branchOf(ctx), currentKey(ctx))
+		const ttl = ability.state === "warmable" ? ability.ttlSeconds : undefined
 		return formatStatus(
 			{
 				config,
@@ -503,7 +643,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 				piMode: settings.mode,
 				piNotices: settings.notices,
 				modelKey: currentKey(ctx),
-				warmability: warmability(ctx),
+				warmability: ability,
 				active: active.count,
 				source: active.source,
 				forcing: window.forcing,
@@ -511,6 +651,14 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 				total: window.total,
 				deadline: deadline(),
 				file: configPath(),
+				fileExists: existsSync(configPath()),
+				cacheTier: ability.state === "warmable" ? ability.tier : undefined,
+				cacheTtlSeconds: ttl,
+				cacheExpiresAt: touch.at !== undefined && ttl !== undefined ? cacheExpiresAt(touch.at, ttl) : undefined,
+				cacheOtherModel: touch.otherModel,
+				atRisk: atRiskCount,
+				atRiskCertain: turnEndHandlerDetected(),
+				silentSince: silentSinceAt,
 			},
 			style,
 		)
