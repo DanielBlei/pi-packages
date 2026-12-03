@@ -64,7 +64,24 @@ function isNeverByName(name: string): boolean {
 }
 
 /** Words that mark a name as one that probably changes data. */
-const WRITE_WORDS = new Set(["delete", "remove", "drop", "destroy", "purge", "write", "create", "update", "set", "put", "post", "send", "exec", "execute", "run", "kill"]);
+const WRITE_WORDS = new Set([
+	"delete",
+	"remove",
+	"drop",
+	"destroy",
+	"purge",
+	"write",
+	"create",
+	"update",
+	"set",
+	"put",
+	"post",
+	"send",
+	"exec",
+	"execute",
+	"run",
+	"kill",
+]);
 
 /** The words of a tool name: split on `_`, `-`, `.`, `:` and camel case, lowercase. */
 export function nameWords(name: string): string[] {

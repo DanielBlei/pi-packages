@@ -49,9 +49,7 @@ export async function createRtkRewriter(pi: ExtensionAPI): Promise<CommandRewrit
 	return {
 		async rewrite(command: string, signal?: AbortSignal): Promise<string | null> {
 			if (command.trim() === "" || command.startsWith("rtk ")) return null;
-			const result = await pi
-				.exec("rtk", ["rewrite", command], { timeout: REWRITE_TIMEOUT_MS, signal })
-				.catch(() => undefined);
+			const result = await pi.exec("rtk", ["rewrite", command], { timeout: REWRITE_TIMEOUT_MS, signal }).catch(() => undefined);
 			if (result === undefined || result.killed) return null;
 			if (result.code !== 0 && result.code !== 3) return null;
 			return result.stdout.trim() || null;

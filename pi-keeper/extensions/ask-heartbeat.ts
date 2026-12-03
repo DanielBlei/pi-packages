@@ -46,7 +46,15 @@ export function removeHeartbeat(dir: string): void {
 export function heartbeatFresh(dir: string, pid: number, now: number, options: MailboxOptions = {}): boolean {
 	try {
 		const value = readJsonFile(heartbeatFile(dir), MAX_HEARTBEAT_BYTES, options.uid) as { v?: unknown; pid?: unknown; at?: unknown } | null;
-		if (value === null || typeof value !== "object" || value.v !== 1 || value.pid !== pid || typeof value.at !== "number" || !Number.isFinite(value.at)) return false;
+		if (
+			value === null ||
+			typeof value !== "object" ||
+			value.v !== 1 ||
+			value.pid !== pid ||
+			typeof value.at !== "number" ||
+			!Number.isFinite(value.at)
+		)
+			return false;
 		// a little clock skew is fine; a note from the future is not a fresh one
 		return value.at - now < MAX_AHEAD_MS && now - value.at < HEARTBEAT_STALE_MS;
 	} catch {

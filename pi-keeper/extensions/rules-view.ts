@@ -85,17 +85,35 @@ export function renderRulesList(theme: RulesTheme, rows: readonly RulesRow[], se
 	for (const [index, row] of rows.entries()) {
 		const cursor = index === selected ? theme.fg("accent", "> ") : "  ";
 		if (row.kind === "untrusted") {
-			out.push(...wrapLine(`${cursor}${theme.fg("warning", baseName(sanitizeForTerminal(row.file)))}${sep}${theme.fg("warning", "needs review")}${sep}${theme.fg("text", "a project rule file; asked on the next prompt")}`, width, "    "));
+			out.push(
+				...wrapLine(
+					`${cursor}${theme.fg("warning", baseName(sanitizeForTerminal(row.file)))}${sep}${theme.fg("warning", "needs review")}${sep}${theme.fg("text", "a project rule file; asked on the next prompt")}`,
+					width,
+					"    ",
+				),
+			);
 			continue;
 		}
 		if (row.kind === "problem") {
-			out.push(...wrapLine(`${cursor}${theme.fg("error", baseName(sanitizeForTerminal(row.file)))}${sep}${theme.fg("error", "skipped")}${sep}${theme.fg("text", sanitizeForTerminal(row.problem))}`, width, "    "));
+			out.push(
+				...wrapLine(
+					`${cursor}${theme.fg("error", baseName(sanitizeForTerminal(row.file)))}${sep}${theme.fg("error", "skipped")}${sep}${theme.fg("text", sanitizeForTerminal(row.problem))}`,
+					width,
+					"    ",
+				),
+			);
 			continue;
 		}
 		const name = theme.bold(theme.fg(index === selected ? "accent" : "mdLink", sanitizeForTerminal(row.rule.name)));
 		const source = row.rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project");
 		const fires = theme.fg(row.fired || row.count > 0 ? "success" : "muted", fireText(row.count, row.fired));
-		out.push(...wrapLine(`${cursor}${name}${sep}${source}${sep}${fires}${sep}${theme.fg("text", sanitizeForTerminal(row.rule.description))}`, width, "    "));
+		out.push(
+			...wrapLine(
+				`${cursor}${name}${sep}${source}${sep}${fires}${sep}${theme.fg("text", sanitizeForTerminal(row.rule.description))}`,
+				width,
+				"    ",
+			),
+		);
 	}
 	return out;
 }
@@ -103,7 +121,10 @@ export function renderRulesList(theme: RulesTheme, rows: readonly RulesRow[], se
 /** One rule in full: where it lives, what makes it fire, and what it says. */
 export function renderRuleDetail(theme: RulesTheme, rule: RulebookRule, fired: boolean, width: number, count = 0): string[] {
 	const lines: string[] = [
-		...wrapLine(`${theme.bold(theme.fg("accent", sanitizeForTerminal(rule.name)))}${theme.fg("dim", SEP)}${rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project")}${theme.fg("dim", SEP)}${theme.fg(fired || count > 0 ? "success" : "muted", fireText(count, fired))}`, width),
+		...wrapLine(
+			`${theme.bold(theme.fg("accent", sanitizeForTerminal(rule.name)))}${theme.fg("dim", SEP)}${rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project")}${theme.fg("dim", SEP)}${theme.fg(fired || count > 0 ? "success" : "muted", fireText(count, fired))}`,
+			width,
+		),
 		...wrapLine(theme.fg("text", sanitizeForTerminal(rule.description)), width),
 		"",
 		...wrapLine(theme.fg("dim", "condition"), width),
@@ -112,19 +133,25 @@ export function renderRuleDetail(theme: RulesTheme, rule: RulebookRule, fired: b
 		...wrapLine(theme.fg("dim", sanitizeForTerminal(rule.file)), width, "  "),
 		"",
 	];
-	for (const line of sanitizeForTerminal(rule.body).split("\n")) lines.push(...(line === "" ? [""] : wrapLine(theme.fg("text", line), width)));
+	for (const line of sanitizeForTerminal(rule.body).split("\n"))
+		lines.push(...(line === "" ? [""] : wrapLine(theme.fg("text", line), width)));
 	return lines;
 }
 
 /** The whole screen for one render: header, list, footer. */
 function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: number, width: number): string[] {
 	const header = `${theme.bold(theme.fg("text", "Rulebook rules"))}${theme.fg("dim", " · behaviour rules that fire on the model's answer; permission rules are /permissions")}`;
-	const body = rows.length === 0
-		? [theme.fg("text", "No rulebook rules yet."), theme.fg("dim", "Put one .md file per rule in ~/.pi/agent/pi-keeper/rules/ (all projects) or <project>/.pi/rules/ (one project).")]
-		: renderRulesList(theme, rows, selected, width);
-	const footer = rows.length === 0
-		? theme.fg("dim", "  Esc close")
-		: theme.fg("dim", "  ↑↓ select · Enter shows the rule · Esc close");
+	const body =
+		rows.length === 0
+			? [
+					theme.fg("text", "No rulebook rules yet."),
+					theme.fg(
+						"dim",
+						"Put one .md file per rule in ~/.pi/agent/pi-keeper/rules/ (all projects) or <project>/.pi/rules/ (one project).",
+					),
+				]
+			: renderRulesList(theme, rows, selected, width);
+	const footer = rows.length === 0 ? theme.fg("dim", "  Esc close") : theme.fg("dim", "  ↑↓ select · Enter shows the rule · Esc close");
 	return [...wrapLine(header, width), "", ...body.flatMap((line) => wrapLine(line, width, "  ")), "", ...wrapLine(footer, width)];
 }
 
@@ -136,7 +163,9 @@ export function rulesText(input: RulesViewInput): string {
 		else if (row.kind === "problem") lines.push(`  ${baseName(row.file)} · skipped: ${row.problem}`);
 		else lines.push(`  ${row.rule.name} · ${row.rule.kind} · ${fireText(row.count, row.fired)} · ${row.rule.description}`);
 	}
-	lines.push("A fired rule sends one hidden correction and shows a card. Sources: ~/.pi/agent/pi-keeper/rules/ and .pi/rules/. /rules <name> shows one.");
+	lines.push(
+		"A fired rule sends one hidden correction and shows a card. Sources: ~/.pi/agent/pi-keeper/rules/ and .pi/rules/. /rules <name> shows one.",
+	);
 	return lines.join("\n");
 }
 
@@ -147,47 +176,56 @@ export function rulesText(input: RulesViewInput): string {
 export async function rulesPanel(ctx: ExtensionContext, input: RulesViewInput): Promise<void> {
 	if (ctx.mode !== "tui") return;
 	const rows = rulesRows(input);
-	await withDialogLock(() => ctx.ui.custom<void>((_tui, piTheme, _keybindings, finish) => {
-		const theme = piTheme as unknown as RulesTheme;
-		const selectable = (index: number): number => {
-			// only rules open; a status row is informational
-			if (rows[index]?.kind === "rule") return index;
-			const nextRule = rows.findIndex((row) => row.kind === "rule");
-			return nextRule === -1 ? 0 : nextRule;
-		};
-		let selected = selectable(0);
-		let detail: RulebookRule | undefined;
+	await withDialogLock(() =>
+		ctx.ui.custom<void>((_tui, piTheme, _keybindings, finish) => {
+			const theme = piTheme as unknown as RulesTheme;
+			const selectable = (index: number): number => {
+				// only rules open; a status row is informational
+				if (rows[index]?.kind === "rule") return index;
+				const nextRule = rows.findIndex((row) => row.kind === "rule");
+				return nextRule === -1 ? 0 : nextRule;
+			};
+			let selected = selectable(0);
+			let detail: RulebookRule | undefined;
 
-		return {
-			render(width: number): string[] {
-				if (detail !== undefined) {
-					const fired = input.fired.has(detail.name);
-					return [...renderRuleDetail(theme, detail, fired, width, input.lifetime?.get(detail.name) ?? 0), "", ...wrapLine(theme.fg("dim", "  Esc back · Esc again closes"), width)];
-				}
-				return listScreen(theme, rows, selected, width);
-			},
-			invalidate(): void {},
-			handleInput(data: string): void {
-				if (detail !== undefined) {
-					if (matchesKey(data, Key.escape)) detail = undefined;
-					return;
-				}
-				if (matchesKey(data, Key.escape) || data === "q") return finish();
-				if (matchesKey(data, Key.up) || data === "k") {
-					const previous = rows.slice(0, selected).map((row) => row.kind).lastIndexOf("rule");
-					selected = previous === -1 ? selected : previous;
-					return;
-				}
-				if (matchesKey(data, Key.down) || data === "j") {
-					const next = rows.findIndex((row, index) => index > selected && row.kind === "rule");
-					selected = next === -1 ? selected : next;
-					return;
-				}
-				if (matchesKey(data, Key.enter)) {
-					const row = rows[selected];
-					if (row?.kind === "rule") detail = row.rule;
-				}
-			},
-		} satisfies Component;
-	}));
+			return {
+				render(width: number): string[] {
+					if (detail !== undefined) {
+						const fired = input.fired.has(detail.name);
+						return [
+							...renderRuleDetail(theme, detail, fired, width, input.lifetime?.get(detail.name) ?? 0),
+							"",
+							...wrapLine(theme.fg("dim", "  Esc back · Esc again closes"), width),
+						];
+					}
+					return listScreen(theme, rows, selected, width);
+				},
+				invalidate(): void {},
+				handleInput(data: string): void {
+					if (detail !== undefined) {
+						if (matchesKey(data, Key.escape)) detail = undefined;
+						return;
+					}
+					if (matchesKey(data, Key.escape) || data === "q") return finish();
+					if (matchesKey(data, Key.up) || data === "k") {
+						const previous = rows
+							.slice(0, selected)
+							.map((row) => row.kind)
+							.lastIndexOf("rule");
+						selected = previous === -1 ? selected : previous;
+						return;
+					}
+					if (matchesKey(data, Key.down) || data === "j") {
+						const next = rows.findIndex((row, index) => index > selected && row.kind === "rule");
+						selected = next === -1 ? selected : next;
+						return;
+					}
+					if (matchesKey(data, Key.enter)) {
+						const row = rows[selected];
+						if (row?.kind === "rule") detail = row.rule;
+					}
+				},
+			} satisfies Component;
+		}),
+	);
 }

@@ -16,7 +16,9 @@ import { makeSandbox, restoreBell, startPi, type Harness } from "../tests/mocks/
 const MODES = ["default", "auto", "plan"] as const;
 
 function row(label: string, text: string, note: string): void {
-	console.log(`  ${label.padEnd(26)} ${String(text.length).padStart(6)} chars  ${String(estimateTokens(text)).padStart(5)} tokens (est.)  ${note}`);
+	console.log(
+		`  ${label.padEnd(26)} ${String(text.length).padStart(6)} chars  ${String(estimateTokens(text)).padStart(5)} tokens (est.)  ${note}`,
+	);
 }
 
 /** The text pi sends for `mode`: the part in the system prompt, and the mode message in the conversation. */
@@ -38,7 +40,16 @@ async function measure(mode: (typeof MODES)[number]): Promise<{ system: string; 
 }
 
 /** A rule as the file parser would hand it over, to render the real warning text at two sizes. */
-const rule = (body: string): RulebookRule => ({ name: "no-claims", kind: "user", file: "/rules/no-claims.md", description: "Do not claim that tests pass when they did not run.", condition: "(?i)\\ball tests pass\\b", pattern: /\ball tests pass\b/i, body, hash: "" });
+const rule = (body: string): RulebookRule => ({
+	name: "no-claims",
+	kind: "user",
+	file: "/rules/no-claims.md",
+	description: "Do not claim that tests pass when they did not run.",
+	condition: "(?i)\\ball tests pass\\b",
+	pattern: /\ball tests pass\b/i,
+	body,
+	hash: "",
+});
 
 console.log("Prompt weight of pi-keeper (characters, and a chars/4 estimate: the same rule pi uses)");
 console.log(`  read-only tools allowed by default: ${DEFAULT_READ_ONLY_TOOLS.length}`);
@@ -50,7 +61,11 @@ console.log("  On a mode switch — one hidden conversation message (plus the us
 for (const mode of MODES) row(`${mode} mode message`, (await measure(mode)).block, "no user rules, no session grants");
 console.log("");
 console.log("  Only when a rule fires — one hidden message, at most once per rule per session:");
-row("warning, one short rule", correctionText([rule("Do not say \"it should work\". Run it and quote the output.")]), "typical rule");
+row("warning, one short rule", correctionText([rule('Do not say "it should work". Run it and quote the output.')]), "typical rule");
 row("warning, body at the cap", correctionText([rule("x".repeat(RULE_BODY_CAP))]), `RULE_BODY_CAP = ${RULE_BODY_CAP} chars per rule`);
-row("warning, two rules at the cap", correctionText([rule("x".repeat(RULE_BODY_CAP)), rule("y".repeat(RULE_BODY_CAP))]), `whole message capped at RULE_TEXT_CAP = ${RULE_TEXT_CAP}`);
+row(
+	"warning, two rules at the cap",
+	correctionText([rule("x".repeat(RULE_BODY_CAP)), rule("y".repeat(RULE_BODY_CAP))]),
+	`whole message capped at RULE_TEXT_CAP = ${RULE_TEXT_CAP}`,
+);
 restoreBell();

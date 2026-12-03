@@ -14,7 +14,17 @@
 
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Input, Key, Markdown, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type MarkdownTheme } from "@earendil-works/pi-tui";
+import {
+	Input,
+	Key,
+	Markdown,
+	matchesKey,
+	truncateToWidth,
+	visibleWidth,
+	wrapTextWithAnsi,
+	type Component,
+	type MarkdownTheme,
+} from "@earendil-works/pi-tui";
 import { withDialogLock } from "./dialog-lock.ts";
 import { paintShellLines, styleTitleLine, wantsShellHighlight } from "./dialog.ts";
 import { MODES } from "./modes.ts";
@@ -43,7 +53,8 @@ const OUTCOMES: readonly string[] = ["pending", "approved", "kept-planning", "re
 export function asPlanDetails(details: unknown): PlanDetails | undefined {
 	if (typeof details !== "object" || details === null) return undefined;
 	const d = details as Record<string, unknown>;
-	if (typeof d.plan !== "string" || typeof d.planFile !== "string" || typeof d.outcome !== "string" || !OUTCOMES.includes(d.outcome)) return undefined;
+	if (typeof d.plan !== "string" || typeof d.planFile !== "string" || typeof d.outcome !== "string" || !OUTCOMES.includes(d.outcome))
+		return undefined;
 	return details as PlanDetails;
 }
 
@@ -63,7 +74,9 @@ export function planHeaderText(details: PlanDetails): string {
 			return `● Plan approved · ${mode}${details.feedback === undefined ? "" : " · + feedback"}${edited}`;
 		}
 		case "kept-planning": {
-			const feedback = sanitizeForTerminal(details.feedback ?? "").replace(/\s+/g, " ").trim();
+			const feedback = sanitizeForTerminal(details.feedback ?? "")
+				.replace(/\s+/g, " ")
+				.trim();
 			const shown = feedback.length > HEADER_FEEDBACK_LIMIT ? `${feedback.slice(0, HEADER_FEEDBACK_LIMIT)}…` : feedback;
 			return `● Kept planning: "${shown}"${edited}`;
 		}
@@ -303,7 +316,10 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 				if (selector.notice !== undefined) lines.push(truncateToWidth(` ${theme.fg("success", selector.notice)}`, w), "");
 				lines.push(...rows, truncateToWidth(lead + field, w, ""));
 				if (fieldFocused) {
-					const hint = feedback() === "" ? "type a note, then shift+tab approves (approving each edit) with it; enter sends it as feedback" : "shift+tab: approve (approving each edit) with this note · enter: send as feedback";
+					const hint =
+						feedback() === ""
+							? "type a note, then shift+tab approves (approving each edit) with it; enter sends it as feedback"
+							: "shift+tab: approve (approving each edit) with this note · enter: send as feedback";
 					lines.push(truncateToWidth(`     ${theme.fg("dim", hint)}`, w));
 				}
 				const hints = " ↑↓ select · enter confirm · shift+tab approve with note · ctrl+g edit plan · esc reject";

@@ -78,7 +78,8 @@ export function excludeExitPlanMode(agentDir: string): string | undefined {
 	let settings: Record<string, unknown> = {};
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return `${path} does not hold a JSON object; fix it by hand`;
+		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+			return `${path} does not hold a JSON object; fix it by hand`;
 		settings = parsed as Record<string, unknown>;
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;

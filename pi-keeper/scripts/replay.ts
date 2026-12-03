@@ -56,7 +56,13 @@ function decisionApi(api: Api) {
 
 async function loadTree(tree: string): Promise<Api> {
 	const load = (name: string) => import(pathToFileURL(join(resolve(tree), "extensions", `${name}.ts`)).href);
-	const [rules, modes, utils, projectRules, telemetry] = await Promise.all([load("rules"), load("modes"), load("utils"), load("project-rules"), load("telemetry")]);
+	const [rules, modes, utils, projectRules, telemetry] = await Promise.all([
+		load("rules"),
+		load("modes"),
+		load("utils"),
+		load("project-rules"),
+		load("telemetry"),
+	]);
 	return { rules, modes, utils, projectRules, telemetry };
 }
 
@@ -108,7 +114,11 @@ function readJsonl(path: string): Rec[] {
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
-	return content.map((block) => (block !== null && typeof block === "object" && (block as Rec).type === "text" ? String((block as Rec).text ?? "") : "")).join("\n");
+	return content
+		.map((block) =>
+			block !== null && typeof block === "object" && (block as Rec).type === "text" ? String((block as Rec).text ?? "") : "",
+		)
+		.join("\n");
 }
 
 function loadSession(path: string): Session {
@@ -122,7 +132,8 @@ function loadSession(path: string): Session {
 		} else if (kind === "session_info") {
 			if (typeof entry.name === "string" && entry.name !== "") session.name = entry.name;
 		} else if (kind === "custom") {
-			if (entry.customType === TELEMETRY_TYPE && entry.data !== null && typeof entry.data === "object") session.telemetry.push({ ...(entry.data as Rec), _ts: ts });
+			if (entry.customType === TELEMETRY_TYPE && entry.data !== null && typeof entry.data === "object")
+				session.telemetry.push({ ...(entry.data as Rec), _ts: ts });
 		} else if (kind === "custom_message") {
 			session.texts.push(textOf(entry.content));
 		} else if (kind === "message") {
@@ -133,7 +144,12 @@ function loadSession(path: string): Session {
 					if (block === null || typeof block !== "object" || block.type !== "toolCall") continue;
 					const args = block.arguments !== null && typeof block.arguments === "object" ? (block.arguments as Rec) : {};
 					const id = String(block.id ?? "");
-					session.calls.set(id, { id, tool: String(block.name ?? "?"), command: typeof args.command === "string" ? args.command : undefined, ts });
+					session.calls.set(id, {
+						id,
+						tool: String(block.name ?? "?"),
+						command: typeof args.command === "string" ? args.command : undefined,
+						ts,
+					});
 				}
 			}
 		}
@@ -147,8 +163,14 @@ function parseTranscript(path: string): Call[] {
 	for (const record of readJsonl(path)) {
 		if (record.recordType !== "tool_start") continue;
 		const payload = record.argsPayload !== null && typeof record.argsPayload === "object" ? (record.argsPayload as Rec) : {};
-		const command = typeof payload.command === "string" ? payload.command : typeof record.argsPreview === "string" ? record.argsPreview : undefined;
-		calls.push({ id: String(record.toolCallId ?? ""), tool: String(record.toolName ?? "?"), command, ts: parseTs(record.ts ?? record.timestamp) });
+		const command =
+			typeof payload.command === "string" ? payload.command : typeof record.argsPreview === "string" ? record.argsPreview : undefined;
+		calls.push({
+			id: String(record.toolCallId ?? ""),
+			tool: String(record.toolName ?? "?"),
+			command,
+			ts: parseTs(record.ts ?? record.timestamp),
+		});
 	}
 	return calls;
 }
@@ -178,7 +200,8 @@ function loadChildren(parent: Session): ChildRun[] {
 		if (!file.endsWith("_meta.json")) continue;
 		try {
 			const meta = JSON.parse(readFileSync(join(artifacts, file), "utf8")) as Rec;
-			if (meta !== null && typeof meta === "object" && String(meta.parentSessionId ?? "") === parent.id && String(meta.runId ?? "") !== "") metas.set(String(meta.runId), meta);
+			if (meta !== null && typeof meta === "object" && String(meta.parentSessionId ?? "") === parent.id && String(meta.runId ?? "") !== "")
+				metas.set(String(meta.runId), meta);
 		} catch {
 			// unreadable meta: not ours
 		}
@@ -300,7 +323,19 @@ interface Grant {
 }
 
 function mergeGrants(grants: readonly Grant[]): SessionGrants {
-	const all: SessionGrants = { prefixes: [], exact: [], verbatim: [], edits: false, outsideReads: false, readDirs: [], runDirs: [], gitRepos: [], secretCalls: [], loopGlobs: false, pythonWhile: false };
+	const all: SessionGrants = {
+		prefixes: [],
+		exact: [],
+		verbatim: [],
+		edits: false,
+		outsideReads: false,
+		readDirs: [],
+		runDirs: [],
+		gitRepos: [],
+		secretCalls: [],
+		loopGlobs: false,
+		pythonWhile: false,
+	};
 	for (const { add } of grants) {
 		all.prefixes.push(...(add.prefixes ?? []));
 		all.exact.push(...(add.exact ?? []));
@@ -352,11 +387,20 @@ function grantOf(row: Rec, call: Answered | undefined, api: Api): Partial<Sessio
 		case "secret-call": {
 			const mode = String(row.mode);
 			if (call === undefined || !MODE_NAMES.includes(mode) || api.rules.secretCallKey === undefined) return undefined;
-			return { secretCalls: [api.rules.secretCallKey(api.modes.MODES[mode as ModeName].permissions, { toolName: "bash", input: { command: call.command } }, call.cwd)] };
+			return {
+				secretCalls: [
+					api.rules.secretCallKey(
+						api.modes.MODES[mode as ModeName].permissions,
+						{ toolName: "bash", input: { command: call.command } },
+						call.cwd,
+					),
+				],
+			};
 		}
 		case "exact": {
 			if (call === undefined) return undefined;
-			if (grant.tokens !== true) return api.rules.verbatimKey === undefined ? undefined : { verbatim: [api.rules.verbatimKey(call.command)] };
+			if (grant.tokens !== true)
+				return api.rules.verbatimKey === undefined ? undefined : { verbatim: [api.rules.verbatimKey(call.command)] };
 			const tokens = api.utils.exactRuleTokens?.(call.command, { cwd: call.cwd, scratchDir: call.scratch });
 			return tokens === undefined ? undefined : { exact: [tokens] };
 		}
@@ -375,7 +419,10 @@ function recordedOf(rows: readonly Rec[]): Recorded {
 		else if (row.phase === "choice") choice = row;
 	}
 	const base = decide ?? choice;
-	const out: Recorded = { action: decide !== undefined ? String(decide.action) : "ask", matcher: typeof base?.matcher === "string" ? base.matcher : null };
+	const out: Recorded = {
+		action: decide !== undefined ? String(decide.action) : "ask",
+		matcher: typeof base?.matcher === "string" ? base.matcher : null,
+	};
 	if (choice !== undefined) {
 		out.choice = typeof choice.choice === "string" ? choice.choice : null;
 		if (typeof choice.waitMs === "number") out.waitMs = choice.waitMs;
@@ -421,11 +468,14 @@ function collect(parentPath: string, tree: Api): Collected {
 	// the bash call behind each id a choice row can name (background asks are added once paired)
 	const answered = new Map<string, Answered>();
 	const noteCalls = (session: Session, scratch: string | undefined) => {
-		for (const [id, call] of session.calls) if (call.tool === "bash" && call.command !== undefined) answered.set(id, { command: call.command, cwd: session.cwd, scratch });
+		for (const [id, call] of session.calls)
+			if (call.tool === "bash" && call.command !== undefined) answered.set(id, { command: call.command, cwd: session.cwd, scratch });
 	};
 	const parentRows = bashRows(parent.telemetry).filter((row) => ["decide", "redecide", "choice"].includes(String(row.phase)));
 	addGrants(parentRows);
-	const parentCommands = [...parent.calls.values()].filter((call) => call.tool === "bash" && call.command !== undefined).map((call) => call.command as string);
+	const parentCommands = [...parent.calls.values()]
+		.filter((call) => call.tool === "bash" && call.command !== undefined)
+		.map((call) => call.command as string);
 	const parentScratch = scratchOf(parent.texts, parentCommands);
 	noteCalls(parent, parentScratch);
 	const byId = groupById(parentRows);
@@ -433,7 +483,17 @@ function collect(parentPath: string, tree: Api): Collected {
 		const call = parent.calls.get(id);
 		if (call === undefined || call.tool !== "bash" || call.command === undefined) continue;
 		const decideRow = rows.find((row) => DECISION_PHASES.has(String(row.phase))) ?? rows[0];
-		out.items.push({ key: `parent:${stem}#${id}`, origin: "parent", mode: String(decideRow.mode), cwd: parent.cwd, scratch: parentScratch, command: call.command, recorded: recordedOf(rows), ts: Number(decideRow._ts), pool });
+		out.items.push({
+			key: `parent:${stem}#${id}`,
+			origin: "parent",
+			mode: String(decideRow.mode),
+			cwd: parent.cwd,
+			scratch: parentScratch,
+			command: call.command,
+			recorded: recordedOf(rows),
+			ts: Number(decideRow._ts),
+			pool,
+		});
 	}
 
 	// foreground children: their own telemetry, plus the parent's choice rows for relayed asks
@@ -441,25 +501,42 @@ function collect(parentPath: string, tree: Api): Collected {
 		if (child.session === undefined) continue;
 		out.sessions++;
 		const session = child.session;
-		const rowsAll = [...bashRows(session.telemetry), ...parentRows.filter((row) => session.calls.has(String(row.toolCallId)))].filter((row) => ["decide", "redecide", "choice"].includes(String(row.phase)));
+		const rowsAll = [...bashRows(session.telemetry), ...parentRows.filter((row) => session.calls.has(String(row.toolCallId)))].filter(
+			(row) => ["decide", "redecide", "choice"].includes(String(row.phase)),
+		);
 		addGrants(rowsAll);
-		const commands = [...session.calls.values()].filter((call) => call.tool === "bash" && call.command !== undefined).map((call) => call.command as string);
+		const commands = [...session.calls.values()]
+			.filter((call) => call.tool === "bash" && call.command !== undefined)
+			.map((call) => call.command as string);
 		const scratch = scratchOf(session.texts, commands);
 		noteCalls(session, scratch);
 		for (const [id, rows] of groupById(rowsAll)) {
 			const call = session.calls.get(id);
 			if (call === undefined || call.tool !== "bash" || call.command === undefined) continue;
 			const decideRow = rows.find((row) => DECISION_PHASES.has(String(row.phase))) ?? rows[0];
-			out.items.push({ key: `fg-child:${child.runId}#${id}`, origin: "fg-child", mode: String(decideRow.mode), cwd: session.cwd, scratch, command: call.command, recorded: recordedOf(rows), ts: Number(decideRow._ts), pool });
+			out.items.push({
+				key: `fg-child:${child.runId}#${id}`,
+				origin: "fg-child",
+				mode: String(decideRow.mode),
+				cwd: session.cwd,
+				scratch,
+				command: call.command,
+				recorded: recordedOf(rows),
+				ts: Number(decideRow._ts),
+				pool,
+			});
 		}
 	}
 
 	// background asks: parent rows keyed by an ask request id that is no tool call of the parent or a foreground child
 	const requests = [...groupById(parentRows)].filter(([id]) => !parent.calls.has(id) && !fgIds.has(id));
 	const remoteModes = new Map<string, string>();
-	for (const row of bashRowsAll(parent.telemetry)) if (row.phase === "remote-mode") remoteModes.set(String(row.toolCallId), String(row.claimed ?? ""));
+	for (const row of bashRowsAll(parent.telemetry))
+		if (row.phase === "remote-mode") remoteModes.set(String(row.toolCallId), String(row.claimed ?? ""));
 	const bg = children.filter((child) => child.source === "transcript");
-	const candidates = bg.flatMap((child) => (child.calls ?? []).filter((call) => call.tool === "bash" && call.command !== undefined).map((call) => ({ child, call })));
+	const candidates = bg.flatMap((child) =>
+		(child.calls ?? []).filter((call) => call.tool === "bash" && call.command !== undefined).map((call) => ({ child, call })),
+	);
 	const requestsPerTarget = new Map<string, number>();
 	for (const [, rows] of requests) {
 		const target = String(rows.find((row) => typeof row.target === "string")?.target ?? "");
@@ -468,7 +545,9 @@ function collect(parentPath: string, tree: Api): Collected {
 	for (const [id, rows] of requests) {
 		const target = String(rows.find((row) => typeof row.target === "string")?.target ?? "");
 		const key = `bg-child:#${id}`;
-		const hits = candidates.filter(({ call }) => targetMatches(tree.telemetry.targetOf({ toolName: "bash", input: { command: call.command as string } }), target));
+		const hits = candidates.filter(({ call }) =>
+			targetMatches(tree.telemetry.targetOf({ toolName: "bash", input: { command: call.command as string } }), target),
+		);
 		if (hits.length === 0) {
 			out.problems.push({ kind: "missing", key });
 			continue;
@@ -481,9 +560,14 @@ function collect(parentPath: string, tree: Api): Collected {
 		const decideRow = rows.find((row) => DECISION_PHASES.has(String(row.phase))) ?? rows[0];
 		const childCommands = (child.calls ?? []).flatMap((c) => (c.command === undefined ? [] : [c.command]));
 		const claimed = remoteModes.get(id);
-		const childMode = typeof child.meta.mode === "string" ? child.meta.mode : claimed !== undefined && claimed !== "" ? claimed : String(decideRow.mode);
+		const childMode =
+			typeof child.meta.mode === "string" ? child.meta.mode : claimed !== undefined && claimed !== "" ? claimed : String(decideRow.mode);
 		addGrants(rows);
-		answered.set(id, { command: call.command as string, cwd: typeof child.meta.cwd === "string" ? child.meta.cwd : parent.cwd, scratch: scratchOf([], childCommands) });
+		answered.set(id, {
+			command: call.command as string,
+			cwd: typeof child.meta.cwd === "string" ? child.meta.cwd : parent.cwd,
+			scratch: scratchOf([], childCommands),
+		});
 		out.items.push({
 			key: `bg-child:${child.runId}#${id}`,
 			origin: "bg-child",
@@ -525,7 +609,19 @@ function oneLine(text: string, limit = 160): string {
 	return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
 
-function judgeStage(api: Api, project: ReturnType<Api["projectRules"]["compilePermissions"]> | undefined, args: { mode: string; cwd: string; scratch: string | undefined; command: string; child: boolean; agentDir: string; grants: SessionGrants }): Stage | undefined {
+function judgeStage(
+	api: Api,
+	project: ReturnType<Api["projectRules"]["compilePermissions"]> | undefined,
+	args: {
+		mode: string;
+		cwd: string;
+		scratch: string | undefined;
+		command: string;
+		child: boolean;
+		agentDir: string;
+		grants: SessionGrants;
+	},
+): Stage | undefined {
 	if (!MODE_NAMES.includes(args.mode)) return undefined;
 	const mode = api.modes.MODES[args.mode as ModeName];
 	const permissions = project ?? { allow: { prefixes: [], exact: [], verbatim: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [] };
@@ -557,9 +653,10 @@ function judgeStage(api: Api, project: ReturnType<Api["projectRules"]["compilePe
 	const stage: Stage = { action: decision.action, rule: decision.rule?.match ?? "fallback" };
 	if (decision.action === "ask") {
 		try {
-			const lines = api.rules.bashWhy === undefined
-				? api.utils.formatBreakdown(api.utils.approvalBreakdown(args.command, args.cwd, [], args.scratch, permissions.fetchHosts, []))
-				: api.rules.bashWhy(args.command, ctx, []);
+			const lines =
+				api.rules.bashWhy === undefined
+					? api.utils.formatBreakdown(api.utils.approvalBreakdown(args.command, args.cwd, [], args.scratch, permissions.fetchHosts, []))
+					: api.rules.bashWhy(args.command, ctx, []);
 			if (lines.length > 0) stage.why = oneLine(lines[0]);
 		} catch {
 			// the breakdown is explanatory only
@@ -617,10 +714,20 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 		const earlier = item.origin === "parent" ? merged : { ...merged, verbatim: [] };
 		const run = (grants: SessionGrants) => {
 			const base = { mode: item.mode, cwd: item.cwd, scratch: item.scratch, command: item.command, agentDir, grants };
-			if (item.origin !== "bg-child") return { decided: judgeStage(api, project.permissions, { ...base, child: item.origin !== "parent" }), dialog: undefined as boolean | undefined, stages: undefined };
+			if (item.origin !== "bg-child")
+				return {
+					decided: judgeStage(api, project.permissions, { ...base, child: item.origin !== "parent" }),
+					dialog: undefined as boolean | undefined,
+					stages: undefined,
+				};
 			// background ask: the child decides locally, then the parent judges the request (no scratch dir, the child's cwd, its own mode)
 			const local = judgeStage(api, project.permissions, { ...base, child: true });
-			const remote = judgeStage(api, project.permissions, { ...base, mode: item.parentStage?.mode ?? item.mode, scratch: undefined, child: true });
+			const remote = judgeStage(api, project.permissions, {
+				...base,
+				mode: item.parentStage?.mode ?? item.mode,
+				scratch: undefined,
+				child: true,
+			});
 			if (local === undefined || remote === undefined) return { decided: undefined, dialog: undefined, stages: undefined };
 			const dialog = local.action === "ask" && remote.action === "ask";
 			return { decided: local.action !== "ask" ? local : remote, dialog, stages: { child: local, parent: remote } };
@@ -662,7 +769,9 @@ async function runCommand(opts: Map<string, string>): Promise<number> {
 	mkdirSync(dirname(out), { recursive: true });
 	writeFileSync(out, [meta, ...rows].map((row) => JSON.stringify(row)).join("\n") + "\n");
 	const dialogs = rows.filter((row) => (row as { dialog: boolean }).dialog).length;
-	console.log(`replay run: ${rows.length} decisions from ${collected.sessions} session(s); ${dialogs} ask(s) without grants; ${withGrants} ask(s) with recorded session grants (labelled, informational)`);
+	console.log(
+		`replay run: ${rows.length} decisions from ${collected.sessions} session(s); ${dialogs} ask(s) without grants; ${withGrants} ask(s) with recorded session grants (labelled, informational)`,
+	);
 	for (const problem of collected.problems) console.log(`  background ask ${problem.kind}: ${problem.key} (excluded from counts)`);
 	if (skipped > 0) console.log(`  ${skipped} row(s) skipped: unknown mode`);
 	console.log(`  wrote ${out}`);
@@ -702,7 +811,12 @@ interface FixtureEntry {
 }
 interface Fixture {
 	ENTRIES: FixtureEntry[];
-	judge: (entry: FixtureEntry, mode: ModeName, api: ReturnType<typeof decisionApi>, env: { scratch: string; cwd: string }) => { action: string; rule: string; why?: string };
+	judge: (
+		entry: FixtureEntry,
+		mode: ModeName,
+		api: ReturnType<typeof decisionApi>,
+		env: { scratch: string; cwd: string },
+	) => { action: string; rule: string; why?: string };
 }
 
 async function compareCommand(args: string[], opts: Map<string, string>): Promise<number> {
@@ -732,10 +846,12 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 		console.log(`${row.key} | ${row.origin} | ${row.decided.action} -> ${next.decided.action} | ${row.decided.rule}`);
 		if (row.decided.action !== next.decided.action) {
 			flips.set(row.decided.rule, [...(flips.get(row.decided.rule) ?? []), `${row.key} ${row.decided.action}->${next.decided.action}`]);
-			if (row.decided.action !== "allow" && next.decided.action === "allow") newAllow.push(`${row.key} | ${row.origin} | ${row.decided.action} -> allow | ${row.decided.rule}`);
+			if (row.decided.action !== "allow" && next.decided.action === "allow")
+				newAllow.push(`${row.key} | ${row.origin} | ${row.decided.action} -> allow | ${row.decided.rule}`);
 		}
 	}
-	for (const row of newRun.rows) if (!oldByKey.has(row.key)) console.log(`${row.key} | ${row.origin} | (missing in old) -> ${row.decided.action} | -`);
+	for (const row of newRun.rows)
+		if (!oldByKey.has(row.key)) console.log(`${row.key} | ${row.origin} | (missing in old) -> ${row.decided.action} | -`);
 
 	const recorded = oldRun.rows.filter((row) => row.recorded.action === "ask");
 	const recomputed = oldRun.rows.filter((row) => row.dialog);
@@ -744,10 +860,18 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	console.log(`recomputed old dialogs (self-check against recorded): ${recomputed.length}`);
 	const disagree = oldRun.rows.filter((row) => (row.recorded.action === "ask") !== row.dialog);
 	console.log(`  disagreements: ${disagree.length}`);
-	for (const row of disagree) console.log(`  ${row.key} | recorded ${row.recorded.action}${row.recorded.matcher ? `/${row.recorded.matcher}` : ""} | recomputed ${row.decided.action}/${row.decided.rule}${row.decided.why ? ` | ${oneLine(row.decided.why, 100)}` : ""}`);
+	for (const row of disagree)
+		console.log(
+			`  ${row.key} | recorded ${row.recorded.action}${row.recorded.matcher ? `/${row.recorded.matcher}` : ""} | recomputed ${row.decided.action}/${row.decided.rule}${row.decided.why ? ` | ${oneLine(row.decided.why, 100)}` : ""}`,
+		);
 	console.log(`new dialogs: ${newRun.rows.filter((row) => row.dialog).length}`);
-	console.log(`with recorded session grants (labelled): old ${oldRun.rows.filter((row) => row.dialogWithPrefixGrants).length}, new ${newRun.rows.filter((row) => row.dialogWithPrefixGrants).length}`);
-	for (const [side, run] of [["old", oldRun], ["new", newRun]] as const) {
+	console.log(
+		`with recorded session grants (labelled): old ${oldRun.rows.filter((row) => row.dialogWithPrefixGrants).length}, new ${newRun.rows.filter((row) => row.dialogWithPrefixGrants).length}`,
+	);
+	for (const [side, run] of [
+		["old", oldRun],
+		["new", newRun],
+	] as const) {
 		const problems = (run.meta.pairingProblems ?? []) as { kind: string; key: string }[];
 		for (const problem of problems) console.log(`${side}: background ask ${problem.kind}: ${problem.key} (excluded)`);
 	}
@@ -764,7 +888,10 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 
 	const fingerprints = (rows: readonly Row[]) => [...new Set(rows.map((row) => JSON.stringify(row.envFingerprint)))].sort();
 	const [fo, fn] = [fingerprints(oldRun.rows), fingerprints(newRun.rows)];
-	if (JSON.stringify(fo) !== JSON.stringify(fn)) console.log(`\nWARNING: env fingerprints differ between the runs (node, platform, tmpdir, env names or project rules); the comparison may be unsound\n  old: ${fo.length} variant(s); new: ${fn.length} variant(s)`);
+	if (JSON.stringify(fo) !== JSON.stringify(fn))
+		console.log(
+			`\nWARNING: env fingerprints differ between the runs (node, platform, tmpdir, env names or project rules); the comparison may be unsound\n  old: ${fo.length} variant(s); new: ${fn.length} variant(s)`,
+		);
 
 	// fixture guard: every `guard` entry, in each mode it guards, on both trees
 	const fixturePath = resolve(opts.get("fixture") ?? join(PACKAGE_ROOT, "tests", "fixtures", "policy-engine.ts"));
@@ -810,7 +937,9 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 
 function usage(problem?: string): number {
 	if (problem !== undefined) console.error(`replay: ${problem}`);
-	console.error("usage: replay run --session <parent.jsonl> --code <tree> [--out <file>] [--agent-dir <dir>]\n       replay compare <old.jsonl> <new.jsonl> [--fixture <path>] [--code-old <tree>] [--code-new <tree>]");
+	console.error(
+		"usage: replay run --session <parent.jsonl> --code <tree> [--out <file>] [--agent-dir <dir>]\n       replay compare <old.jsonl> <new.jsonl> [--fixture <path>] [--code-old <tree>] [--code-new <tree>]",
+	);
 	return 2;
 }
 

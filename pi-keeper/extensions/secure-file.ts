@@ -7,7 +7,22 @@
  * Free of pi types so it is testable (like config.ts).
  */
 
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, type Stats, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
+import {
+	chmodSync,
+	closeSync,
+	constants,
+	fchmodSync,
+	fstatSync,
+	type Stats,
+	lstatSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	readSync,
+	renameSync,
+	rmSync,
+	writeSync,
+} from "node:fs";
 import { randomBytes } from "node:crypto";
 import { relative, sep } from "node:path";
 import { countWork } from "./perf.ts";

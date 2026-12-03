@@ -81,7 +81,10 @@ export function childModeFor(mode: ModeName, subagentsFollowAuto = false): Child
  * (ask-server.ts backgroundChildMode) all use this one formula, so the mode
  * the parent judges a request in is the mode the child runs in.
  */
-export function relaylessChildMode(registered: "default" | "auto", settings: { backgroundAsks: boolean; backgroundAutoFallback: boolean }): "default" | "auto" {
+export function relaylessChildMode(
+	registered: "default" | "auto",
+	settings: { backgroundAsks: boolean; backgroundAutoFallback: boolean },
+): "default" | "auto" {
 	if (settings.backgroundAsks) return registered;
 	return settings.backgroundAutoFallback ? "auto" : "default";
 }
@@ -98,7 +101,8 @@ function registryOf(root: Record<symbol, unknown>): Registry | undefined {
 		return created;
 	}
 	const candidate = existing as { version?: unknown; bySession?: unknown } | null;
-	if (candidate === null || typeof candidate !== "object" || candidate.version !== 1 || !(candidate.bySession instanceof Map)) return undefined;
+	if (candidate === null || typeof candidate !== "object" || candidate.version !== 1 || !(candidate.bySession instanceof Map))
+		return undefined;
 	return candidate as Registry;
 }
 

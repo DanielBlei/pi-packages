@@ -32,7 +32,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 function cleanCounts(value: unknown): Record<string, number> {
 	const out: Record<string, number> = {};
 	if (!isObject(value)) return out;
-	for (const [name, count] of Object.entries(value)) if (typeof count === "number" && Number.isInteger(count) && count > 0) out[name] = count;
+	for (const [name, count] of Object.entries(value))
+		if (typeof count === "number" && Number.isInteger(count) && count > 0) out[name] = count;
 	return out;
 }
 
@@ -74,12 +75,20 @@ export function recordRuleFire(agentDir: string, cwd: string, kind: RuleKind, na
 		const next = (Object.hasOwn(counts, name) ? counts[name] : 0) + 1;
 		counts[name] = next;
 		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-		try { chmodSync(dirname(file), 0o700); } catch { /* not ours to change */ }
+		try {
+			chmodSync(dirname(file), 0o700);
+		} catch {
+			/* not ours to change */
+		}
 		writeFileSync(temp, `${JSON.stringify(store, null, "\t")}\n`, { mode: 0o600 });
 		renameSync(temp, file);
 		return next;
 	} catch {
-		try { unlinkSync(temp); } catch { /* nothing to clean */ }
+		try {
+			unlinkSync(temp);
+		} catch {
+			/* nothing to clean */
+		}
 		return undefined;
 	}
 }

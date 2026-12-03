@@ -42,7 +42,10 @@ export function rulesLine({ mode, project, session }: RulesLineInput): string {
 	groups.push({ label: "Project rules ask before", items: project.ask.map((rule) => command(rule.tokens, rule.exact)) });
 	const allowed: string[] = [];
 	if (honours(mode, "projectAllowBash")) {
-		allowed.push(...project.allow.prefixes.map((tokens) => command(tokens, false)), ...project.allow.exact.map((tokens) => command(tokens, true)));
+		allowed.push(
+			...project.allow.prefixes.map((tokens) => command(tokens, false)),
+			...project.allow.exact.map((tokens) => command(tokens, true)),
+		);
 	}
 	if (honours(mode, "rememberedBash") && session !== undefined) {
 		allowed.push(...session.prefixes.map((tokens) => command(tokens, false)), ...session.exact.map((tokens) => command(tokens, true)));
@@ -57,7 +60,8 @@ export function rulesLine({ mode, project, session }: RulesLineInput): string {
 	}
 
 	// tool grants (`Tool(x)`, `Mcp(server/tool)`) are honoured where the toolGrant matcher is listed
-	if (honours(mode, "toolGrant")) groups.push({ label: "Tools allowed without asking", items: [...new Set(session?.tools ?? [])].map((key) => `\`${key}\``) });
+	if (honours(mode, "toolGrant"))
+		groups.push({ label: "Tools allowed without asking", items: [...new Set(session?.tools ?? [])].map((key) => `\`${key}\``) });
 
 	let budget = RULES_LINE_CAP;
 	const parts: string[] = [];
@@ -69,7 +73,8 @@ export function rulesLine({ mode, project, session }: RulesLineInput): string {
 		parts.push(`${label}: ${shown.join(", ")}${more > 0 ? `${shown.length > 0 ? ", " : ""}+${more} more` : ""}.`);
 	}
 	if (session?.outsideReads === true) parts.push("All reads outside the working directory are allowed this session (secrets still ask).");
-	if (session?.edits === true && honours(mode, "sessionEdits")) parts.push("All file edits are allowed this session (protected paths still ask).");
+	if (session?.edits === true && honours(mode, "sessionEdits"))
+		parts.push("All file edits are allowed this session (protected paths still ask).");
 	if (session?.loopGlobs === true) parts.push("Loops over globs are allowed this session (read-only bodies).");
 	if (session?.pythonWhile === true) parts.push("Python `while` loops are allowed this session (a loop may not end or may fill memory).");
 	return parts.length === 0 ? "" : `Your user's rules: ${parts.join(" ")}`;

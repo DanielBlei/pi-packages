@@ -106,7 +106,16 @@ export interface ProjectPermissions {
 	broken?: string;
 }
 
-export const NO_PROJECT_RULES: ProjectPermissions = { allow: { prefixes: [], exact: [], verbatim: [] }, ask: [], deny: [], readDirs: [], fetchHosts: [], tools: [], askTools: [], denyTools: [] };
+export const NO_PROJECT_RULES: ProjectPermissions = {
+	allow: { prefixes: [], exact: [], verbatim: [] },
+	ask: [],
+	deny: [],
+	readDirs: [],
+	fetchHosts: [],
+	tools: [],
+	askTools: [],
+	denyTools: [],
+};
 
 /**
  * Parse a `Tool(<name>)` or `Mcp([<server>/]<tool>)` entry: undefined when it isn't one, an error when it names
@@ -132,9 +141,11 @@ export function parseReadDir(entry: string): ParsedReadDir | { error: string } |
 	const dir = body.slice(0, -3);
 	// the review dialog lists the path; a newline or escape could fake another line
 	if (/[\x00-\x1f\x7f-\x9f]/.test(dir)) return { error: "contains control characters" };
-	if (!isAbsolute(dir) || normalize(dir) !== dir || dir.endsWith("/")) return { error: "the directory must be an absolute, normalized path" };
+	if (!isAbsolute(dir) || normalize(dir) !== dir || dir.endsWith("/"))
+		return { error: "the directory must be an absolute, normalized path" };
 	const home = homedir();
-	if (dir === "" || dir === "/" || home === dir || home.startsWith(`${dir}/`)) return { error: "can't allow reads from / or the home directory (or its ancestors)" };
+	if (dir === "" || dir === "/" || home === dir || home.startsWith(`${dir}/`))
+		return { error: "can't allow reads from / or the home directory (or its ancestors)" };
 	return { text: entry.trim(), dir };
 }
 
@@ -215,7 +226,12 @@ export function parseRule(entry: string, list: RuleList): ParsedRule | { error: 
 	// (an exact rule may: it names one command token-for-token), no removals
 	if (list === "allow") {
 		const rememberable = exact ? isRememberableExact(tokens) : isRememberablePrefix(tokens);
-		if (!rememberable) return { error: exact ? "can't be allowed (removal or privilege command)" : "can't be allowed (interpreter, runner, removal or privilege command)" };
+		if (!rememberable)
+			return {
+				error: exact
+					? "can't be allowed (removal or privilege command)"
+					: "can't be allowed (interpreter, runner, removal or privilege command)",
+			};
 	}
 	return { text: entry.trim(), tokens, exact };
 }
@@ -231,7 +247,18 @@ export function parsePattern(text: string, list: RuleList): ParsedRule | { error
 
 /** Parse the file's JSON. Malformed entries are skipped and reported. */
 export function parseRules(json: unknown): ParsedRules {
-	const out: ParsedRules = { allow: [], ask: [], deny: [], readDirs: [], fetchHosts: [], allowVerbatim: [], allowTools: [], askTools: [], denyTools: [], warnings: [] };
+	const out: ParsedRules = {
+		allow: [],
+		ask: [],
+		deny: [],
+		readDirs: [],
+		fetchHosts: [],
+		allowVerbatim: [],
+		allowTools: [],
+		askTools: [],
+		denyTools: [],
+		warnings: [],
+	};
 	const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 	if (!isObject(json)) return out;
 	const ns = json[NAMESPACE];
@@ -321,7 +348,11 @@ export function findMatchingRule(rules: readonly ParsedRule[], command: string):
 export function compilePermissions(rules: ParsedRules, allowActive: boolean, broken?: string): ProjectPermissions {
 	const allow = allowActive ? rules.allow : [];
 	return {
-		allow: { prefixes: allow.filter((r) => !r.exact).map((r) => r.tokens), exact: allow.filter((r) => r.exact).map((r) => r.tokens), verbatim: allowActive ? rules.allowVerbatim.map((r) => r.command) : [] },
+		allow: {
+			prefixes: allow.filter((r) => !r.exact).map((r) => r.tokens),
+			exact: allow.filter((r) => r.exact).map((r) => r.tokens),
+			verbatim: allowActive ? rules.allowVerbatim.map((r) => r.command) : [],
+		},
 		ask: rules.ask,
 		deny: rules.deny,
 		readDirs: allowActive ? rules.readDirs.map((r) => r.dir) : [],
@@ -458,7 +489,18 @@ export interface LoadedRules {
 	broken?: string;
 }
 
-const NO_RULES: ParsedRules = { allow: [], ask: [], deny: [], readDirs: [], fetchHosts: [], allowVerbatim: [], allowTools: [], askTools: [], denyTools: [], warnings: [] };
+const NO_RULES: ParsedRules = {
+	allow: [],
+	ask: [],
+	deny: [],
+	readDirs: [],
+	fetchHosts: [],
+	allowVerbatim: [],
+	allowTools: [],
+	askTools: [],
+	denyTools: [],
+	warnings: [],
+};
 
 /** Read, parse and trust-check the project's rules file. Never throws. */
 export function loadProjectRules(cwd: string, agentDir: string): LoadedRules {
@@ -477,7 +519,14 @@ export function loadProjectRules(cwd: string, agentDir: string): LoadedRules {
 	try {
 		return { file, exists: true, hash, trusted, rules: parseRules(JSON.parse(text)) };
 	} catch {
-		return { file, exists: true, hash, trusted, rules: { ...NO_RULES, warnings: ["the file is not valid JSON; no rules loaded"] }, broken: "the file is not valid JSON" };
+		return {
+			file,
+			exists: true,
+			hash,
+			trusted,
+			rules: { ...NO_RULES, warnings: ["the file is not valid JSON; no rules loaded"] },
+			broken: "the file is not valid JSON",
+		};
 	}
 }
 
@@ -504,7 +553,11 @@ export function exactRuleFor(tokens: readonly string[]): string {
 }
 
 /** The file's JSON object (`{}` when absent or empty) and whether the content it holds is trusted. Throws on invalid JSON / non-objects. */
-function readRulesDoc(file: string, agentDir: string, approvedHash: string | undefined): { doc: Record<string, unknown>; existing: string | undefined; wasTrusted: boolean } {
+function readRulesDoc(
+	file: string,
+	agentDir: string,
+	approvedHash: string | undefined,
+): { doc: Record<string, unknown>; existing: string | undefined; wasTrusted: boolean } {
 	let existing: string | undefined;
 	try {
 		existing = readFileSync(file, "utf8");
@@ -519,15 +572,20 @@ function readRulesDoc(file: string, agentDir: string, approvedHash: string | und
 		} catch {
 			throw new Error(`${file} is not valid JSON; not overwriting it`);
 		}
-		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`${file} is not a JSON object; not overwriting it`);
+		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+			throw new Error(`${file} is not a JSON object; not overwriting it`);
 		doc = parsed as Record<string, unknown>;
 	}
 	const wasTrusted =
-		existing === undefined || existing.trim() === "" || readTrustStore(agentDir)[resolve(file)] === sha256(existing) || approvedHash === sha256(existing);
+		existing === undefined ||
+		existing.trim() === "" ||
+		readTrustStore(agentDir)[resolve(file)] === sha256(existing) ||
+		approvedHash === sha256(existing);
 	return { doc, existing, wasTrusted };
 }
 
-const asObject = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const asObject = (v: unknown): Record<string, unknown> =>
+	typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /**
  * Add rule entries (`Bash(...)` text) to one list of the project's file,

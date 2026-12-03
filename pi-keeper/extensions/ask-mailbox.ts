@@ -187,8 +187,23 @@ export function parseRequest(value: unknown): AskRequest | undefined {
 	if (typeof childMode !== "string" || !MODES.includes(childMode)) return undefined;
 	if (typeof cwd !== "string" || !cwd.startsWith("/") || cwd.length > MAX_CWD || CONTROL.test(cwd)) return undefined;
 	if (!isRecord(call) || !onlyKeys(call, ["toolName", "input"])) return undefined;
-	if (typeof call.toolName !== "string" || !TOOL_NAME.test(call.toolName) || !isRecord(call.input) || !isPlainJson(call.input, 0, { keys: 0 })) return undefined;
-	return { v: 1, id: value.id, nonce: value.nonce, childPid, childLabel, childMode: childMode as ChildMode, cwd, call: { toolName: call.toolName, input: call.input } };
+	if (
+		typeof call.toolName !== "string" ||
+		!TOOL_NAME.test(call.toolName) ||
+		!isRecord(call.input) ||
+		!isPlainJson(call.input, 0, { keys: 0 })
+	)
+		return undefined;
+	return {
+		v: 1,
+		id: value.id,
+		nonce: value.nonce,
+		childPid,
+		childLabel,
+		childMode: childMode as ChildMode,
+		cwd,
+		call: { toolName: call.toolName, input: call.input },
+	};
 }
 
 export function parseReply(value: unknown): AskReply | undefined {
@@ -324,7 +339,12 @@ export function cleanup(dir: string, id: string, options: MailboxOptions = {}): 
  * never returned twice. A file that is not valid is deleted and reported in
  * `warnings`; nothing here throws.
  */
-export function takeRequests(dir: string, taken: Taken, now: number, options: MailboxOptions = {}): { requests: AskRequest[]; warnings: string[] } {
+export function takeRequests(
+	dir: string,
+	taken: Taken,
+	now: number,
+	options: MailboxOptions = {},
+): { requests: AskRequest[]; warnings: string[] } {
 	const requests: AskRequest[] = [];
 	const warnings: string[] = [];
 	let names: string[];
@@ -335,7 +355,10 @@ export function takeRequests(dir: string, taken: Taken, now: number, options: Ma
 	} catch (error) {
 		return { requests, warnings: [`ask mailbox unusable: ${(error as Error).message}`] };
 	}
-	const candidates = names.filter((name) => name.endsWith(".json")).sort().slice(0, MAX_PER_PASS);
+	const candidates = names
+		.filter((name) => name.endsWith(".json"))
+		.sort()
+		.slice(0, MAX_PER_PASS);
 	for (const name of candidates) {
 		const id = name.slice(0, -".json".length);
 		const from = join(dir, "requests", name);
@@ -377,12 +400,24 @@ export function takeRequests(dir: string, taken: Taken, now: number, options: Ma
  * Throws for an unknown or already answered id, an invalid reply, or an
  * unusable dir. Marks the entry answered.
  */
-export function writeReply(dir: string, taken: Taken, id: string, reply: Pick<AskReply, "decision" | "reason">, options: MailboxOptions = {}): void {
+export function writeReply(
+	dir: string,
+	taken: Taken,
+	id: string,
+	reply: Pick<AskReply, "decision" | "reason">,
+	options: MailboxOptions = {},
+): void {
 	need(id);
 	const entry = taken.get(id);
 	if (entry === undefined) throw new Error("unknown ask id");
 	if (entry.answered) throw new Error("ask already answered");
-	const full: AskReply = { v: VERSION, id, nonce: entry.nonce, decision: reply.decision, ...(reply.reason !== undefined ? { reason: reply.reason } : {}) };
+	const full: AskReply = {
+		v: VERSION,
+		id,
+		nonce: entry.nonce,
+		decision: reply.decision,
+		...(reply.reason !== undefined ? { reason: reply.reason } : {}),
+	};
 	if (parseReply(full) === undefined) throw new Error("invalid ask reply");
 	ensureAskDir(dir, options);
 	writeFileAtomic(replyFile(dir, id), JSON.stringify(full));
@@ -405,7 +440,10 @@ export function readCancels(dir: string, options: MailboxOptions = {}): string[]
 	} catch {
 		return ids;
 	}
-	for (const name of names.filter((n) => n.endsWith(".json")).sort().slice(0, MAX_PER_PASS)) {
+	for (const name of names
+		.filter((n) => n.endsWith(".json"))
+		.sort()
+		.slice(0, MAX_PER_PASS)) {
 		const id = name.slice(0, -".json".length);
 		const file = join(dir, "cancels", name);
 		if (!isValidId(id)) {
@@ -431,7 +469,14 @@ export function readCancels(dir: string, options: MailboxOptions = {}): string[]
  * cancel with no request at all is an orphan and goes. Returns the ids
  * removed. Never throws.
  */
-export function sweep(dir: string, taken: Taken, now: number, ttlMs: number, alive: (pid: number) => boolean = isPidAlive, options: MailboxOptions = {}): string[] {
+export function sweep(
+	dir: string,
+	taken: Taken,
+	now: number,
+	ttlMs: number,
+	alive: (pid: number) => boolean = isPidAlive,
+	options: MailboxOptions = {},
+): string[] {
 	const removed: string[] = [];
 	try {
 		ready(dir, options);

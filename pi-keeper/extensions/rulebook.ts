@@ -126,7 +126,8 @@ export function splitFrontmatter(text: string): { readonly fields: Record<string
 }
 
 function unquote(value: string): string {
-	if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) return value.slice(1, -1);
+	if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))))
+		return value.slice(1, -1);
 	return value;
 }
 
@@ -164,7 +165,10 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	const { fields, body } = splitFrontmatter(text);
 	if (!text.replace(/^\uFEFF/, "").startsWith("---")) {
 		const literal = text.includes("\\n") && !text.includes("\n---");
-		return { file, problem: `no frontmatter: the file must start with a --- line, then description: and condition: lines, then ---${literal ? " (the file contains a literal \\n, not line breaks)" : ""}` };
+		return {
+			file,
+			problem: `no frontmatter: the file must start with a --- line, then description: and condition: lines, then ---${literal ? " (the file contains a literal \\n, not line breaks)" : ""}`,
+		};
 	}
 	const description = fields.description ?? "";
 	const condition = fields.condition ?? "";
@@ -173,7 +177,8 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	const pattern = compileCondition(condition);
 	if (pattern === undefined) return { file, problem: `the condition does not compile as a regex: ${condition}` };
 	// a pattern that matches text no rule is about (`(a|b)*` is optional, so it matches everywhere) would fire on every answer
-	if (NEUTRAL_TEXTS.some((sample) => pattern.test(sample))) return { file, problem: `the condition matches ordinary text, so it would fire on every answer: ${condition}` };
+	if (NEUTRAL_TEXTS.some((sample) => pattern.test(sample)))
+		return { file, problem: `the condition matches ordinary text, so it would fire on every answer: ${condition}` };
 	if (body === "") return { file, problem: "the body is empty, so there is no correction to send" };
 	return { name, kind, file, description, condition, pattern, body, hash: sha256(text) };
 }
@@ -271,14 +276,19 @@ export function matchRules(rules: readonly RulebookRule[], text: string, fired: 
  * instead of nothing, like the contract's fallback.
  */
 export function correctionText(rules: readonly RulebookRule[]): string {
-	const template = RULE_WARNING === "" ? "A rulebook rule matched your last message. Fix a real violation in your next message.\n\n{{rules}}" : RULE_WARNING;
+	const template =
+		RULE_WARNING === ""
+			? "A rulebook rule matched your last message. Fix a real violation in your next message.\n\n{{rules}}"
+			: RULE_WARNING;
 	const blocks = rules.map((rule) => {
 		const body = rule.body.length > RULE_BODY_CAP ? `${rule.body.slice(0, RULE_BODY_CAP)}\n…(rule text truncated)` : rule.body;
 		return [`## Rule: ${rule.name}`, "", rule.description, "", body].join("\n");
 	});
 	// a function replacement: `$&`, `$1` and `` $` `` in a rule body stay literal
-const text = template.replace("{{rules}}", () => blocks.join("\n\n"));
-	return text.length > RULE_TEXT_CAP ? `${text.slice(0, RULE_TEXT_CAP)}\n…(${rules.length} rules fired; the rest is in /rules <name>)` : text;
+	const text = template.replace("{{rules}}", () => blocks.join("\n\n"));
+	return text.length > RULE_TEXT_CAP
+		? `${text.slice(0, RULE_TEXT_CAP)}\n…(${rules.length} rules fired; the rest is in /rules <name>)`
+		: text;
 }
 
 /** A fire as it is recorded in the session: read back by `/rules` and after a resume. */

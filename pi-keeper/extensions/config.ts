@@ -109,10 +109,24 @@ export const MAX_MODE_FLASH_SECS = 10;
  * can still add it by hand).
  */
 export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
-	"web_search", "fetch_content", "get_search_content", "source_check", "code_overview",
-	"lsp_diagnostics", "lsp_hover", "lsp_definition", "lsp_references", "lsp_symbols", "lsp_code_actions", "lsp_completions",
-	"ast_search", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
-	"bg_wait", "todo",
+	"web_search",
+	"fetch_content",
+	"get_search_content",
+	"source_check",
+	"code_overview",
+	"lsp_diagnostics",
+	"lsp_hover",
+	"lsp_definition",
+	"lsp_references",
+	"lsp_symbols",
+	"lsp_code_actions",
+	"lsp_completions",
+	"ast_search",
+	"list_mcp_resources",
+	"list_mcp_resource_templates",
+	"read_mcp_resource",
+	"bg_wait",
+	"todo",
 ];
 
 /** When a background subagent's ask opens a dialog (see the header). */
@@ -176,7 +190,17 @@ export interface KeeperConfig {
 }
 
 /** Tools a user cannot list: they write, or they front tools whose own behaviour the name hides. */
-export const UNLISTABLE_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell", "edit", "write", "exit_plan_mode", "mcp", "mcpScript", "subagent", "subagent_launch"]);
+export const UNLISTABLE_TOOLS: ReadonlySet<string> = new Set([
+	"bash",
+	"powershell",
+	"edit",
+	"write",
+	"exit_plan_mode",
+	"mcp",
+	"mcpScript",
+	"subagent",
+	"subagent_launch",
+]);
 
 /** Tool names are plain identifiers (letters, digits, `_`, `-`, `.`, `:`). */
 const TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/;
@@ -198,7 +222,8 @@ export function parseConfig(text: string): KeeperConfig {
 	const names = new Set<string>();
 	if (Array.isArray(listed)) {
 		for (const entry of listed) {
-			if (typeof entry === "string" && UNLISTABLE_TOOLS.has(entry)) warnings.push(`readOnlyTools: ignored "${entry}" (it can run or change things, so it can't be listed)`);
+			if (typeof entry === "string" && UNLISTABLE_TOOLS.has(entry))
+				warnings.push(`readOnlyTools: ignored "${entry}" (it can run or change things, so it can't be listed)`);
 			else if (typeof entry === "string" && TOOL_NAME.test(entry)) names.add(entry);
 			else warnings.push(`readOnlyTools: ignored ${JSON.stringify(entry)} (not a plain tool name)`);
 		}
@@ -219,7 +244,10 @@ export function parseConfig(text: string): KeeperConfig {
 	const rawHeadless = (value as { backgroundAutoFallback?: unknown }).backgroundAutoFallback;
 	if (typeof rawHeadless === "boolean") backgroundAutoFallback = rawHeadless;
 	else if (rawHeadless !== undefined) warnings.push("backgroundAutoFallback must be true or false; using false");
-	const flag = (key: "projectCommandApprovals" | "projectReadApprovals" | "backgroundAsks" | "ccExtensionsPrompt" | "modeStatus" | "modeWorkingRow", fallbackValue: boolean): boolean => {
+	const flag = (
+		key: "projectCommandApprovals" | "projectReadApprovals" | "backgroundAsks" | "ccExtensionsPrompt" | "modeStatus" | "modeWorkingRow",
+		fallbackValue: boolean,
+	): boolean => {
 		const raw = (value as Record<string, unknown>)[key];
 		if (typeof raw === "boolean") return raw;
 		if (raw !== undefined) warnings.push(`${key} must be true or false; using ${fallbackValue}`);
@@ -233,12 +261,14 @@ export function parseConfig(text: string): KeeperConfig {
 	let modeInstructions: "message" | "prompt" = "message";
 	const rawInstructions = (value as { modeInstructions?: unknown }).modeInstructions;
 	if (rawInstructions === "prompt") modeInstructions = "prompt";
-	else if (rawInstructions !== undefined && rawInstructions !== "message") warnings.push('modeInstructions must be "message" or "prompt"; using "message"');
+	else if (rawInstructions !== undefined && rawInstructions !== "message")
+		warnings.push('modeInstructions must be "message" or "prompt"; using "message"');
 	let modeFlashSecs = DEFAULT_MODE_FLASH_SECS;
 	const rawFlash = (value as { modeFlashSecs?: unknown }).modeFlashSecs;
 	if (typeof rawFlash === "number" && Number.isFinite(rawFlash)) {
 		modeFlashSecs = rawFlash === 0 ? 0 : Math.min(MAX_MODE_FLASH_SECS, Math.max(MIN_MODE_FLASH_SECS, rawFlash));
-		if (modeFlashSecs !== rawFlash) warnings.push(`modeFlashSecs must be 0 (off) or between ${MIN_MODE_FLASH_SECS} and ${MAX_MODE_FLASH_SECS}; using ${modeFlashSecs}`);
+		if (modeFlashSecs !== rawFlash)
+			warnings.push(`modeFlashSecs must be 0 (off) or between ${MIN_MODE_FLASH_SECS} and ${MAX_MODE_FLASH_SECS}; using ${modeFlashSecs}`);
 	} else if (rawFlash !== undefined) warnings.push(`modeFlashSecs must be a number of seconds; using ${DEFAULT_MODE_FLASH_SECS}`);
 	let backgroundAskPopup: BackgroundAskPopup = "always";
 	const rawPopup = (value as { backgroundAskPopup?: unknown }).backgroundAskPopup;
@@ -251,21 +281,63 @@ export function parseConfig(text: string): KeeperConfig {
 	else if (rawThinking !== undefined) warnings.push('subagentThinking must be "follow" or "role"; using "follow"');
 	let commandColors: PreviewTextColor | undefined;
 	const rawPreviewColor = (value as { commandColors?: unknown }).commandColors;
-	if (typeof rawPreviewColor === "string" && (PREVIEW_TEXT_COLORS as readonly string[]).includes(rawPreviewColor)) commandColors = rawPreviewColor as PreviewTextColor;
-	else if (rawPreviewColor !== undefined) warnings.push(`commandColors must be "dim", "muted", "text", "builtin-syntax" or "shell-highlight"; using the default`);
+	if (typeof rawPreviewColor === "string" && (PREVIEW_TEXT_COLORS as readonly string[]).includes(rawPreviewColor))
+		commandColors = rawPreviewColor as PreviewTextColor;
+	else if (rawPreviewColor !== undefined)
+		warnings.push(`commandColors must be "dim", "muted", "text", "builtin-syntax" or "shell-highlight"; using the default`);
 	let backgroundAskTimeoutMs = DEFAULT_BACKGROUND_ASK_TIMEOUT_MS;
 	const rawTimeout = (value as { backgroundAskTimeoutMs?: unknown }).backgroundAskTimeoutMs;
 	if (typeof rawTimeout === "number" && Number.isFinite(rawTimeout)) {
 		backgroundAskTimeoutMs = Math.min(MAX_BACKGROUND_ASK_TIMEOUT_MS, Math.max(MIN_BACKGROUND_ASK_TIMEOUT_MS, Math.round(rawTimeout)));
-		if (backgroundAskTimeoutMs !== rawTimeout) warnings.push(`backgroundAskTimeoutMs must be between ${MIN_BACKGROUND_ASK_TIMEOUT_MS} and ${MAX_BACKGROUND_ASK_TIMEOUT_MS}; using ${backgroundAskTimeoutMs}`);
-	} else if (rawTimeout !== undefined) warnings.push(`backgroundAskTimeoutMs must be a number of milliseconds; using ${DEFAULT_BACKGROUND_ASK_TIMEOUT_MS}`);
+		if (backgroundAskTimeoutMs !== rawTimeout)
+			warnings.push(
+				`backgroundAskTimeoutMs must be between ${MIN_BACKGROUND_ASK_TIMEOUT_MS} and ${MAX_BACKGROUND_ASK_TIMEOUT_MS}; using ${backgroundAskTimeoutMs}`,
+			);
+	} else if (rawTimeout !== undefined)
+		warnings.push(`backgroundAskTimeoutMs must be a number of milliseconds; using ${DEFAULT_BACKGROUND_ASK_TIMEOUT_MS}`);
 	// readOnlyTools absent or unusable: the defaults; a valid list (empty included) replaces them
-	return { readOnlyTools: Array.isArray(listed) ? names : new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto, projectExactCommands, backgroundAutoFallback, projectCommandApprovals, projectReadApprovals, ccExtensionsPrompt, modeInstructions, modeFlashSecs, modeStatus, modeWorkingRow, backgroundAsks, backgroundAskTimeoutMs, backgroundAskPopup, subagentThinking, commandColors, warnings };
+	return {
+		readOnlyTools: Array.isArray(listed) ? names : new Set(DEFAULT_READ_ONLY_TOOLS),
+		subagentsFollowAuto,
+		projectExactCommands,
+		backgroundAutoFallback,
+		projectCommandApprovals,
+		projectReadApprovals,
+		ccExtensionsPrompt,
+		modeInstructions,
+		modeFlashSecs,
+		modeStatus,
+		modeWorkingRow,
+		backgroundAsks,
+		backgroundAskTimeoutMs,
+		backgroundAskPopup,
+		subagentThinking,
+		commandColors,
+		warnings,
+	};
 }
 
 /** The defaults. A file that is there but unusable may have turned auto subagents off, so they stay off. */
 function fallback(warnings: string[]): KeeperConfig {
-	return { readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS), subagentsFollowAuto: warnings.length === 0, projectExactCommands: true, backgroundAutoFallback: false, projectCommandApprovals: true, projectReadApprovals: warnings.length === 0, ccExtensionsPrompt: true, modeInstructions: "message", modeFlashSecs: DEFAULT_MODE_FLASH_SECS, modeStatus: true, modeWorkingRow: false, backgroundAsks: true, backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS, backgroundAskPopup: "always",subagentThinking: "follow", commandColors: undefined, warnings };
+	return {
+		readOnlyTools: new Set(DEFAULT_READ_ONLY_TOOLS),
+		subagentsFollowAuto: warnings.length === 0,
+		projectExactCommands: true,
+		backgroundAutoFallback: false,
+		projectCommandApprovals: true,
+		projectReadApprovals: warnings.length === 0,
+		ccExtensionsPrompt: true,
+		modeInstructions: "message",
+		modeFlashSecs: DEFAULT_MODE_FLASH_SECS,
+		modeStatus: true,
+		modeWorkingRow: false,
+		backgroundAsks: true,
+		backgroundAskTimeoutMs: DEFAULT_BACKGROUND_ASK_TIMEOUT_MS,
+		backgroundAskPopup: "always",
+		subagentThinking: "follow",
+		commandColors: undefined,
+		warnings,
+	};
 }
 
 /** Background asks are on in this process: the setting, and the env kill switch not set to "0". */
@@ -291,7 +363,25 @@ export function loadConfig(agentDir: string): KeeperConfig {
  * temp file in the same directory, then rename), so a crash mid-write leaves
  * the old file. Returns a warning instead of throwing on any problem.
  */
-export function saveConfig(agentDir: string, update: { subagentsFollowAuto?: boolean; projectExactCommands?: boolean; backgroundAutoFallback?: boolean; backgroundAsks?: boolean; projectCommandApprovals?: boolean; projectReadApprovals?: boolean; ccExtensionsPrompt?: boolean; backgroundAskPopup?: BackgroundAskPopup; backgroundAskTimeoutMs?: number; subagentThinking?: SubagentThinkingMode; commandColors?: PreviewTextColor; modeFlashSecs?: number; modeStatus?: boolean; modeWorkingRow?: boolean }): string | undefined {
+export function saveConfig(
+	agentDir: string,
+	update: {
+		subagentsFollowAuto?: boolean;
+		projectExactCommands?: boolean;
+		backgroundAutoFallback?: boolean;
+		backgroundAsks?: boolean;
+		projectCommandApprovals?: boolean;
+		projectReadApprovals?: boolean;
+		ccExtensionsPrompt?: boolean;
+		backgroundAskPopup?: BackgroundAskPopup;
+		backgroundAskTimeoutMs?: number;
+		subagentThinking?: SubagentThinkingMode;
+		commandColors?: PreviewTextColor;
+		modeFlashSecs?: number;
+		modeStatus?: boolean;
+		modeWorkingRow?: boolean;
+	},
+): string | undefined {
 	const file = join(agentDir, CONFIG_FILE);
 	let value: Record<string, unknown>;
 	try {

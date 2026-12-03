@@ -21,7 +21,8 @@ const TEXT_HEAD = 120;
 /** A value in a shell word: a double-quoted, single-quoted or bare run. */
 const VALUE = String.raw`"[^"]*"|'[^']*'|[^\s"']+`;
 /** Credential-like flag names: whole `-`/`_`-separated parts (`--token`, `--api-key`, `--password`), not `--author`. */
-const SECRET_FLAG = /^--(?:[\w-]*[-_])?(?:token|tokens|password|passwd|pass|secret|secrets|credentials?|auth|apikey|api[-_]key)(?:[-_][\w-]*)?$/i;
+const SECRET_FLAG =
+	/^--(?:[\w-]*[-_])?(?:token|tokens|password|passwd|pass|secret|secrets|credentials?|auth|apikey|api[-_]key)(?:[-_][\w-]*)?$/i;
 /** Credential-like header and field names (`X-Api-Key`, `Cookie`, `PRIVATE-TOKEN`, `Authorization`; `auth` alone, not `author`). */
 const SECRET_HEADER = /api[-_]?key|token|cookie|secret|password|passwd|authorization|auth(?!or)/i;
 /**
@@ -45,36 +46,48 @@ function hidePassword(value: string): string {
  * `AUTH`, such as `GIT_AUTHOR_NAME`, counts as credential-like and is hidden).
  */
 export function redactCommand(command: string): string {
-	return command
-		.replace(new RegExp(String.raw`(authorization:\s*)(?:(?:bearer|basic|token)\s+)?(?:${VALUE})`, "gi"), "$1***")
-		.replace(new RegExp(String.raw`(\bbearer\s+)(?:${VALUE})`, "gi"), "$1***")
-		// `-u user:password` / `--user user:password`: the user name stays, the password goes
-		.replace(new RegExp(String.raw`(?<![\w-])(--user(?:\s+|=)|-u\s+)(${VALUE})`, "g"), (match, flag: string, value: string) => {
-			const quote = value.startsWith('"') || value.startsWith("'") ? value[0] : "";
-			const inner = quote === "" ? value : value.slice(1, -1);
-			const hidden = hidePassword(inner);
-			return hidden === inner ? match : `${flag}${quote}${hidden}${quote}`;
-		})
-		// `-u:secret` / `-uuser:secret` (attached): the whole value goes
-		.replace(/(?<![\w-])-u(?=[^\s"']*:)[^\s"']+/g, "-u***")
-		// `scheme://user:password@host`: the password goes; a match starts only at a scheme boundary, so this is linear
-		.replace(/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']+):[^\s/@"']+@/gi, "$1:***@")
-		// `-H "Name: value"`, `--header 'Name: value'`, `--header=Name: value`, `-HName:value`: a credential-like header's value goes
-		.replace(/(-H\s*|--header(?:\s+|=))(["'])([\w-]+)(:\s*)[^"'\n]*\2/gi, (match, flag: string, quote: string, name: string, sep: string) =>
-			SECRET_HEADER.test(name) ? `${flag}${quote}${name}${sep}***${quote}` : match,
-		)
-		.replace(/(-H\s*|--header(?:\s+|=))([\w-]+)(:\s*)[^\s"']+/gi, (match, flag: string, name: string, sep: string) => (SECRET_HEADER.test(name) ? `${flag}${name}${sep}***` : match))
-		// a bare header line or `name: value` with a credential-like name, at the start or after a space or quote
-		.replace(/(^|[\s"'])([\w-]+)(:[ \t]*)[^\s"']+/g, (match, lead: string, name: string, sep: string) => (SECRET_HEADER.test(name) ? `${lead}${name}${sep}***` : match))
-		// `mysql -psecret`, `sshpass -psecret` (attached): the password goes, `-p` stays
-		.replace(new RegExp(String.raw`(\b(?:mysql|mysqldump|mariadb|sshpass)\b[^;&|]${SCAN}\s)-p(?=\S)\S+`, "g"), "$1-p***")
-		// `docker login -p secret`, `sshpass -p secret`
-		.replace(new RegExp(String.raw`(\b(?:docker\s+login|sshpass)\b[^;&|]${SCAN}\s-p\s+)(?:${VALUE})`, "g"), "$1***")
-		// `redis-cli -a secret`
-		.replace(new RegExp(String.raw`(\bredis-cli\b[^;&|]${SCAN}\s-a\s+)(?:${VALUE})`, "g"), "$1***")
-		.replace(/(--[\w-]+)(=|\s+)(?:"[^"]*"|'[^']*'|[^\s"'-][^\s"']*)/g, (match, flag: string, sep: string) => (SECRET_FLAG.test(flag) ? `${flag}${sep}***` : match))
-		// not after `-` (that is a flag's `--name=value`, judged above)
-		.replace(new RegExp(String.raw`(?<![\w-])([A-Za-z_][A-Za-z0-9_]*)=(?:${VALUE})`, "g"), (match, name: string) => (SECRET_ENV_NAME.test(name) ? `${name}=***` : match));
+	return (
+		command
+			.replace(new RegExp(String.raw`(authorization:\s*)(?:(?:bearer|basic|token)\s+)?(?:${VALUE})`, "gi"), "$1***")
+			.replace(new RegExp(String.raw`(\bbearer\s+)(?:${VALUE})`, "gi"), "$1***")
+			// `-u user:password` / `--user user:password`: the user name stays, the password goes
+			.replace(new RegExp(String.raw`(?<![\w-])(--user(?:\s+|=)|-u\s+)(${VALUE})`, "g"), (match, flag: string, value: string) => {
+				const quote = value.startsWith('"') || value.startsWith("'") ? value[0] : "";
+				const inner = quote === "" ? value : value.slice(1, -1);
+				const hidden = hidePassword(inner);
+				return hidden === inner ? match : `${flag}${quote}${hidden}${quote}`;
+			})
+			// `-u:secret` / `-uuser:secret` (attached): the whole value goes
+			.replace(/(?<![\w-])-u(?=[^\s"']*:)[^\s"']+/g, "-u***")
+			// `scheme://user:password@host`: the password goes; a match starts only at a scheme boundary, so this is linear
+			.replace(/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']+):[^\s/@"']+@/gi, "$1:***@")
+			// `-H "Name: value"`, `--header 'Name: value'`, `--header=Name: value`, `-HName:value`: a credential-like header's value goes
+			.replace(
+				/(-H\s*|--header(?:\s+|=))(["'])([\w-]+)(:\s*)[^"'\n]*\2/gi,
+				(match, flag: string, quote: string, name: string, sep: string) =>
+					SECRET_HEADER.test(name) ? `${flag}${quote}${name}${sep}***${quote}` : match,
+			)
+			.replace(/(-H\s*|--header(?:\s+|=))([\w-]+)(:\s*)[^\s"']+/gi, (match, flag: string, name: string, sep: string) =>
+				SECRET_HEADER.test(name) ? `${flag}${name}${sep}***` : match,
+			)
+			// a bare header line or `name: value` with a credential-like name, at the start or after a space or quote
+			.replace(/(^|[\s"'])([\w-]+)(:[ \t]*)[^\s"']+/g, (match, lead: string, name: string, sep: string) =>
+				SECRET_HEADER.test(name) ? `${lead}${name}${sep}***` : match,
+			)
+			// `mysql -psecret`, `sshpass -psecret` (attached): the password goes, `-p` stays
+			.replace(new RegExp(String.raw`(\b(?:mysql|mysqldump|mariadb|sshpass)\b[^;&|]${SCAN}\s)-p(?=\S)\S+`, "g"), "$1-p***")
+			// `docker login -p secret`, `sshpass -p secret`
+			.replace(new RegExp(String.raw`(\b(?:docker\s+login|sshpass)\b[^;&|]${SCAN}\s-p\s+)(?:${VALUE})`, "g"), "$1***")
+			// `redis-cli -a secret`
+			.replace(new RegExp(String.raw`(\bredis-cli\b[^;&|]${SCAN}\s-a\s+)(?:${VALUE})`, "g"), "$1***")
+			.replace(/(--[\w-]+)(=|\s+)(?:"[^"]*"|'[^']*'|[^\s"'-][^\s"']*)/g, (match, flag: string, sep: string) =>
+				SECRET_FLAG.test(flag) ? `${flag}${sep}***` : match,
+			)
+			// not after `-` (that is a flag's `--name=value`, judged above)
+			.replace(new RegExp(String.raw`(?<![\w-])([A-Za-z_][A-Za-z0-9_]*)=(?:${VALUE})`, "g"), (match, name: string) =>
+				SECRET_ENV_NAME.test(name) ? `${name}=***` : match,
+			)
+	);
 }
 
 /** A string that is a JSON object or array is redacted as the JSON it is; its own text is kept when nothing in it is hidden. */
@@ -251,7 +264,10 @@ function boundGrant(grant: SessionGrant | undefined): SessionGrant | undefined {
 			return { kind: grant.kind, prefixes: wholeWithin(grant.prefixes, (p) => `${p.join(" ")} *`, LABEL_LIMIT) };
 		case "read-dirs":
 			// no `remembered` for these: the choice label names the first two (readGrantLabel)
-			return { kind: grant.kind, dirs: wholeWithin(grant.dirs.slice(0, 2), (d) => `${d}/`, LABEL_LIMIT - "Yes, and allow reading from ".length) };
+			return {
+				kind: grant.kind,
+				dirs: wholeWithin(grant.dirs.slice(0, 2), (d) => `${d}/`, LABEL_LIMIT - "Yes, and allow reading from ".length),
+			};
 		case "run-dirs":
 		case "git-dirs":
 			return { kind: grant.kind, dirs: wholeWithin(grant.dirs, (d) => `${d}/`, LABEL_LIMIT - "work in ".length) };
@@ -319,7 +335,14 @@ export function logPattern(pi: ExtensionAPI, toolCallId: string, pattern: string
 	append(pi, { phase: "pattern", toolCallId, pattern: shrink(redactCommand(pattern), LABEL_LIMIT), scope });
 }
 
-export type PlanOutcome = "execute-auto" | "execute-manual" | "execute-manual-commands" | "execute-manual-feedback" | "keep-planning" | "rejected" | "aborted";
+export type PlanOutcome =
+	| "execute-auto"
+	| "execute-manual"
+	| "execute-manual-commands"
+	| "execute-manual-feedback"
+	| "keep-planning"
+	| "rejected"
+	| "aborted";
 
 /** The answer to an exit_plan_mode approval dialog. */
 export function logPlanApproval(

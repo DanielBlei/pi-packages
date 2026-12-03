@@ -32,9 +32,7 @@ export interface PythonEffects {
 	walked?: string[];
 }
 
-export type PythonVerdict =
-	| { ok: true; effects: PythonEffects; imports: string[] }
-	| { ok: false; problem: string };
+export type PythonVerdict = { ok: true; effects: PythonEffects; imports: string[] } | { ok: false; problem: string };
 
 export interface AnalyzeOptions {
 	/** Directory the script will run in (python puts it first on sys.path). */
@@ -109,12 +107,14 @@ export const PYTHON_PROBLEMS = {
 	matchWrite: (_detail = "") => `${P}a path derived from a listing match may not be written`,
 	badPattern: (pattern: string) => `${P}the pattern ${JSON.stringify(pattern)} is not a plain glob`,
 	unbounded: (what: string) => `${P}${what} can run without end or fill memory`,
-	formatString: (what: string) => `${P}${what}: format strings are allowed only on a plain string literal without attribute, index or conversion fields`,
+	formatString: (what: string) =>
+		`${P}${what}: format strings are allowed only on a plain string literal without attribute, index or conversion fields`,
 	deviceRoot: (path: string) => `${P}${path} is under /dev or /proc`,
 	runDirUnreadable: (_detail = "") => `${P}the run directory cannot be read`,
 	codingCookie: (_detail = "") => `${P}a coding declaration or BOM changes how the script is decoded`,
 	badInterpreter: (name: string) => `${P}the interpreter ${JSON.stringify(name)} is not an accepted name or path`,
-	unsafeInterpreter: (path: string) => `${P}the interpreter ${path} lies in the run or scratch directory, a shims directory, or a relative PATH entry`,
+	unsafeInterpreter: (path: string) =>
+		`${P}the interpreter ${path} lies in the run or scratch directory, a shims directory, or a relative PATH entry`,
 	notPython3: (detail: string) => `${P}the interpreter is not Python 3: ${detail}`,
 };
 
@@ -1611,7 +1611,18 @@ function inside(child: string, parent: string): boolean {
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-function runAnalyzer(script: string, interpreter: string, scratch: string, sharedBases: string, runDir: string, pathEnv: string, timeoutMs: number, allowWhile: boolean, stdinData: boolean, argv: string): Raw {
+function runAnalyzer(
+	script: string,
+	interpreter: string,
+	scratch: string,
+	sharedBases: string,
+	runDir: string,
+	pathEnv: string,
+	timeoutMs: number,
+	allowWhile: boolean,
+	stdinData: boolean,
+	argv: string,
+): Raw {
 	// Neutral, empty cwd: the analyzer imports allowed modules and must never see the run dir.
 	let neutral: string;
 	try {
@@ -1621,15 +1632,19 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, share
 	}
 	let result;
 	try {
-		result = spawnSync(interpreter, ["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases, stdinData ? "1" : "0", argv], {
-			input: script,
-			timeout: timeoutMs,
-			env: { PATH: pathEnv, LC_ALL: "C" },
-			cwd: neutral,
-			stdio: ["pipe", "pipe", "pipe"],
-			encoding: "utf8",
-			maxBuffer: 4 * 1024 * 1024,
-		});
+		result = spawnSync(
+			interpreter,
+			["-I", "-S", "-c", ANALYZER_SOURCE, scratch, runDir, allowWhile ? "1" : "0", sharedBases, stdinData ? "1" : "0", argv],
+			{
+				input: script,
+				timeout: timeoutMs,
+				env: { PATH: pathEnv, LC_ALL: "C" },
+				cwd: neutral,
+				stdio: ["pipe", "pipe", "pipe"],
+				encoding: "utf8",
+				maxBuffer: 4 * 1024 * 1024,
+			},
+		);
 	} finally {
 		try {
 			rmSync(neutral, { recursive: true, force: true });
@@ -1671,7 +1686,19 @@ function runAnalyzer(script: string, interpreter: string, scratch: string, share
 		isStringArray(o.imports) &&
 		isStringArray(o.closure)
 	) {
-		return { ok: true, reads: o.reads, lists: o.lists, writes: o.writes, patterns: o.patterns, trees: o.trees, walked: o.walked, dbs: o.dbs, whileSeen: o.whileSeen, imports: o.imports, closure: o.closure };
+		return {
+			ok: true,
+			reads: o.reads,
+			lists: o.lists,
+			writes: o.writes,
+			patterns: o.patterns,
+			trees: o.trees,
+			walked: o.walked,
+			dbs: o.dbs,
+			whileSeen: o.whileSeen,
+			imports: o.imports,
+			closure: o.closure,
+		};
 	}
 	return { ok: false, problem: PYTHON_PROBLEMS.badOutput() };
 }
@@ -1735,10 +1762,20 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	if ("problem" in resolved) return { ok: false, problem: resolved.problem };
 	const interpreter = resolved.path;
 	const realInterpreter = realOr(interpreter);
-	const inTree = (dir: string) => !!dir && (inside(interpreter, dir) || inside(realInterpreter, dir) || inside(realInterpreter, realOr(dir)));
+	const inTree = (dir: string) =>
+		!!dir && (inside(interpreter, dir) || inside(realInterpreter, dir) || inside(realInterpreter, realOr(dir)));
 	// Plain python3 through PATH keeps its old behaviour, shims included; every other name is stricter.
 	const shim = wanted !== "python3" && [interpreter, realInterpreter].some((p) => p.split("/").includes("shims"));
-	if (inTree(runDir) || inTree(moduleDir) || inTree(session) || inTree(scratch) || shim || isKeeperTempPath(interpreter) || isKeeperTempPath(realInterpreter)) return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
+	if (
+		inTree(runDir) ||
+		inTree(moduleDir) ||
+		inTree(session) ||
+		inTree(scratch) ||
+		shim ||
+		isKeeperTempPath(interpreter) ||
+		isKeeperTempPath(realInterpreter)
+	)
+		return { ok: false, problem: PYTHON_PROBLEMS.unsafeInterpreter(interpreter) };
 	const timeoutMs = options.timeoutMs ?? 2000;
 	const version = interpreterVersion(interpreter, pathEnv, Math.max(timeoutMs, 2000));
 	if (typeof version !== "string") return { ok: false, problem: version.problem };
@@ -1747,7 +1784,17 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	const stdinData = options.stdinData === true;
 	const sharedBases = options.shared === true ? [...new Set(["/tmp", tmpdir(), realOr("/tmp"), realOr(tmpdir())])].join("\n") : "";
 	const argv = options.argv === undefined ? "" : JSON.stringify(options.argv);
-	const key = [createHash("sha256").update(script).digest("hex"), realInterpreter, version, scratch, sharedBases, runDir, allowWhile ? "while" : "", stdinData ? "stdin" : "", argv].join("\0");
+	const key = [
+		createHash("sha256").update(script).digest("hex"),
+		realInterpreter,
+		version,
+		scratch,
+		sharedBases,
+		runDir,
+		allowWhile ? "while" : "",
+		stdinData ? "stdin" : "",
+		argv,
+	].join("\0");
 	let raw = cache.get(key);
 	if (!raw) {
 		raw = runAnalyzer(script, interpreter, scratch, sharedBases, runDir, pathEnv, timeoutMs, allowWhile, stdinData, argv);
@@ -1765,7 +1812,10 @@ export function analyzePythonScript(script: string, options: AnalyzeOptions): Py
 	if (made !== undefined) return { ok: false, problem: PYTHON_PROBLEMS.shadow(made) };
 	// a module the script writes next to itself and then loads
 	for (const path of raw.writes) {
-		for (const [file, dir] of [[resolve(runDir, path), moduleDir], [realOr(dirname(resolve(runDir, path))) + sep + path.split("/").pop(), realOr(moduleDir)]] as const) {
+		for (const [file, dir] of [
+			[resolve(runDir, path), moduleDir],
+			[realOr(dirname(resolve(runDir, path))) + sep + path.split("/").pop(), realOr(moduleDir)],
+		] as const) {
 			const rel = relative(dir, file);
 			if (inside(file, dir) && names.has(base(rel.split(sep)[0] ?? ""))) return { ok: false, problem: PYTHON_PROBLEMS.writesModule(path) };
 		}

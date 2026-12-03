@@ -537,7 +537,23 @@ export const OUTPUT_FLAGS: Record<string, { short: string; longs: string[]; valu
  * `find *` destructive; `uniq *` and `xxd *` write their second file). → not read-only,
  * and exec-effect: the targets are unknowable.
  */
-export const GLOB_SENSITIVE_COMMANDS = new Set(["find", "fd", "rg", "git", "sort", "tree", "file", "uniq", "xxd", "sed", "gh", "kubectl", "oc", "docker", "podman"]);
+export const GLOB_SENSITIVE_COMMANDS = new Set([
+	"find",
+	"fd",
+	"rg",
+	"git",
+	"sort",
+	"tree",
+	"file",
+	"uniq",
+	"xxd",
+	"sed",
+	"gh",
+	"kubectl",
+	"oc",
+	"docker",
+	"podman",
+]);
 
 /**
  * Commands that only write files named by their operands. Not read-only;
@@ -570,7 +586,26 @@ export const FILE_WRITERS: Record<string, WriterSpec> = {
 	cp: {
 		flags: "abcdfHiLlnPpRrsTuUvxZ",
 		valueFlags: "S",
-		longs: ["archive", "attributes-only", "copy-contents", "debug", "dereference", "force", "interactive", "link", "no-clobber", "no-dereference", "no-target-directory", "one-file-system", "parents", "recursive", "remove-destination", "strip-trailing-slashes", "symbolic-link", "verbose"],
+		longs: [
+			"archive",
+			"attributes-only",
+			"copy-contents",
+			"debug",
+			"dereference",
+			"force",
+			"interactive",
+			"link",
+			"no-clobber",
+			"no-dereference",
+			"no-target-directory",
+			"one-file-system",
+			"parents",
+			"recursive",
+			"remove-destination",
+			"strip-trailing-slashes",
+			"symbolic-link",
+			"verbose",
+		],
 		valueLongs: ["suffix", "no-preserve", "sparse"],
 		optionalLongs: ["backup", "preserve", "reflink", "update", "context"],
 		dir: true,
@@ -586,7 +621,18 @@ export const FILE_WRITERS: Record<string, WriterSpec> = {
 	ln: {
 		flags: "bdFfiLnPrsTv",
 		valueFlags: "S",
-		longs: ["directory", "force", "interactive", "logical", "no-dereference", "no-target-directory", "physical", "relative", "symbolic", "verbose"],
+		longs: [
+			"directory",
+			"force",
+			"interactive",
+			"logical",
+			"no-dereference",
+			"no-target-directory",
+			"physical",
+			"relative",
+			"symbolic",
+			"verbose",
+		],
 		valueLongs: ["suffix"],
 		optionalLongs: ["backup"],
 		dir: true,
@@ -646,8 +692,105 @@ export const OUTPUT_WRITERS: Record<string, OptionSpec> = {
 		valueFlags: "AbCdeEFHmPQrTuUwxXyYzt",
 		outFlags: "ocD",
 		listFlags: "",
-		longs: ["silent", "show-error", "location", "fail", "fail-with-body", "insecure", "include", "head", "verbose", "compressed", "globoff", "get", "no-progress-meter", "progress-bar", "remote-name", "remote-name-all", "remote-header-name", "create-dirs", "http1.1", "http2", "http3", "ipv4", "ipv6", "no-buffer", "netrc", "raw", "tcp-nodelay", "junk-session-cookies", "location-trusted", "remote-time", "parallel", "retry-connrefused", "retry-all-errors", "negotiate", "anyauth", "basic", "digest", "ntlm", "tlsv1.2", "tlsv1.3", "path-as-is", "disable", "list-only", "fail-early"],
-		valueLongs: ["header", "request", "user", "user-agent", "referer", "cookie", "max-time", "connect-timeout", "retry", "retry-delay", "retry-max-time", "proxy", "proxy-user", "cert", "cacert", "capath", "key", "resolve", "write-out", "range", "url", "upload-file", "limit-rate", "proto", "proto-redir", "oauth2-bearer", "aws-sigv4", "time-cond", "continue-at", "request-target", "max-redirs", "expect100-timeout", "interface", "noproxy", "keepalive-time", "data", "data-raw", "data-binary", "data-ascii", "data-urlencode", "json", "form", "form-string", "max-filesize", "speed-limit", "speed-time", "connect-to", "unix-socket", "ciphers", "pinnedpubkey", "quote"],
+		longs: [
+			"silent",
+			"show-error",
+			"location",
+			"fail",
+			"fail-with-body",
+			"insecure",
+			"include",
+			"head",
+			"verbose",
+			"compressed",
+			"globoff",
+			"get",
+			"no-progress-meter",
+			"progress-bar",
+			"remote-name",
+			"remote-name-all",
+			"remote-header-name",
+			"create-dirs",
+			"http1.1",
+			"http2",
+			"http3",
+			"ipv4",
+			"ipv6",
+			"no-buffer",
+			"netrc",
+			"raw",
+			"tcp-nodelay",
+			"junk-session-cookies",
+			"location-trusted",
+			"remote-time",
+			"parallel",
+			"retry-connrefused",
+			"retry-all-errors",
+			"negotiate",
+			"anyauth",
+			"basic",
+			"digest",
+			"ntlm",
+			"tlsv1.2",
+			"tlsv1.3",
+			"path-as-is",
+			"disable",
+			"list-only",
+			"fail-early",
+		],
+		valueLongs: [
+			"header",
+			"request",
+			"user",
+			"user-agent",
+			"referer",
+			"cookie",
+			"max-time",
+			"connect-timeout",
+			"retry",
+			"retry-delay",
+			"retry-max-time",
+			"proxy",
+			"proxy-user",
+			"cert",
+			"cacert",
+			"capath",
+			"key",
+			"resolve",
+			"write-out",
+			"range",
+			"url",
+			"upload-file",
+			"limit-rate",
+			"proto",
+			"proto-redir",
+			"oauth2-bearer",
+			"aws-sigv4",
+			"time-cond",
+			"continue-at",
+			"request-target",
+			"max-redirs",
+			"expect100-timeout",
+			"interface",
+			"noproxy",
+			"keepalive-time",
+			"data",
+			"data-raw",
+			"data-binary",
+			"data-ascii",
+			"data-urlencode",
+			"json",
+			"form",
+			"form-string",
+			"max-filesize",
+			"speed-limit",
+			"speed-time",
+			"connect-to",
+			"unix-socket",
+			"ciphers",
+			"pinnedpubkey",
+			"quote",
+		],
 		outLongs: ["output", "output-dir", "cookie-jar", "dump-header", "trace", "trace-ascii", "stderr", "etag-save"],
 	},
 	// -O/--output-document and -P/--directory-prefix; with neither it saves into the cwd.
@@ -657,8 +800,68 @@ export const OUTPUT_WRITERS: Record<string, OptionSpec> = {
 		valueFlags: "tTwQlUiBARDIX",
 		outFlags: "OPoa",
 		listFlags: "",
-		longs: ["quiet", "verbose", "no-verbose", "continue", "recursive", "no-clobber", "no-parent", "no-directories", "no-host-directories", "timestamping", "mirror", "convert-links", "page-requisites", "no-check-certificate", "content-disposition", "adjust-extension", "server-response", "spider", "show-progress", "inet4-only", "inet6-only", "no-cache", "no-cookies", "force-directories", "span-hosts", "relative", "backup-converted"],
-		valueLongs: ["tries", "timeout", "wait", "waitretry", "read-timeout", "dns-timeout", "connect-timeout", "limit-rate", "user-agent", "referer", "header", "user", "password", "http-user", "http-password", "post-data", "post-file", "body-data", "body-file", "level", "accept", "reject", "domains", "include-directories", "exclude-directories", "bind-address", "quota", "input-file", "base", "load-cookies", "method"],
+		longs: [
+			"quiet",
+			"verbose",
+			"no-verbose",
+			"continue",
+			"recursive",
+			"no-clobber",
+			"no-parent",
+			"no-directories",
+			"no-host-directories",
+			"timestamping",
+			"mirror",
+			"convert-links",
+			"page-requisites",
+			"no-check-certificate",
+			"content-disposition",
+			"adjust-extension",
+			"server-response",
+			"spider",
+			"show-progress",
+			"inet4-only",
+			"inet6-only",
+			"no-cache",
+			"no-cookies",
+			"force-directories",
+			"span-hosts",
+			"relative",
+			"backup-converted",
+		],
+		valueLongs: [
+			"tries",
+			"timeout",
+			"wait",
+			"waitretry",
+			"read-timeout",
+			"dns-timeout",
+			"connect-timeout",
+			"limit-rate",
+			"user-agent",
+			"referer",
+			"header",
+			"user",
+			"password",
+			"http-user",
+			"http-password",
+			"post-data",
+			"post-file",
+			"body-data",
+			"body-file",
+			"level",
+			"accept",
+			"reject",
+			"domains",
+			"include-directories",
+			"exclude-directories",
+			"bind-address",
+			"quota",
+			"input-file",
+			"base",
+			"load-cookies",
+			"method",
+		],
 		outLongs: ["output-document", "directory-prefix", "output-file", "append-output", "save-cookies"],
 	},
 	// creating (-c -r -u -A): -f/--file is written; extracting (-x): -C/--directory, else the cwd;
@@ -669,8 +872,78 @@ export const OUTPUT_WRITERS: Record<string, OptionSpec> = {
 		valueFlags: "XTbNVH",
 		outFlags: "fC",
 		listFlags: "",
-		longs: ["create", "append", "update", "catenate", "concatenate", "extract", "get", "list", "diff", "compare", "gzip", "gunzip", "ungzip", "bzip2", "xz", "zstd", "lzma", "lzop", "auto-compress", "verbose", "preserve-permissions", "same-permissions", "no-same-permissions", "same-owner", "no-same-owner", "numeric-owner", "keep-old-files", "keep-newer-files", "skip-old-files", "overwrite", "unlink-first", "one-file-system", "dereference", "hard-dereference", "absolute-names", "anchored", "wildcards", "totals", "sparse", "ignore-failed-read", "ignore-zeros", "verify", "recursion", "touch", "exclude-vcs", "exclude-caches", "exclude-backups", "no-overwrite-dir", "preserve", "acls", "xattrs", "selinux", "null"],
-		valueLongs: ["exclude", "exclude-from", "files-from", "transform", "xform", "strip-components", "owner", "group", "mode", "mtime", "format", "newer", "newer-mtime", "blocking-factor", "label"],
+		longs: [
+			"create",
+			"append",
+			"update",
+			"catenate",
+			"concatenate",
+			"extract",
+			"get",
+			"list",
+			"diff",
+			"compare",
+			"gzip",
+			"gunzip",
+			"ungzip",
+			"bzip2",
+			"xz",
+			"zstd",
+			"lzma",
+			"lzop",
+			"auto-compress",
+			"verbose",
+			"preserve-permissions",
+			"same-permissions",
+			"no-same-permissions",
+			"same-owner",
+			"no-same-owner",
+			"numeric-owner",
+			"keep-old-files",
+			"keep-newer-files",
+			"skip-old-files",
+			"overwrite",
+			"unlink-first",
+			"one-file-system",
+			"dereference",
+			"hard-dereference",
+			"absolute-names",
+			"anchored",
+			"wildcards",
+			"totals",
+			"sparse",
+			"ignore-failed-read",
+			"ignore-zeros",
+			"verify",
+			"recursion",
+			"touch",
+			"exclude-vcs",
+			"exclude-caches",
+			"exclude-backups",
+			"no-overwrite-dir",
+			"preserve",
+			"acls",
+			"xattrs",
+			"selinux",
+			"null",
+		],
+		valueLongs: [
+			"exclude",
+			"exclude-from",
+			"files-from",
+			"transform",
+			"xform",
+			"strip-components",
+			"owner",
+			"group",
+			"mode",
+			"mtime",
+			"format",
+			"newer",
+			"newer-mtime",
+			"blocking-factor",
+			"label",
+		],
 		outLongs: ["file", "directory"],
 	},
 	// the archive operand is written (-O/--output-file names it instead; -b/--temp-path is a temp dir).
@@ -693,8 +966,94 @@ export const OUTPUT_WRITERS: Record<string, OptionSpec> = {
 		valueFlags: "fB",
 		outFlags: "T",
 		listFlags: "",
-		longs: ["archive", "verbose", "compress", "recursive", "links", "perms", "times", "group", "owner", "devices", "specials", "dry-run", "progress", "update", "checksum", "partial", "inplace", "append", "append-verify", "delete", "delete-before", "delete-during", "delete-after", "delete-excluded", "human-readable", "stats", "itemize-changes", "whole-file", "relative", "backup", "copy-links", "copy-dirlinks", "keep-dirlinks", "hard-links", "xattrs", "acls", "sparse", "one-file-system", "prune-empty-dirs", "quiet", "numeric-ids", "list-only", "existing", "ignore-existing", "size-only", "ignore-times", "omit-dir-times", "mkpath", "protect-args", "cvs-exclude", "delay-updates", "fuzzy"],
-		valueLongs: ["exclude", "include", "exclude-from", "include-from", "filter", "files-from", "port", "bwlimit", "timeout", "contimeout", "chmod", "chown", "usermap", "groupmap", "max-size", "min-size", "suffix", "password-file", "link-dest", "copy-dest", "compare-dest", "info", "debug", "modify-window", "block-size", "iconv", "skip-compress", "sockopts", "address", "max-delete", "compress-level", "out-format"],
+		longs: [
+			"archive",
+			"verbose",
+			"compress",
+			"recursive",
+			"links",
+			"perms",
+			"times",
+			"group",
+			"owner",
+			"devices",
+			"specials",
+			"dry-run",
+			"progress",
+			"update",
+			"checksum",
+			"partial",
+			"inplace",
+			"append",
+			"append-verify",
+			"delete",
+			"delete-before",
+			"delete-during",
+			"delete-after",
+			"delete-excluded",
+			"human-readable",
+			"stats",
+			"itemize-changes",
+			"whole-file",
+			"relative",
+			"backup",
+			"copy-links",
+			"copy-dirlinks",
+			"keep-dirlinks",
+			"hard-links",
+			"xattrs",
+			"acls",
+			"sparse",
+			"one-file-system",
+			"prune-empty-dirs",
+			"quiet",
+			"numeric-ids",
+			"list-only",
+			"existing",
+			"ignore-existing",
+			"size-only",
+			"ignore-times",
+			"omit-dir-times",
+			"mkpath",
+			"protect-args",
+			"cvs-exclude",
+			"delay-updates",
+			"fuzzy",
+		],
+		valueLongs: [
+			"exclude",
+			"include",
+			"exclude-from",
+			"include-from",
+			"filter",
+			"files-from",
+			"port",
+			"bwlimit",
+			"timeout",
+			"contimeout",
+			"chmod",
+			"chown",
+			"usermap",
+			"groupmap",
+			"max-size",
+			"min-size",
+			"suffix",
+			"password-file",
+			"link-dest",
+			"copy-dest",
+			"compare-dest",
+			"info",
+			"debug",
+			"modify-window",
+			"block-size",
+			"iconv",
+			"skip-compress",
+			"sockopts",
+			"address",
+			"max-delete",
+			"compress-level",
+			"out-format",
+		],
 		outLongs: ["backup-dir", "temp-dir", "partial-dir", "log-file", "write-batch", "only-write-batch"],
 	},
 };
@@ -792,7 +1151,20 @@ export const READ_ONLY_RTK_SUBCOMMANDS: string[] = [
  * Leading env assignments that keep a command read-only (a short allowlist of
  * display and locale variables). Any other assignment makes it not read-only.
  */
-export const SAFE_ENV_VARS = new Set(["LANG", "LANGUAGE", "NO_COLOR", "TERM", "FORCE_COLOR", "CI", "NODE_ENV", "RUST_BACKTRACE", "TZ", "COLUMNS", "PAGER", "GIT_PAGER"]);
+export const SAFE_ENV_VARS = new Set([
+	"LANG",
+	"LANGUAGE",
+	"NO_COLOR",
+	"TERM",
+	"FORCE_COLOR",
+	"CI",
+	"NODE_ENV",
+	"RUST_BACKTRACE",
+	"TZ",
+	"COLUMNS",
+	"PAGER",
+	"GIT_PAGER",
+]);
 export const SAFE_ENV_PREFIXES = ["LC_"];
 
 /** Wrappers stripped before matching (they run their argument). */
@@ -806,7 +1178,28 @@ export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "ash"
  * never covered by a remembered prefix: `do python3 x.py` is not `do`.
  */
 // `time` and `!` are not here: they are WRAPPERS, stripped before a rule is matched (`time npm test` is `npm test`)
-export const SHELL_RESERVED_WORDS = new Set(["{", "}", "[[", "]]", "case", "coproc", "do", "done", "elif", "else", "esac", "fi", "for", "function", "if", "in", "select", "then", "until", "while"]);
+export const SHELL_RESERVED_WORDS = new Set([
+	"{",
+	"}",
+	"[[",
+	"]]",
+	"case",
+	"coproc",
+	"do",
+	"done",
+	"elif",
+	"else",
+	"esac",
+	"fi",
+	"for",
+	"function",
+	"if",
+	"in",
+	"select",
+	"then",
+	"until",
+	"while",
+]);
 /** Words a remembered or project rule may never start with: the reserved words plus the `!` and `time` wrappers. */
 export const NEVER_RULE_ROOTS = new Set([...SHELL_RESERVED_WORDS, "!", "time"]);
 
@@ -1114,7 +1507,35 @@ export const COMMAND_ARITY: Record<string, number> = {
 export const PRIVILEGE_COMMANDS = new Set(["sudo", "sudoedit", "su", "runuser", "doas", "pkexec", "run0"]);
 
 /** Commands that execute another command given in their args. */
-export const COMMAND_RUNNERS = new Set(["xargs", "find", "fd", "parallel", "watch", "setsid", "nohup", "exec", "eval", "script", "flock", "chroot", "unbuffer", "env", "nice", "timeout", "stdbuf", "time", "command", "ionice", "chronic", "taskset", "chrt", "strace", "unshare", "nsenter", "systemd-run"]);
+export const COMMAND_RUNNERS = new Set([
+	"xargs",
+	"find",
+	"fd",
+	"parallel",
+	"watch",
+	"setsid",
+	"nohup",
+	"exec",
+	"eval",
+	"script",
+	"flock",
+	"chroot",
+	"unbuffer",
+	"env",
+	"nice",
+	"timeout",
+	"stdbuf",
+	"time",
+	"command",
+	"ionice",
+	"chronic",
+	"taskset",
+	"chrt",
+	"strace",
+	"unshare",
+	"nsenter",
+	"systemd-run",
+]);
 
 /**
  * Runners and launchers whose options take a separate value (`ionice -c 2 cmd`,
@@ -1128,7 +1549,21 @@ export const RUNNER_VALUE_OPTIONS: Record<string, string[]> = {
 	strace: ["-a", "-b", "-e", "-E", "-I", "-o", "-O", "-p", "-P", "-s", "-S", "-u", "-X"],
 	unshare: ["-R", "--root", "-w", "--wd", "-S", "--setuid", "-G", "--setgid", "--map-user", "--map-group"],
 	nsenter: ["-t", "--target", "-S", "--setuid", "-G", "--setgid", "-w", "--wd"],
-	"systemd-run": ["--unit", "-p", "--property", "--uid", "--gid", "--description", "--slice", "--working-directory", "--service-type", "--on-calendar", "--on-active", "--on-boot", "--timer-property"],
+	"systemd-run": [
+		"--unit",
+		"-p",
+		"--property",
+		"--uid",
+		"--gid",
+		"--description",
+		"--slice",
+		"--working-directory",
+		"--service-type",
+		"--on-calendar",
+		"--on-active",
+		"--on-boot",
+		"--timer-property",
+	],
 	ssh: ["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"],
 	chronic: [],
 	busybox: [],
@@ -1145,7 +1580,8 @@ export const SAFETY_OFF_FLAGS = new Set(["--no-verify", "--insecure", "--dangero
 /** `exec … rm -r/-f` in a container or pod. */
 function execRemoves(args: string[]): boolean {
 	if (!args.includes("exec")) return false;
-	if (args.some((a, k) => /(^|\/)rm$/.test(a) && args.slice(k + 1).some((b) => /^(-[a-zA-Z]*[rRf]|--(recursive|force)$)/.test(b)))) return true;
+	if (args.some((a, k) => /(^|\/)rm$/.test(a) && args.slice(k + 1).some((b) => /^(-[a-zA-Z]*[rRf]|--(recursive|force)$)/.test(b))))
+		return true;
 	// inside a script string, a later flag counts up to the end of that `rm`'s own command
 	return args.some((a) => /\brm(\s+|[ \t][^;&|\n]*[ \t])(-[a-zA-Z]*[rRf]|--(recursive|force)\b)/.test(a.replace(/\\\n/g, " ")));
 }
@@ -1166,7 +1602,10 @@ function runsDestructiveSql(args: string[]): boolean {
 
 export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	git: (args) => isDangerousGit(args),
-	npm: (args) => hasAny(args, ["publish", "unpublish", "deprecate"]) || isGlobalInstall(args) || (args[0] === "config" && (args[1] === "set" || args[1] === "delete")),
+	npm: (args) =>
+		hasAny(args, ["publish", "unpublish", "deprecate"]) ||
+		isGlobalInstall(args) ||
+		(args[0] === "config" && (args[1] === "set" || args[1] === "delete")),
 	pnpm: (args) => hasAny(args, ["publish"]) || isGlobalInstall(args),
 	yarn: (args) => hasAny(args, ["publish"]) || (args[0] === "global" && args[1] === "add"),
 	cargo: (args) => hasAny(fromSubcommand(args, CARGO_GLOBAL_VALUE_FLAGS, true).slice(0, 1), ["publish", "yank"]),
@@ -1202,7 +1641,8 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	shred: () => true,
 	dropdb: () => true,
 	"redis-cli": (args) => args.some((a) => /^flush(all|db)$/i.test(a)),
-	curl: (args) => args.some((a, k) => /^(-X|--request=)DELETE$/i.test(a) || ((a === "-X" || a === "--request") && /^DELETE$/i.test(args[k + 1] ?? ""))),
+	curl: (args) =>
+		args.some((a, k) => /^(-X|--request=)DELETE$/i.test(a) || ((a === "-X" || a === "--request") && /^DELETE$/i.test(args[k + 1] ?? ""))),
 	psql: (args) => runsDestructiveSql(args),
 	mysql: (args) => runsDestructiveSql(args),
 	mariadb: (args) => runsDestructiveSql(args),
@@ -1222,7 +1662,8 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	chmod: (args) => args.some((a) => a === "--recursive" || /^-[a-zA-Z]*R/.test(a) || /^0?777$/.test(a)),
 	chown: (args) => args.some((a) => a === "--recursive" || /^-[a-zA-Z]*R/.test(a)),
 	// `crontab -` (and bare `crontab`) installs what stdin says
-	crontab: (args) => args.length === 0 || args.includes("-") || args.some((a) => /^-[a-zA-Z]*[re]/.test(a)) || args.some((a) => !a.startsWith("-")),
+	crontab: (args) =>
+		args.length === 0 || args.includes("-") || args.some((a) => /^-[a-zA-Z]*[re]/.test(a)) || args.some((a) => !a.startsWith("-")),
 };
 
 /** Roots matched by prefix (mkfs, mkfs.ext4, ...). */
@@ -1255,8 +1696,33 @@ export const DANGEROUS_RAW_PATTERNS: RegExp[] = [
 ];
 
 /** Global options that take a separate value, per tool, placed before the subcommand. */
-const DOCKER_GLOBAL_VALUE_FLAGS = new Set(["-H", "--host", "-c", "--context", "--config", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey"]);
-const PODMAN_GLOBAL_VALUE_FLAGS = new Set(["-c", "--connection", "--url", "--identity", "--log-level", "--root", "--runroot", "--runtime", "--storage-driver", "--cgroup-manager", "--conmon", "--tmpdir", "--namespace"]);
+const DOCKER_GLOBAL_VALUE_FLAGS = new Set([
+	"-H",
+	"--host",
+	"-c",
+	"--context",
+	"--config",
+	"-l",
+	"--log-level",
+	"--tlscacert",
+	"--tlscert",
+	"--tlskey",
+]);
+const PODMAN_GLOBAL_VALUE_FLAGS = new Set([
+	"-c",
+	"--connection",
+	"--url",
+	"--identity",
+	"--log-level",
+	"--root",
+	"--runroot",
+	"--runtime",
+	"--storage-driver",
+	"--cgroup-manager",
+	"--conmon",
+	"--tmpdir",
+	"--namespace",
+]);
 const CARGO_GLOBAL_VALUE_FLAGS = new Set(["-C", "--config", "-Z", "--color"]);
 const GEM_GLOBAL_VALUE_FLAGS = new Set(["-C", "--config-file"]);
 const POETRY_GLOBAL_VALUE_FLAGS = new Set(["--directory"]);
@@ -1292,7 +1758,8 @@ const KUBE_WRITE_VERBS = ["apply", "create", "delete", "replace", "patch", "edit
 /** A kubectl or oc verb that changes the cluster; `rollout status` and `rollout history` only print. */
 function writesCluster(args: string[]): boolean {
 	let at = 0;
-	while (args[at]?.startsWith("-")) at += /^(-n|--namespace|--context|--cluster|--user|--kubeconfig|-s|--server)$/.test(args[at] ?? "") ? 2 : 1;
+	while (args[at]?.startsWith("-"))
+		at += /^(-n|--namespace|--context|--cluster|--user|--kubeconfig|-s|--server)$/.test(args[at] ?? "") ? 2 : 1;
 	if (args[at] === "rollout" && READ_ONLY_KUBECTL_PAIRS.has(`rollout ${args[at + 1] ?? ""}`)) return false;
 	return hasAny(args, KUBE_WRITE_VERBS);
 }
@@ -1356,7 +1823,10 @@ function isDangerousGit(args: string[]): boolean {
 		case "remote":
 			return rest[0] === "add" || rest[0] === "set-url";
 		case "config":
-			return (hasAny(rest, ["--global", "--system"]) && !hasAny(rest, ["--get", "--get-all", "--get-regexp", "--list", "-l"])) || setsCodeRunningConfig(rest);
+			return (
+				(hasAny(rest, ["--global", "--system"]) && !hasAny(rest, ["--get", "--get-all", "--get-regexp", "--list", "-l"])) ||
+				setsCodeRunningConfig(rest)
+			);
 		default:
 			return false;
 	}
@@ -1392,7 +1862,10 @@ const CONFIG_VALUE_FLAGS = new Set(["-f", "--file", "--blob", "-t", "--type", "-
  * counts. Reads, --unset and removals don't.
  */
 function setsCodeRunningConfig(rest: string[]): boolean {
-	if (hasAny(rest, ["--get", "--get-all", "--get-regexp", "--list", "-l", "--unset", "--unset-all", "--remove-section", "--rename-section"])) return false;
+	if (
+		hasAny(rest, ["--get", "--get-all", "--get-regexp", "--list", "-l", "--unset", "--unset-all", "--remove-section", "--rename-section"])
+	)
+		return false;
 	const words: string[] = [];
 	for (let i = 0; i < rest.length; i++) {
 		const a = rest[i];
@@ -1507,4 +1980,5 @@ export const SECRET_HOME_PATHS = [
 export const SECRET_FILE_PATTERNS: RegExp[] = [/^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/, /\.(pem|key|p12|pfx|ppk|kdbx)$/];
 
 /** Bash commands that write; with a protected path in the command → ask. */
-export const WRITE_INDICATORS: RegExp = /(^|[\s;&|])(tee|cp|mv|rm|ln|chmod|chown|truncate|install|rsync|dd)\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|>(?!\s*\/dev\/null)(?!&)/;
+export const WRITE_INDICATORS: RegExp =
+	/(^|[\s;&|])(tee|cp|mv|rm|ln|chmod|chown|truncate|install|rsync|dd)\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|>(?!\s*\/dev\/null)(?!&)/;

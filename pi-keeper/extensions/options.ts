@@ -16,7 +16,8 @@ export const ALLOW_LOOP_GLOBS_SHARED = "Yes, and allow loops over globs this ses
 /** A script whose only problem is a python `while` loop asks once: the grant lets the analyzer accept it (a loop may not end or may fill memory, so higher risk). */
 export const ALLOW_PYTHON_WHILE = "Yes, and allow python `while` loops this session (higher risk: a loop may not end or may fill memory)";
 /** The same grant for a background subagent's ask: the answer is stored in the parent session. */
-export const ALLOW_PYTHON_WHILE_SHARED = "Yes, and allow python `while` loops this session (higher risk: a loop may not end or may fill memory), for the parent and its subagents";
+export const ALLOW_PYTHON_WHILE_SHARED =
+	"Yes, and allow python `while` loops this session (higher risk: a loop may not end or may fill memory), for the parent and its subagents";
 export const ALLOW_EDITS = "Yes, allow all edits this session";
 /** The same grant as ALLOW_EDITS, worded for a background subagent's ask: the answer covers the parent session too. */
 export const ALLOW_EDITS_SHARED = "Yes, allow all edits this session, for the parent and its subagents";
@@ -115,7 +116,7 @@ export interface DialogOptionsInput {
 	/** `projectToolGrantLabel(...)`; undefined unless project approvals are on as well. */
 	projectToolGrantLabel?: string;
 	/** The ask comes from a subagent child: no switching to auto mode (children can't switch). */
-	child?: boolean;	/** Offer REJECT_WITH_FEEDBACK (default true). False when the answer cannot carry text back, as for a background child. */
+	child?: boolean /** Offer REJECT_WITH_FEEDBACK (default true). False when the answer cannot carry text back, as for a background child. */;
 	feedback?: boolean;
 	/** Word the edits grant as covering the parent and its subagents (a background child's ask is answered in the parent). */
 	sharedEdits?: boolean;
@@ -141,7 +142,8 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	const primary = [ALLOW_ONCE];
 	if (input.sessionLabel !== undefined) primary.push(input.sessionLabel);
 	if (input.projectLabel !== undefined) primary.push(input.projectLabel);
-	if (input.exactCommand === true && input.mode === "default" && input.sessionLabel === undefined) primary.push(input.child === true ? REMEMBER_EXACT_SHARED : REMEMBER_EXACT);
+	if (input.exactCommand === true && input.mode === "default" && input.sessionLabel === undefined)
+		primary.push(input.child === true ? REMEMBER_EXACT_SHARED : REMEMBER_EXACT);
 	if (input.projectExactCommands === true && input.mode === "default" && input.sessionLabel === undefined) primary.push(PROJECT_EXACT);
 	// an outside read: this directory in the project, then for the session, then every directory (UI-1)
 	if (input.projectReadGrantLabel !== undefined) primary.push(input.projectReadGrantLabel);
@@ -155,8 +157,10 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.ruleMatch === "outsideCwdRead") primary.push(ALLOW_OUTSIDE_READS);
 	if (input.toolGrantLabel !== undefined) primary.push(input.toolGrantLabel);
 	if (input.projectToolGrantLabel !== undefined) primary.push(input.projectToolGrantLabel);
-	if (input.loopGlobsGrant === true && input.mode !== "auto") primary.push(input.sharedEdits === true ? ALLOW_LOOP_GLOBS_SHARED : ALLOW_LOOP_GLOBS);
-	if (input.pythonWhileGrant === true && input.mode !== "auto") primary.push(input.sharedEdits === true ? ALLOW_PYTHON_WHILE_SHARED : ALLOW_PYTHON_WHILE);
+	if (input.loopGlobsGrant === true && input.mode !== "auto")
+		primary.push(input.sharedEdits === true ? ALLOW_LOOP_GLOBS_SHARED : ALLOW_LOOP_GLOBS);
+	if (input.pythonWhileGrant === true && input.mode !== "auto")
+		primary.push(input.sharedEdits === true ? ALLOW_PYTHON_WHILE_SHARED : ALLOW_PYTHON_WHILE);
 	if (canAllowEdits) primary.push(input.sharedEdits === true ? ALLOW_EDITS_SHARED : ALLOW_EDITS);
 	primary.push(REJECT);
 
