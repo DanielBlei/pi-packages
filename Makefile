@@ -23,7 +23,7 @@ install: ## npm ci from the root (workspaces hoist into ./node_modules)
 ##@ Validation
 
 .PHONY: check
-check: typecheck test ## Everything that runs offline
+check: typecheck lint test ## Everything that runs offline
 	@echo "check: ok"
 
 .PHONY: test
@@ -36,6 +36,10 @@ typecheck: ## tsc --noEmit for every package
 	  echo "typecheck: $$pkg"; \
 	  (cd $$pkg && $(TSC) --noEmit) || exit 1; \
 	done
+
+.PHONY: lint
+lint: ## Lint every package that has a lint script
+	@npm run lint --workspaces --if-present
 
 ##@ Packaging
 

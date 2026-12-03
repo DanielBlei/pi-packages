@@ -22,7 +22,7 @@
  */
 
 import { accessSync, constants, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { analyzePythonScript, hazardInterpreter, PYTHON_PROBLEMS, type PythonEffects } from "./python.ts";
 import { pythonHazards } from "./python-hazard.ts";
 import { escapedInDouble, gitRepoRootOf, hasSubstitution, isInsideScratch, isInTempDir, isKeeperTempPath, isReadOnlyCommand, isSharedScratchPath, isSecretCommand, launchedCommand, LITERAL_PATH_CHARS, maskScratchHeredocs, MAX_COMMAND_LENGTH, nestedScripts, tokenize, unitsWithDirs, unparseableReason, type Scratch } from "./utils.ts";
