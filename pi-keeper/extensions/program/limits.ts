@@ -1,5 +1,3 @@
-/** Limits, refusal messages and the options of an expansion. */
-
 import { MAX_COMMAND_LENGTH, type Scratch } from "../bash/paths.ts";
 import { unparseableReason } from "../bash/segment.ts";
 
@@ -28,7 +26,6 @@ export interface Program {
 	modules?: readonly string[];
 }
 
-/** The loop limits (plan D3). */
 export const MAX_LOOP_WORDS = 16;
 
 export const MAX_LOOP_BODIES = 64;

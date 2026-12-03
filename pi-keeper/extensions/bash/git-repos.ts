@@ -1,5 +1,3 @@
-/** Commands that run in another git repository. */
-
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { RTK_DISPLAY_FLAGS } from "../modes/command-names.ts";
@@ -21,6 +19,10 @@ import {
 import { RTK_NATIVE } from "./tool-blockers.ts";
 import { flagBlocker } from "./write-targets.ts";
 
+/**
+ * Why a git invocation isn't read-only, or undefined when it is (also used
+ * for `rtk git ...`; `label` names the command in the reason).
+ */
 export function gitBlocker(args: string[], cwd: string | undefined, label = "git", gitRepos?: readonly string[]): Blocker | undefined {
 	const outputs = optionValues(args, "", ["--output"], "", false, 4);
 	if (outputs === null || outputs.length > 0) {
@@ -99,7 +101,6 @@ export function gitBlocker(args: string[], cwd: string | undefined, label = "git
 	}
 }
 
-/** Why an rtk invocation isn't read-only, or undefined when it is. */
 export function rtkBlocker(args: string[], globs: boolean[], cwd: string | undefined, gitRepos?: readonly string[]): Blocker | undefined {
 	let i = 0;
 	// only display-only global flags are known; any other changes what rtk does

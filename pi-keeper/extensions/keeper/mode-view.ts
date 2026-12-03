@@ -86,7 +86,6 @@ export function createModeView({
 		return undefined;
 	}
 
-	/** The message to append right now, or undefined while the model already has the current text. */
 	function currentDelivery(ctx: ExtensionContext): Delivery | undefined {
 		return nextDelivery({ mode: modeMessageText(), rules: rulesMessageText(ctx), last: lastDelivery(ctx) });
 	}
@@ -111,6 +110,7 @@ export function createModeView({
 		}
 	}
 
+	/** Show `<icon> <badge> · Working` in plan and auto mode (`modeWorkingRow`). `force`: restore after a dialog overwrote the row. */
 	function syncWorkingMessage(ctx: ExtensionContext, force = false): void {
 		if (!ctx.hasUI) return;
 		try {

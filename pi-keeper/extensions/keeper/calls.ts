@@ -112,6 +112,7 @@ export function createCalls({
 		if (entry.writes.length > 0 || entry.modules.length > 0) callsState.running.set(toolCallId, entry);
 	}
 
+	/** Where a call may write (undefined: anywhere) and which directories its analyzed python loads from. */
 	function runningEntry(call: ToolCall, ctx: ExtensionContext): { writes: readonly (string | undefined)[]; modules: readonly string[] } {
 		if (call.toolName === "write" || call.toolName === "edit")
 			return { writes: [realpathLoose(resolve(ctx.cwd, pathOf(call.input)))], modules: [] };

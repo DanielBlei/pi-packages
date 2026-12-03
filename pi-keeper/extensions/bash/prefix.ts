@@ -1,5 +1,3 @@
-/** Prefix stripping, canonical form and commit-message heredocs. */
-
 import { basename } from "node:path";
 import { RTK_PROXY_COMMANDS, SAFE_ENV_PREFIXES, SAFE_ENV_VARS, WRAPPERS } from "../modes/command-names.ts";
 import { canonicalize, type Scratch, type Segment } from "./paths.ts";
@@ -246,14 +244,11 @@ export function maskCommitHeredocs(command: string): string {
 }
 
 /**
- * For analysis only: removes a heredoc that feeds `cat` (quoted delimiter, or unquoted with a body free of `$`, backticks and backslashes) when the line
- * redirects `cat`'s output (`cat > /scratch/x <<'EOF' … EOF`), leaving
- * `cat > /scratch/x`, so the tokenizer can judge the redirect target (only a
- * literal path in the scratch dir passes). The body is data: the delimiter is
- * quoted (no expansion), `cat` only prints it, and it is not piped to a
- * shell. Any other consumer (`sh <<'EOF' > f` runs the body), an unquoted
- * delimiter or an unterminated body is left alone and the tokenizer rejects
- * it as before. Without a scratch dir there is nothing to relax.
+ * For analysis only: removes a heredoc that feeds `cat` when the line redirects `cat`'s output
+ * (`cat > /scratch/x <<'EOF' … EOF`), leaving `cat > /scratch/x`, so the tokenizer can judge the redirect target.
+ * The body must be plain data: a quoted delimiter, or an unquoted one (not `<<-`) with no `$`, backtick or backslash
+ * in the body, and not piped to a shell. Any other consumer (`sh <<'EOF' > f` runs the body) or an unterminated
+ * body is left alone, and the tokenizer rejects it. Without a scratch dir there is nothing to relax.
  */
 export function maskScratchHeredocs(command: string, scratch: Scratch | undefined): string {
 	if (scratch === undefined || !command.includes("<<")) return command;

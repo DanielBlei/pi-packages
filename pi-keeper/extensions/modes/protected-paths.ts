@@ -1,5 +1,3 @@
-/** Protected paths and secret file patterns. */
-
 /**
  * Protected paths (ask in auto). Directories match any path segment;
  * files match the basename. `~/.pi/agent` (pi's own settings, extensions,

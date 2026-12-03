@@ -1,5 +1,3 @@
-/** Flags and operands through which a command writes a file. */
-
 /**
  * Flag matchers. `exact`/`prefixes` match whole args; `shortLetters` match
  * inside single-dash clusters (`-Hx` contains `x`).
@@ -185,7 +183,7 @@ export const FILE_WRITERS: Record<string, WriterSpec> = {
  * when every target stays in the project, and auto asks for a literal target
  * outside it. A flag that isn't listed (it might take a value, or write
  * somewhere) makes the targets unknown. The extractor is `outputWriterTargets`
- * in bash/; the per-command meaning of the flags is documented there.
+ * in bash/fetch.ts; the per-command meaning of the flags is documented there.
  * Tables are deliberately small: the common flags of each tool, no more.
  */
 export interface OptionSpec {

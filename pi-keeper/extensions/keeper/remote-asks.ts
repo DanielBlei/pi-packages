@@ -103,7 +103,6 @@ export function createRemoteAsks({
 		}
 	}
 
-	/** Show "Waiting for approval…" in the working row while `run` (a dialog) is open; restores the default after. */
 	async function whileWaiting<T>(ctx: ExtensionContext, run: () => Promise<T>): Promise<T> {
 		if (!ctx.hasUI) return run();
 		ctx.ui.setWorkingMessage(WAITING_MESSAGE);
@@ -114,7 +113,6 @@ export function createRemoteAsks({
 		}
 	}
 
-	/** The session's own UI. */
 	function ctxUi(ctx: ExtensionContext): AskUI {
 		return {
 			dialog: (title, preview, options, escLabel, recheck) =>
@@ -200,6 +198,7 @@ export function createRemoteAsks({
 		);
 	}
 
+	/** A background request as a subject: the child's mode and cwd, this session's grants and UI. */
 	function remoteSubject(
 		request: AskRequest,
 		mode: ChildMode,
@@ -218,6 +217,12 @@ export function createRemoteAsks({
 		};
 	}
 
+	/**
+	 * How a background child's request is judged. The request is untrusted: only its call and cwd are used, and its
+	 * mode only to be stricter (bgChildMode). decide() applies what an in-process child would get: this session's
+	 * grants and the project rules of the request's cwd, but no exact-command or workflow grants. A cwd outside this
+	 * session's project is locked out, as cwdProblem() (lane.ts) does for a child.
+	 */
 	function remoteDecision(request: AskRequest, ctx: ExtensionContext, subject: AskSubject): Decision {
 		const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };
 		const decided = decide(call, ctx, subject);
@@ -271,7 +276,7 @@ export function createRemoteAsks({
 		const decision = remoteDecision(request, ctx, subject);
 		if (decision.action !== "ask") return decision.action;
 		const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };
-		// Inside the dialog lock, a grant a dialog opened first just made may cover this call: judge again, and skip the dialog then (as the parent's own asks do)
+		// a dialog opened first may have just granted this call: judge again and skip the dialog then
 		const recheck = (): boolean => {
 			const again = remoteDecision(request, ctx, subject);
 			if (again.action !== "allow") return false;

@@ -1,5 +1,3 @@
-/** Commands that read or print secrets. */
-
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { SHELLS } from "../modes/command-names.ts";
@@ -184,7 +182,6 @@ function maskLiteralDollars(command: string): string {
 	return out;
 }
 
-/** True when echo or printf is given a credential-named variable (`$NAME`, `${NAME}`) that the shell expands. */
 /** Names echo/printf must not print: credential words, passwords (`PGPASSWORD`), and PWD except the directory variables themselves. */
 function isSecretPrintName(name: string): boolean {
 	if (SECRET_PRINT_NAME.test(name) || /PASS(WORD|WD)/i.test(name)) return true;

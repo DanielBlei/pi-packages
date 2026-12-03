@@ -1,5 +1,3 @@
-/** Search hints, and whether rtk is installed. */
-
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
@@ -51,11 +49,7 @@ function isExecutableFile(path: string): boolean {
  */
 export const RTK_INSTALLED = rtkOnPath();
 
-/**
- * The search nudge for this installation: rtk's when it is installed, else the
- * built-in one. `rtk` is the take, not the requirement — the extension works
- * either way.
- */
+/** The search nudge for this installation: rtk is preferred, not required. */
 export function searchHint(rtk: boolean = RTK_INSTALLED): string {
 	return rtk ? RTK_SEARCH_HINT : BUILTIN_SEARCH_HINT;
 }

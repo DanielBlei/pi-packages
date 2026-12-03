@@ -1,5 +1,3 @@
-/** Types, texts and small pure helpers of the extension. */
-
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
@@ -151,7 +149,6 @@ export const ASK_HINTS: Partial<Record<string, string>> = {
 };
 
 /** Whether a file exists and holds more than whitespace. */
-/** Tells the model a plan file that is not on disk yet must be created, not read (a read of it fails with ENOENT). */
 export function hasContent(file: string): boolean {
 	try {
 		return readFileSync(file, "utf8").trim() !== "";
@@ -258,7 +255,6 @@ export function readGrantDirsOf(call: ToolCall, paths: PathContext): string[] | 
 	return [...dirs];
 }
 
-/** Short human-readable description of a tool call, for dialogs and reasons. */
 export function describe(call: ToolCall): string {
 	const { label, main } = describeParts(call);
 	return `${label}${main}`;
@@ -270,14 +266,9 @@ export function parseMode(value: unknown): ModeName | undefined {
 }
 
 /**
- * Who a call is judged and asked as. The session's own calls, and the calls of
- * an in-process child (which runs this code in its own instance, its asks
- * relayed to the parent's UI), use selfSubject(). A background child runs in
- * another process: its asks arrive in the parent as requests (ask-server.ts)
- * and are judged by remoteSubject(), the same as an in-process child with a
- * relay would be, but with the parent's grants and UI. Decisions, dialog,
- * grants and telemetry are one code path for all three; the subject says
- * what differs.
+ * Who a call is judged and asked as; decisions, dialog, grants and telemetry are one code path for all. selfSubject()
+ * (subject.ts): the session's own calls, and an in-process child's, whose asks are relayed to the parent's UI.
+ * remoteSubject() (remote-asks.ts): a background child's request, judged in the parent with its grants and UI.
  */
 export interface AskSubject {
 	/** The mode the call is judged in. */
@@ -293,7 +284,6 @@ export interface AskSubject {
 	readonly relay: UiRelay | undefined;
 	/** The dialog surface; undefined = nobody to ask (the ask is denied). */
 	readonly ui: AskUI | undefined;
-	/** Closes the dialog when aborted. */
 	readonly signal: AbortSignal | undefined;
 	/** Set for a background child's request: answered in this session, grants go straight to it, and "No" never stops the parent's run. */
 	readonly remote: { readonly label: string; readonly receivedAt: number } | undefined;

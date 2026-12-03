@@ -1,12 +1,5 @@
-/** Commands that always ask: what makes one dangerous. */
-
 import { READ_ONLY_KUBECTL_PAIRS } from "./read-only-commands.ts";
 
-/**
- * Dangerous commands (ask in default and auto). Matched per command unit
- * (after stripping wrappers/env) and inside `sh -c` / `eval` scripts.
- * `args` excludes the root. Accident guard, not a security boundary.
- */
 /** `exec … rm -r/-f` in a container or pod. */
 function execRemoves(args: string[]): boolean {
 	if (!args.includes("exec")) return false;
@@ -30,6 +23,11 @@ function runsDestructiveSql(args: string[]): boolean {
 	return args.some((a) => /\b(DROP\s+(TABLE|DATABASE|SCHEMA|VIEW|INDEX|ROLE|USER)\b|TRUNCATE\s+\S|DELETE\s+FROM\b)/i.test(a));
 }
 
+/**
+ * Dangerous commands (ask in default and auto). Matched per command unit
+ * (after stripping wrappers/env) and inside `sh -c` / `eval` scripts.
+ * `args` excludes the root. Accident guard, not a security boundary.
+ */
 export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	git: (args) => isDangerousGit(args),
 	npm: (args) =>

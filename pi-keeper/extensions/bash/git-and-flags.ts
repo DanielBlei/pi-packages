@@ -1,5 +1,3 @@
-/** What makes a git command or a flag write or run something. */
-
 import { CHECKSUM_COMMANDS, PROGRAM_FLAGS, WRITE_FLAGS, type FlagSpec } from "../modes/write-flags.ts";
 
 /** The first arg that makes `root` write, execute, or hang (WRITE_FLAGS). */
@@ -327,7 +325,6 @@ export function listTargets(words: readonly string[]): string {
 	return shown.join(", ") + (words.length > 3 ? ", …" : "");
 }
 
-/** A path word cut for a reason line. */
 export function shortWord(word: string): string {
 	return word.length > 60 ? `${word.slice(0, 59)}…` : word;
 }
@@ -511,10 +508,6 @@ export function optionValues(
 /** Git globals that point git at another repository (its hooks/config run). */
 export const GIT_REPO_FLAGS = new Set(["-C", "--git-dir", "--work-tree"]);
 
-/**
- * Why a git invocation isn't read-only, or undefined when it is (also used
- * for `rtk git ...`; `label` names the command in the reason).
- */
 /** Git forms that run a program named in their arguments (`rebase --exec`, `submodule foreach`, `bisect run`, `difftool -x`). */
 export function gitProgramForm(sub: string, rest: string[]): string | undefined {
 	const longName = (a: string): string => (a.startsWith("--") ? a.split("=")[0] : "");

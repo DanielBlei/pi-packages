@@ -1,5 +1,3 @@
-/** What each matcher matches. */
-
 import {
 	isInsideSubagentArtifactDir,
 	isOutsideCwd,
@@ -59,6 +57,7 @@ function isChildArtifactWrite(call: ToolCall, ctx: EvalContext): boolean {
 	return (call.toolName === "write" || call.toolName === "edit") && isSubagentArtifactPath(path, ctx) && !isSecretFile(path, ctx);
 }
 
+/** One matcher on one call text. Which texts (typed, expanded) a matcher reads is decided by `matches` in evaluate.ts. */
 export function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolean {
 	switch (matcher) {
 		// Read-only analysis is bash syntax: powershell never matches it (fail closed)
@@ -66,10 +65,8 @@ export function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolea
 			return (
 				call.toolName === "bash" && isReadOnlyCommand(commandOf(call.input), ctx.cwd, scratchOf(ctx), ctx.fetchHosts, ctx.gitRepos, ctx)
 			);
-		// Not read-only and not covered by "Yes, and always allow" prefixes. Excluding
-		// remembered commands here keeps a rememberedBash allow from being
-		// outranked by this ask (strictest wins).
-		// (the seam replaces this body with the negation of the expanded allow matchers, see `matches`)
+		// Excluding remembered commands keeps a rememberedBash allow from being outranked by this ask (strictest wins).
+		// `matches` (evaluate.ts) answers this matcher itself, from the expanded allow matchers
 		case "unapprovedBash":
 			return call.toolName === "bash" && !body("readOnlyBash", call, ctx) && !body("rememberedBash", call, ctx);
 		case "rememberedBash":
@@ -178,7 +175,6 @@ export function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolea
 		// a recursive or hidden-file search over a tree holding a secret file
 		case "secretSearch":
 			return call.toolName === "bash" && secretSearchHits(commandOf(call.input), ctx).length > 0;
-		// curl / wget sending a secret file
 		case "secretUpload":
 			return call.toolName === "bash" && secretUploads(commandOf(call.input), ctx).length > 0;
 		case "secretFile":

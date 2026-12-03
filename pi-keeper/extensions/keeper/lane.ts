@@ -35,6 +35,7 @@ export function createLane({ pi, childMode, modeState, asksState, laneState, set
 		return laneState.cwdCheck.problem;
 	}
 
+	/** A child's lane line (child-lane.ts) or its lock notice; "" in a parent. */
 	function laneLine(ctx: ExtensionContext): string {
 		if (childMode === undefined) return "";
 		const problem = cwdProblem(ctx);
@@ -61,17 +62,7 @@ export function createLane({ pi, childMode, modeState, asksState, laneState, set
 		return laneState.hint.line;
 	}
 
-	/**
-	 * Parent only: how a background child's request is judged. The request is
-	 * untrusted, so only its call and cwd are used. The mode is the one this
-	 * parent gives a background child (backgroundChildMode), whatever the
-	 * request claims. The call goes through decide() with the rules and grants
-	 * an in-process child with a relay would get (evalContext: this session's
-	 * grants, the project rules of the request's cwd, no exact-command or
-	 * workflow grants), and a cwd outside this session's project is locked out
-	 * exactly as cwdProblem() locks such a child.
-	 */
-
+	/** A request's cwd as a realpath: the cwd gate resolves symlinks, so project rules must be read and written there too. */
 	function realCwdOf(cwd: string): string {
 		let real = laneState.realCwds.get(cwd);
 		if (real === undefined) {

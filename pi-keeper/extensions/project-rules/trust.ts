@@ -1,5 +1,3 @@
-/** The store of rule files the user approved. */
-
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { NAMESPACE } from "./parse.ts";

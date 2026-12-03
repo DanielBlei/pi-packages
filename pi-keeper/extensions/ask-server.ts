@@ -5,7 +5,7 @@
  * believed beyond the tool call and its working directory. The server only
  * moves requests and replies and decides WHEN a dialog opens; what a call is
  * judged as, and the dialog itself, come from the caller (`judge`, `ask`,
- * index.ts), which uses the same rules, grants and dialog code as the
+ * keeper/remote-asks.ts), which uses the same rules, grants and dialog code as the
  * session's own calls.
  *
  * Each poll (about every 500 ms): claim new requests, honour cancels, drop
@@ -50,7 +50,6 @@ import type { ModeName } from "./modes/table.ts";
 import { isPidAlive } from "./secure-file.ts";
 import { childModeFor, relaylessChildMode } from "./subagents-bridge.ts";
 
-/** Poll interval. */
 export const POLL_MS = 500;
 /** A request the user has not answered by then is denied (reason `timeout`). */
 export const ASK_TTL_MS = 15 * 60_000;
@@ -95,7 +94,6 @@ export function stricterMode(a: ChildMode, b: ChildMode): ChildMode {
 	return STRICTNESS[a] >= STRICTNESS[b] ? a : b;
 }
 
-/** The status line for `count` asks waiting in the queue. */
 export function badgeText(count: number): string {
 	return `${count} background approval${count === 1 ? "" : "s"} waiting · /approvals`;
 }
@@ -118,7 +116,6 @@ export function mayPopUp(state: PopupState): boolean {
 	return (state.idle || state.assumeIdle) && state.editorEmpty;
 }
 
-/** How the parent judged a request. */
 export interface Verdict {
 	action: "allow" | "deny" | "ask";
 	/** The mode the call was judged in: the parent's own choice. */
@@ -153,7 +150,6 @@ export interface AskServerOptions {
 	/** Another dialog is open or waiting for the slot (isDialogLocked). */
 	dialogBusy(): boolean;
 	popup(): BackgroundAskPopup;
-	/** Ring the terminal before a dialog opens. */
 	attention(): void;
 	/** Show (count > 0) or clear (0) the waiting badge. */
 	badge(count: number): void;

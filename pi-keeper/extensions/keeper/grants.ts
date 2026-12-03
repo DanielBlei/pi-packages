@@ -38,7 +38,7 @@ export function createGrants({ crossSession, childMode, grantState, publicationS
 		}
 	}
 
-	/** This session's own grants (a parent's; what it relays and publishes to its children). */
+	/** What a parent relays and publishes to its children. */
 	function ownGrants(cwd: string | undefined): SessionGitRules {
 		return {
 			prefixes: grantState.grants.prefixes,

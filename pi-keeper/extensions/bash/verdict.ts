@@ -1,5 +1,3 @@
-/** Read-only and dangerous verdicts, and the approval breakdown. */
-
 import { MAX_COMMAND_LENGTH, type Scratch, type Segment } from "./paths.ts";
 import { tokenize } from "./tokenizer.ts";
 import { maskForAnalysis } from "./prefix.ts";
@@ -182,12 +180,10 @@ export function formatBreakdown(breakdown: ApprovalBreakdown): string[] {
 }
 
 /**
- * Why the command isn't read-only: distinct reasons, at most `limit`
- * (empty when it is read-only). Simple commands `covered` by remembered
- * prefixes are left out, so the reasons name what still needs approval. `cwd` enables `cd <dir inside cwd>`, and
- * `reads` a `cd` to any directory that may be read when only reads follow (readsWhereItLands); a
- * `cd` that changes directory combined with git is not read-only (git
- * would run that directory's hooks/config).
+ * Why the command isn't read-only: distinct reasons, at most `limit` (empty when it is read-only). Simple commands
+ * `covered` by remembered prefixes are left out. `cwd` enables `cd <dir inside cwd>`, and `reads` a `cd` to any
+ * directory that may be read when only reads follow (readsWhereItLands). A `cd` into another repository that is not
+ * granted, combined with git, is never read-only.
  */
 export function readOnlyBlockers(
 	command: string,

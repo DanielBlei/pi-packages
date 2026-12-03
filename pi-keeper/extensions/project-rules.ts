@@ -10,8 +10,7 @@
  * stricter, so they always load. allow rules are code-execution consent:
  * they load only when the file's hash matches one we recorded (every time
  * we write it, or the user approves it in a review), because pi's own
- * project trust can't protect this file. Parsing, matching and the file I/O
- * live here, free of pi types, so they are testable.
+ * project trust can't protect this file.
  *
  * The code is in project-rules/. This file re-exports it: scripts/replay.ts loads this
  * path from every tree it compares, older ones included.

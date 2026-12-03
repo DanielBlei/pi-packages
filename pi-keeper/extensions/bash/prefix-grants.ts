@@ -1,5 +1,3 @@
-/** Remembered command prefixes and the pattern ladder. */
-
 import { basename } from "node:path";
 import {
 	COMMAND_ARITY,

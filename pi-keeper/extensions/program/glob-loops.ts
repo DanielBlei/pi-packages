@@ -1,5 +1,3 @@
-/** Loops: literal lists, sequences and globs. */
-
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { tokenize } from "../bash/tokenizer.ts";
@@ -29,6 +27,7 @@ import {
 	type Mode,
 } from "./render.ts";
 
+/** Renders units [from, to) with `bindings`: loops are unrolled, standalone assignments become bindings and vanish, everything else is substituted. Throws a Refusal on any doubt. */
 export function renderSeq(
 	c: Cx,
 	from: number,
@@ -108,7 +107,6 @@ function matchingDone(c: Cx, from: number, to: number): number {
 	return -1;
 }
 
-/** The values of a loop list that holds a glob. */
 function globValues(c: Cx, items: readonly LoopItem[], name: string, k: number, doneIdx: number, nested: boolean): string[] {
 	const spaceOk = usesAreDoubleQuoted(c, name, k + 2, doneIdx);
 	const values: string[] = [];
@@ -129,6 +127,7 @@ function globValues(c: Cx, items: readonly LoopItem[], name: string, k: number, 
 	return values;
 }
 
+/** Unrolls the `for` at unit `k` into one body copy per value; `next` is the unit after its `done`. */
 function renderLoop(
 	c: Cx,
 	k: number,
@@ -390,7 +389,6 @@ export function splitDo(c: { text: string }, units: readonly Unit[]): Unit[] {
 	return out;
 }
 
-/** Checks of the expanded text `P`, on its own lexing. */
 /** `text` without its output redirects, for the tokenizer check of a hazard-only expansion. */
 function withoutRedirects(text: string, units: readonly Unit[]): string {
 	let out = text;
@@ -403,6 +401,7 @@ function withoutRedirects(text: string, units: readonly Unit[]): string {
 	return out;
 }
 
+/** Checks of the expanded text `P`, on its own lexing: no bound variable left, no new assignment, and `tokenize` splits it the same way. */
 export function checkExpanded(c: Cx, expanded: string, scratch: Scratch | undefined): void {
 	if (expanded.length > MAX_COMMAND_LENGTH) throw new Refusal(PROBLEMS.tooLong);
 	checkText(expanded);

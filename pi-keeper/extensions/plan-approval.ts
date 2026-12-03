@@ -157,10 +157,6 @@ export class PlanView implements Component {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// The selector
-// ---------------------------------------------------------------------------
-
 /** What the user decided in the selector. */
 export type PlanChoice =
 	/** A Yes row (index into `options`), with the typed feedback when approved by shift+tab. */
@@ -193,7 +189,7 @@ export interface PlanSelectorOptions {
 	initialRow?: number;
 	/** Transient line under the question ("Plan updated"). */
 	notice?: string;
-	/** Matches the mode-switch shortcut keys (wired by index.ts, so the key definitions live in one place); pressed inside the selector it finishes with a `mode-switch` choice. */
+	/** Matches the mode-switch shortcut keys (isModeShortcut in keeper/pure.ts, so the key definitions live in one place); pressed inside the selector it finishes with a `mode-switch` choice. */
 	isModeShortcut?: (data: string) => boolean;
 }
 

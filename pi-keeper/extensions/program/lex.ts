@@ -1,5 +1,3 @@
-/** Lexes a program into units, words and redirects. */
-
 import { escapedInDouble } from "../bash/tokenizer.ts";
 import { PROBLEMS, Refusal } from "./limits.ts";
 

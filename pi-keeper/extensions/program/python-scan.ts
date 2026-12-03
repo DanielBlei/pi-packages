@@ -1,5 +1,3 @@
-/** Finds inline python in a command. */
-
 import { PROBLEMS, Refusal } from "./limits.ts";
 
 /** Expanding `command` substitutes only shell variables and loops: no python script or `<` input is rewritten. */

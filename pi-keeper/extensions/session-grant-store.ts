@@ -10,8 +10,7 @@
  * child holds its own (empty) store and gets the parent's grants through
  * sharedRules() (the UI relay, or the published snapshot for a background
  * child). reset() runs on session_start (/new, /resume, fork) in a parent
- * session only, so it begins without grants, as the dialog says; a child holds
- * none of its own and reads the parent's through the relay or the snapshot.
+ * session only, so it begins without grants, as the dialog says.
  *
  * The getters are live on purpose: the relay hands them to an in-process
  * child, which reads them on every check. Changes go through the methods. snapshot() is the frozen copy.
@@ -87,11 +86,12 @@ export class SessionGrants {
 		return this.#gitRepos;
 	}
 
-	/** "Yes, allow running commands in <dir>/ this session": realpaths of granted directories. */
+	/** Calls whose secret ask was answered for the session (`secretCallKey`). */
 	get secretCalls(): readonly string[] {
 		return this.#secretCalls;
 	}
 
+	/** "Yes, allow working in <dir>/ this session": realpaths of granted directories. */
 	get runDirs(): readonly string[] {
 		return this.#runDirs;
 	}

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Extension code lives in extensions/, prompts in ../prompts/
+// this file is extensions/modes/prompts.ts; prompts/ sits next to extensions/
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 export function loadPrompt(name: string): string {

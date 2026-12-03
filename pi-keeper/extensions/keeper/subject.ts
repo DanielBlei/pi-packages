@@ -159,10 +159,9 @@ export function createSubjects({
 			tempEntries: [...grantState.grants.tempEntries, ...(shared?.tempEntries ?? [])],
 			outsideReadsAllowed: grantState.grants.outsideReadsAllowed || (shared?.outsideReads ?? false),
 			sessionEdits: grantState.edits || (shared?.edits ?? false),
-			// a background request is judged in the parent, with the parent's own grant (the request carries none)
+			// a background request uses the parent's own grants (it carries none): `shared` is undefined then
 			loopGlobs: grantState.grants.loopGlobs || shared?.loopGlobs === true,
 			pythonWhile: grantState.grants.pythonWhile || shared?.pythonWhile === true,
-			// tool grants: this session's, and the parent's for an in-process or background child (a background request is judged in the parent with its own)
 			busyDirs: remote ? [] : [...callsState.running.values()].flatMap((entry) => entry.writes),
 			toolGrants: shared?.tools === undefined ? grantState.grants.tools : [...grantState.grants.tools, ...shared.tools],
 			project,
@@ -183,6 +182,7 @@ export function createSubjects({
 		return settingsState.hintsCache.get(toolName);
 	}
 
+	/** The one decision: the rules, then the write-beside-a-running-script check, then a launch's nested calls. Strictest wins. */
 	function decide(call: ToolCall, ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): Decision {
 		const evalCtx = evalContext(ctx, subject);
 		const mode = MODES[subject.mode].permissions;
@@ -193,10 +193,8 @@ export function createSubjects({
 				? { action: "ask" }
 				: judged;
 		if (!LAUNCH_TOOLS.includes(call.toolName)) return decision;
-		// A launch also runs what the child leaves behind: its gate and acceptance commands,
-		// and the write of its output file. Judge those as if this session ran them, and keep
-		// the strictest answer, so no workflow can run a command or write a file that the mode
-		// would have asked about.
+		// A launch also runs the child's gate and acceptance commands and writes its output file: judge those as if this
+		// session ran them and keep the strictest answer, so no workflow gets past what the mode would ask about.
 		let strictest = decision;
 		for (const nested of launchNestedCalls(call)) {
 			// the file the child writes for its `output`: its own lane may write a report there in every

@@ -56,7 +56,6 @@ export interface PanelSection {
 	readonly groups?: readonly PanelGroup[];
 }
 
-/** What to show in the footer after a change. */
 export interface PanelResult {
 	readonly message: string;
 	readonly error?: boolean;
@@ -65,7 +64,6 @@ export interface PanelResult {
 export interface PanelOptions {
 	/** The value shown in the right column; read again after every change. */
 	currentValue(id: string): string;
-	/** Apply a picked or typed value. */
 	apply(id: string, value: string): PanelResult;
 }
 

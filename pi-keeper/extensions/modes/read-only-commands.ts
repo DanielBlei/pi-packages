@@ -1,11 +1,9 @@
-/** Read-only commands, their write flags and their subcommands. */
-
 /**
  * Bash commands considered read-only in default and plan modes. Roots with
  * subcommand or flag restrictions are validated further in bash/.
  */
 export const READ_ONLY_BASH_COMMANDS: string[] = [
-	// `crontab -l` only (see segmentBlocker)
+	// `crontab -l` only (see listedBlocker in bash/segment.ts)
 	"crontab",
 	// File inspection (less/more excluded: interactive `!` shell escapes; they are INTERPRETERS)
 	"cat",
@@ -108,9 +106,8 @@ export const READ_ONLY_GIT_SUBCOMMANDS: string[] = [
 	"name-rev",
 ];
 
-// Also read-only with arg checks in bash/: branch (list forms), tag
-// (list forms), remote (-v/show/get-url), stash list/show, reflog [show],
-// worktree list, config --get/--list.
+// Also read-only with arg checks in bash/git-repos.ts (gitBlocker): branch (list forms), tag (list forms),
+// remote (-v/show/get-url), stash list/show, reflog [show], worktree list, config --get/--list.
 
 /** npm-family subcommands that only read. `run` executes scripts. */
 export const READ_ONLY_PACKAGE_SUBCOMMANDS: Record<string, string[]> = {
@@ -124,13 +121,11 @@ export const READ_ONLY_GH_GROUPS = ["pr", "issue", "run", "repo", "release"];
 
 export const READ_ONLY_GH_SUBCOMMANDS = ["view", "list", "diff", "status", "checks"];
 
-/** kubectl subcommands that only query the cluster. */
 /** Two-word kubectl and oc subcommands that only print. */
 export const READ_ONLY_KUBECTL_PAIRS = new Set(["config current-context", "config get-contexts", "rollout status", "rollout history"]);
 
 export const READ_ONLY_KUBECTL_SUBCOMMANDS = ["get", "describe", "logs", "top", "explain", "version", "api-resources"];
 
-/** docker / podman subcommands that only query the engine. */
 export const READ_ONLY_CONTAINER_SUBCOMMANDS = ["ps", "images", "inspect", "logs", "version", "info"];
 
 /**

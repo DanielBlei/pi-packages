@@ -1,5 +1,3 @@
-/** Paths: where one points, and which are protected or secret. */
-
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -123,8 +121,6 @@ export function expandHome(path: string, home = homedir(), pwd?: string): string
 		const dir = /^(?:\$\{PWD\}|\$PWD)(?=\/|$)/.exec(path);
 		if (dir !== null) return pwd + path.slice(dir[0].length);
 	}
-	// `~<current user>` is the home dir and `~+` the cwd; any other `~name` or `~-` is another account's
-	// directory, so it becomes an absolute path (never inside a project) and is judged as outside
 	const tilde = /^~([^/]*)(?=\/|$)/.exec(path);
 	if (tilde !== null) {
 		const name = tilde[1] ?? "";
@@ -170,7 +166,6 @@ export interface SharedScratch {
 
 export type Scratch = string | SharedScratch;
 
-/** The scratch allowance of a context. */
 export function scratchOf(ctx: { cwd: string; scratchDir?: string; sharedScratch?: boolean }): Scratch | undefined {
 	// a session whose project is itself under a `pi-keeper-*` dir shares none: its files are a project, not scratch
 	return ctx.sharedScratch === true && !isKeeperTempPath(ctx.cwd) ? { own: ctx.scratchDir, shared: true } : ctx.scratchDir;

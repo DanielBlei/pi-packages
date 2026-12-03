@@ -1,5 +1,3 @@
-/** Parses rules, and matches commands against them. */
-
 import { basename, isAbsolute, join, normalize } from "node:path";
 import { homedir } from "node:os";
 import { canonicalize } from "../bash/paths.ts";
@@ -58,11 +56,8 @@ export interface ParsedRules {
 	allow: ParsedRule[];
 	ask: ParsedRule[];
 	deny: ParsedRule[];
-	/** Allow-list `Read(<dir>/**)` entries. */
 	readDirs: ParsedReadDir[];
-	/** Allow-list `Fetch(<host>)` entries. */
 	fetchHosts: ParsedFetchHost[];
-	/** Allow-list `BashExact(<command text>)` entries. */
 	allowVerbatim: ParsedVerbatim[];
 	/** `Tool(...)` / `Mcp(...)` entries of the allow, ask and deny lists. */
 	allowTools: ParsedToolRule[];
@@ -74,8 +69,7 @@ export interface ParsedRules {
 
 /** Rules in effect for decisions (see rules/evaluate.ts). */
 export interface ProjectPermissions {
-	/** Trusted allow rules only: prefixes plus exact commands. */
-	/** `verbatim`: trusted BashExact command texts (absent in hand-built permissions: read as none). */
+	/** Trusted allow rules only: prefixes, exact commands, and `verbatim` BashExact texts (absent in hand-built permissions: read as none). */
 	allow: { prefixes: string[][]; exact: string[][]; verbatim?: string[] };
 	ask: ParsedRule[];
 	deny: ParsedRule[];
@@ -135,7 +129,6 @@ export function parseReadDir(entry: string): ParsedReadDir | { error: string } |
 	return { text: entry.trim(), dir };
 }
 
-/** The allow entry for reads from a directory. */
 export function readDirRuleFor(dir: string): string {
 	return `Read(${dir}/**)`;
 }
@@ -163,7 +156,6 @@ export function parseFetchHost(entry: string): ParsedFetchHost | { error: string
 	return { text: entry.trim(), host };
 }
 
-/** The allow entry for fetches from a host. */
 export function fetchRuleFor(host: string): string {
 	return `Fetch(${host})`;
 }

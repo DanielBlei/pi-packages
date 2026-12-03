@@ -25,6 +25,7 @@ export function createProjectReview({ pi, projectRulesState, whileWaiting }: Pro
 	/** allow rules apply only for a hash we recorded or the user approved; a file changed mid-run is untrusted. */
 	const allowActive = (loaded: LoadedRules): boolean => loaded.trusted || projectRulesState.approvedKey === keyOf(loaded);
 
+	/** The project rules, re-read only when the file's stat signature changes: runs on every decision. */
 	function syncProject(ctx: { cwd: string }): ProjectState {
 		countWork("projectSync");
 		const file = rulesPath(ctx.cwd);

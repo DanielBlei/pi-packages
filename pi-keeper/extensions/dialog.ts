@@ -7,19 +7,9 @@
  * `commandColors` asks for the shell highlighter (see below). Without a
  * preview the same dialog shows just the title and the options.
  *
- * The full command of a long bash call (preview.kind === "text") is painted in the
- * slot `commandColors` names (config.ts), because a theme's dim is often only just
- * readable for a block of body text. Unset, it is `"shell-highlight"` when
- * `pi-shell-highlight` is loaded and `"dim"` when not; the choice is made each time a
- * dialog opens, so a package that loads later counts. The two syntax values color it
- * instead: `"builtin-syntax"` with pi's own highlighter (the one the transcript uses
- * for fenced code), `"shell-highlight"` with `pi-shell-highlight` (command names and the
- * inner language of a heredoc; without that package it means dim). `"shell-highlight"`
- * reaches two more surfaces through
- * `paintShellLines`: the one-line `bash: <command>` title of a short command (which has
- * no preview block), and a shell fenced block in the plan view (plan-approval.ts).
- * A diff preview keeps its own added/removed colors on purpose: there the colors carry
- * meaning.
+ * A long bash command is painted as `commandColors` says (config.ts), resolved each time a dialog opens, so a package
+ * that loads later counts. "shell-highlight" also reaches the one-line `bash: <command>` title and the plan view's
+ * shell blocks (paintShellLines). A diff preview keeps its added/removed colors: there they carry meaning.
  *
  * A mode-switch shortcut (onModeShortcut) is consumed without closing the
  * dialog: the answer still governs the pending call, and the next call
@@ -39,14 +29,9 @@ import type { Preview } from "./preview.ts";
 import { commandHighlighter, type CommandStyle } from "./shell-highlight-bridge.ts";
 import type { DialogTitle, TitleLine, TitleSegment } from "./title.ts";
 
-/**
- * The configured full-command color: what config.ts holds, undefined when unset. Set once per
- * session from the config (index.ts, right after `loadConfig`), so every dialog of this process
- * agrees. It is resolved against the loaded highlighter at each use, not here.
- */
+/** The configured full-command color (undefined: unset), set at load, on session_start and by /keeper; resolved against the highlighter at each use. */
 let commandColors: PreviewTextColor | undefined;
 
-/** Use `color` (undefined: unset) for the full-command text of every later dialog (config `commandColors`). */
 export function setPreviewTextColor(color: PreviewTextColor | undefined): void {
 	commandColors = color;
 }
@@ -56,7 +41,6 @@ function resolvedCommandColors(): PreviewTextColor {
 	return effectiveCommandColors(commandColors, commandHighlighter() !== undefined);
 }
 
-/** True when the command is painted by the shell highlighter (`shell-highlight` in effect). */
 export function wantsShellHighlight(): boolean {
 	return resolvedCommandColors() === "shell-highlight";
 }
@@ -122,7 +106,6 @@ const RESERVED_ROWS = 4;
 const MIN_VIEWPORT = 10;
 const MAX_VIEWPORT = 15;
 
-/** One title segment in its dialog color: commands yellow (the warning slot, like the auto-mode badge), labels muted, headers bold, explanations dim. */
 function styleSegment(theme: Pick<Theme, "fg" | "bold">, segment: TitleSegment): string {
 	if (segment.style === "command") return styleCommand(theme, segment);
 	if (segment.style === "muted") return theme.fg("muted", segment.text);
@@ -255,11 +238,10 @@ async function openPermissionDialog(
 				const w = Math.max(1, width);
 				const border = theme.fg("accent", "─".repeat(w));
 
-				// trailing blank lines are dropped, as the string title's trailing newlines were
-				// Wrap each logical preview line instead of truncating it horizontally. This
-				// is especially important for long, single-line interpreter commands.
+				// wrapped, not truncated: a long one-line interpreter command must stay readable in full
 				bodyLines = body === "" ? [] : body.split("\n").flatMap((line) => (line === "" ? [""] : wrapTextWithAnsi(` ${line}`, w)));
 				const headerTexts = title.lines.map((line) => styleTitleLine(theme, line));
+				// as the string title's trailing newlines were dropped
 				while (headerTexts.length > 0 && headerTexts[headerTexts.length - 1] === "") headerTexts.pop();
 				const header = headerTexts.flatMap((line) => (line === "" ? [""] : wrapTextWithAnsi(` ${line}`, w)));
 				const optionLines = options.flatMap((option, i) => {

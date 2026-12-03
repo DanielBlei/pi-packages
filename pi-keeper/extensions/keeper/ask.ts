@@ -122,7 +122,6 @@ export interface AskDeps {
 	saveFetchHostsToProject: (where: { cwd: string }, ui: AskUI, hosts: readonly string[]) => void;
 }
 
-/** How an answer ended: what blocks the call, or nothing. */
 interface Settled {
 	block: ToolCallBlock | undefined | Promise<ToolCallBlock | undefined>;
 }
@@ -273,11 +272,9 @@ export function createAsk({
 				: undefined;
 		// one segment needing approval: let the user pick the granularity (same conditions as the session option)
 		const ladder = sessionLabel !== undefined ? patternLadder(grantText, pathContext(ctx, subject)) : undefined;
-		// no prefix can cover it (an interpreter, a script inside a compound): offer this exact text for the session (not in plan mode)
-		// ...but never one that removes things: those stay a per-call decision
-		// A child's answer is stored as an exact *pattern* in this session's list (which it and its
-		// siblings read), so it is offered only when the command's tokens can be written as one;
-		// the parent's own verbatim list stays the parent user's own.
+		// No prefix can cover it: offer this exact text for the session, but never a command that removes things.
+		// A child's answer is stored as an exact *pattern* in this session's list (which its siblings read too), so its
+		// tokens must be writable as one; the verbatim list stays the parent user's own.
 		const exactTokens = subject.child ? exactRuleTokens(commandOf(call.input), pathContext(ctx, subject)) : undefined;
 		const exactCommand =
 			notReadOnly &&
@@ -285,14 +282,9 @@ export function createAsk({
 			subject.mode === "default" &&
 			!hasRemoval(commandOf(call.input)) &&
 			(!subject.child || exactTokens !== undefined);
-		// a child's answer lands in this session's list, which it and its siblings read, so the label says so
 		const exactLabel = subject.child ? REMEMBER_EXACT_SHARED : REMEMBER_EXACT;
-		// the `/keeper` setting adds a persistent variant: the exact rule
-		// must also be representable in the project file (single segment, safe
-		// tokens, nothing a rule may never cover). Offered to children too: like
-		// the prefix project option, it saves to the child's own project.
-		// Gated on exactCommand, like REMEMBER_EXACT. Without a token rule (quoted text, a loop), the exact text itself is saved.
-		// Not for a program-running flag or a write outside the project: the session option only.
+		// The persistent variant (a /keeper setting), also for children: saved to the child's own project. Without a token
+		// rule (quoted text, a loop) the exact text is saved. Never for a program-running flag or an outside write.
 		const projectExactAllowed =
 			settingsState.config.projectExactCommands && exactCommand && !runsProgramOrWritesOutside(commandOf(call.input), ctx, subject);
 		const projectExactCommandsTokens = projectExactAllowed ? projectExactCommandsTokensOf(commandOf(call.input), ctx, subject) : undefined;
@@ -594,7 +586,6 @@ export function createAsk({
 		return undefined;
 	}
 
-	/** What the dialog was answered with, for the functions that act on it. */
 	interface Answer {
 		call: ToolCall;
 		ctx: ExtensionContext;
@@ -622,12 +613,9 @@ export function createAsk({
 		const mode = subject.mode;
 		const matcher = decision.rule?.match ?? null;
 		const target = targetOf(call);
-		// A child never uses its own UI (the parent's user can't see it): its
-		// asks are relayed to the parent through the UI relay. A background child
-		// in another process files its ask in the parent's mailbox instead (just
-		// below); when neither way reaches a user, the ask is denied.
+		// A child never uses its own UI (the parent's user can't see it): a foreground child asks through the relay, a
+		// background child through the parent's mailbox (askTheParent). When neither reaches a user, the ask is denied.
 		const relay = subject.relay;
-		// ...except a background child, which asks its parent's user through the parent's mailbox
 		if (
 			subject.ui === undefined &&
 			subject.child &&
@@ -680,9 +668,7 @@ export function createAsk({
 		]);
 		/** The More… list: same lines; the plain text notes where Esc goes (the TUI hints line says "Esc back"). */
 		const backTitle = (): DialogTitle => ({ lines: title.lines, plain: title.plain.replace(/\n*$/, "\n\n  Esc goes back\n") });
-		// Diff of an edit/write (or a long command in full), computed now so a
-		// queued call sees the file as earlier answers left it
-		// (a cancelled or ended request must not wait for a slow preview)
+		// Computed now, so a queued call sees the file as earlier answers left it; a cancelled ask must not wait for it
 		const preview = await Promise.race([
 			previewFor(call, subject.cwd).catch(() => undefined),
 			new Promise<undefined>((resolve) => {
@@ -690,7 +676,6 @@ export function createAsk({
 				else subject.signal?.addEventListener("abort", () => resolve(undefined), { once: true });
 			}),
 		]);
-		// With a preview the dialog is re-opened for the "More…" list, so the diff or command stays visible
 		// a recheck that answers the dialog is logged as "covered", not as the user's answer
 		let covered = false;
 		const watched = recheck === undefined ? undefined : (): boolean => (covered = recheck());
@@ -704,6 +689,7 @@ export function createAsk({
 			for (;;) {
 				const picked = await show(primary, false);
 				if (picked !== MORE) return picked;
+				// re-opened with the preview, so the diff or command stays visible
 				const sub = await show(secondary, true);
 				// Esc in the More list goes back; an abort ends the dialog
 				if (sub !== undefined || subject.signal?.aborted === true) return sub;

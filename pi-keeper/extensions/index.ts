@@ -1,40 +1,23 @@
 /**
  * pi-keeper
  *
- * Permission modes for Pi, cycled with Ctrl+Shift+M (or
- * Alt+M):  default -> auto -> plan -> default
+ * Permission modes for Pi, cycled with Ctrl+Shift+M (or Alt+M): default -> auto -> plan -> default
  *
- * - default: reads, read-only bash and read-only (MCP-annotated) tools run;
- *            everything else asks (Yes / Yes, and don't ask again this session /
- *            Yes, and always allow in this project / No, more under "More…")
- * - auto:    everything runs, except dangerous commands, protected paths,
- *            and paths outside the cwd, which ask
- * - plan:    read-only allowlist; only the session plan file is writable;
- *            the model calls exit_plan_mode to ask for approval
+ * - default: reads, read-only bash and read-only tools run; everything else asks
+ * - auto:    everything runs, except dangerous commands, protected paths, secrets and paths outside the cwd, which ask
+ * - plan:    read-only allowlist; only the session plan file is writable; exit_plan_mode asks for approval
  *
  * Privilege escalation (sudo, su, doas, ...) is denied in every mode.
- * Rules and command lists live in modes/; evaluation in rules/;
- * command analysis in bash/.
+ * This file is wiring: it creates the state and connects the parts in keeper/. Rules and command lists live in
+ * modes/, evaluation in rules/, command analysis in bash/.
  *
- * The model is kept mode-aware by a hidden mode message in the conversation
- * (prompts/<mode>.md, the plan file line, the user's rules, the lane hint),
- * appended when it changes and steered on a switch in the middle of a run, so
- * earlier denials are explicitly superseded. The system prompt itself is
- * constant (prompts/contract.md only): a change there flushes the prompt cache
- * and, behind some gateways, fails every later request of a session with
- * signed thinking (docs/adr/0008, "Why the prefix is frozen").
+ * The model is told the mode by a hidden message, appended when it changes and steered on a mid-run switch; the
+ * system prompt is constant (docs/adr/0008, "Why the prefix is frozen"; prompt-blocks.ts).
  *
- * pi-subagents children: the parent registers child-plan.ts or
- * child-default.ts as a required child extension (subagents-bridge.ts), which
- * loads this file with `childMode` set. A child has a forced mode (plan or
- * default; the background-auto-fallback setting can make a relay-less child auto), no
- * switching, no plan file and no prompts. A child has
- * no UI of its own: its asks are relayed to the parent's user through the UI
- * relay (ui-relay.ts) when the parent has one, and denied when it doesn't (a
- * background child runs in another process and never sees the relay; it files
- * its asks in the session's mailbox instead, which the parent answers with its
- * own rules and dialogs, see ask-server.ts). The `subagent` tool is denied
- * unless that bridge works.
+ * pi-subagents children load this file through child-plan.ts, child-default.ts or child-auto.ts (registered by
+ * subagents-bridge.ts) with `childMode` set: a fixed mode, no plan file, no UI of their own. Their asks reach the
+ * parent's user through the UI relay (ui-relay.ts) or, from another process, its mailbox (ask-server.ts); otherwise
+ * they are denied. `subagent` is denied unless that bridge works.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -94,10 +77,8 @@ import { registerCallEvents } from "./keeper/call-events.ts";
 const crossSession: CrossSessionState = { rewriter: null, runSystemPrompt: undefined, runSkillDirs: undefined, parentThinking: undefined };
 
 /**
- * Short hash of the text the model is told about modes and permissions (the
- * contract plus every mode prompt). Recorded once per session in the
- * telemetry, so two runs can be told apart after a prompt edit: challenges.md
- * asks for exactly this, and a prompt change is also a prompt-cache event.
+ * Short hash of the contract and every mode prompt, logged once per session, so runs can be told apart after a
+ * prompt edit (also a prompt-cache event).
  */
 const PROMPT_VERSION = sha256(
 	[CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS)].join("\n"),
@@ -120,7 +101,7 @@ function currentSystemPrompt(ctx: ExtensionContext): string {
 	}
 }
 
-/** Options of the child entry files (child-plan.ts, child-default.ts); pi itself calls the extension with just `pi`. */
+/** Options of the child entry files (child-*.ts); pi itself calls the extension with just `pi`. */
 export interface ExtensionOptions {
 	/** Run as a pi-subagents child, forced into this mode. */
 	childMode?: ChildMode;

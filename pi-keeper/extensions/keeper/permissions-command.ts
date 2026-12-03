@@ -1,5 +1,3 @@
-/** The /permissions command. */
-
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { sanitizeForTerminal } from "../preview.ts";
 import { REMOVE, CANCEL } from "./shared.ts";

@@ -110,12 +110,10 @@ export interface TakenEntry {
 /** Parent-side: id -> entry. Doubles as the exactly-once seen-set and the pending set. */
 export type Taken = Map<string, TakenEntry>;
 
-/** Child: a fresh ask id. */
 export function newAskId(): string {
 	return randomUUID();
 }
 
-/** Child: a fresh nonce for a request. */
 export function newNonce(): string {
 	return randomBytes(16).toString("hex");
 }
@@ -136,7 +134,6 @@ export interface MailboxOptions {
 	dirReady?: boolean;
 }
 
-/** Skip the directory check when the caller says it already did it in this pass. */
 function ready(dir: string, options: MailboxOptions): void {
 	if (options.dirReady === true) return;
 	ensureAskDir(dir, options);
@@ -393,11 +390,7 @@ export function takeRequests(
 	return { requests, warnings };
 }
 
-/**
- * Parent: answer a request it claimed (it is in `taken`) and has not answered.
- * Throws for an unknown or already answered id, an invalid reply, or an
- * unusable dir. Marks the entry answered.
- */
+/** Parent: answer a claimed request and mark it answered. Throws for an unknown or already answered id, an invalid reply or an unusable dir. */
 export function writeReply(
 	dir: string,
 	taken: Taken,

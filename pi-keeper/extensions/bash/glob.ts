@@ -1,5 +1,3 @@
-/** Glob matching and expansion. */
-
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { lstatOk } from "./paths.ts";

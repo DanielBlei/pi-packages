@@ -1,8 +1,8 @@
 /** Loose patterns that find python scripts and directory moves in any text. */
 
-/** A word of `env`'s own: a flag (with an attached value), a `-C`/`-u` value, or an assignment. No two read one word two ways. */
 const ENV_VALUE = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'=])`;
 
+/** Words of `env`'s own: a flag (with an attached value), a `-C`/`-u` value, or an assignment. No two branches read one word two ways. */
 const ENV_WORDS = String.raw`(?:\s+(?:(?:-C|--chdir|-u|--unset)\s+(?!-)${ENV_VALUE}+|-(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'])*|[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'])*))*`;
 
 /** Where a command word can start for the loose finder: a separator, a shell's `-c "`, or a runner before it. */

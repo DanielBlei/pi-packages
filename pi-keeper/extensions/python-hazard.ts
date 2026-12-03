@@ -1,5 +1,5 @@
 /**
- * Hazard scan of inline python (ADR: python is judged by what it visibly does). The strict analyzer
+ * Hazard scan of inline python (ADR 0006: python is judged by what it visibly does). The strict analyzer
  * (python.ts) decides what may be *allowed*; this one reads any script, including those it refuses, and
  * says what the script visibly does as shell lines: `rm -r -- 'p'`, `touch -- 'p'`, `cat -- 'p'`, the
  * text of `os.system` or `subprocess`, `env`. Only the hazard checks read those lines, so it can add an

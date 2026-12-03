@@ -32,12 +32,7 @@ export function createPlanView({
 	runModeShortcut,
 	switchMode,
 }: PlanViewDeps) {
-	/**
-	 * `/mode` without arguments: a selector listing the modes with the current
-	 * one marked; Esc keeps it. Without a UI (a headless child) the state is
-	 * shown as text instead — the rules summary lives in /permissions, but a
-	 * session without a selector still needs the whole picture.
-	 */
+	/** `/mode` without arguments. Without a UI (a headless child) the state is shown as text instead. */
 	async function selectMode(ctx: ExtensionContext): Promise<void> {
 		if (!ctx.hasUI) {
 			const { loaded } = syncProject(ctx);

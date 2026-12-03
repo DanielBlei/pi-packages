@@ -484,6 +484,7 @@ export function redirectPlaces(command: string, cwd: string): Array<{ target: st
 	return places;
 }
 
+/** Records one command with the directories it may run in, applies its `cd`, then walks the commands it runs itself. `plain` as in stepDirs. */
 function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUnit[], plain: boolean): void {
 	const stripped =
 		stripPrefixes(

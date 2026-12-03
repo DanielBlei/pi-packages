@@ -1,5 +1,3 @@
-/** Why one segment is not read-only. */
-
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -99,8 +97,8 @@ function listedBlocker(
 				? undefined
 				: plain(`\`${[root, args[0]].filter(Boolean).join(" ")}\` isn't a read-only ${root} command`);
 		case "cd":
-			// a cd into a git repo the user granted (see inGrantedRepo) is no blocker, so git there can be judged
-			// judged where it lands from the directory it runs in; a `..` that leaves from the session cwd still counts (`cd a && cd ..`)
+			// judged from the session cwd as well as where it runs, so `cd a && cd ..` still counts; a cd into a git repo
+			// the user granted (inGrantedRepo) is no blocker, so git there can be judged
 			return cwd !== undefined &&
 				args.length === 1 &&
 				([cwd, dir ?? cwd].every((from) => isInside(resolvePath(args[0], from), resolve(cwd))) ||
@@ -113,7 +111,6 @@ function listedBlocker(
 				? undefined
 				: plain("`crontab` changes the scheduled jobs (only `crontab -l` is read-only)");
 		case "uniq":
-			// `uniq in out` writes `out`
 			return uniqBlocker(args);
 		case "gh":
 			return ghBlocker(args);
@@ -424,7 +421,6 @@ export function commandEffects(
 		.map((b) => (b === undefined ? "read-only" : (b.effect ?? "plain")));
 }
 
-/** True when one simple command is read-only. */
 export function isReadOnlySegment(
 	segment: Segment,
 	cwd: string | undefined,
@@ -440,7 +436,7 @@ export function rootOf(segment: Segment): string | undefined {
 	return stripPrefixes(segment.argv, segment.globs, false)?.argv[0];
 }
 
-/** Why the tokenizer rejected a command (see its header). */
+/** The reason shown for a line `tokenize` rejected. */
 export function unparseableReason(command: string): string {
 	if (hasSubstitution(command)) return "uses command substitution (`$(…)`), which can't be checked";
 	// quoted text can't trigger the remaining rejections

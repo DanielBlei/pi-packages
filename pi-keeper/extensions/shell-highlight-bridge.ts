@@ -32,7 +32,6 @@ export interface CommandStyle {
 	option?(text: string): string;
 }
 
-/** What `pi-shell-highlight` registers. */
 export type CommandHighlighter = (text: string, lang: string | undefined, style: CommandStyle) => string[];
 
 /** The registered highlighter, or undefined when the package is not loaded or unusable. */

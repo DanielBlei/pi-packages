@@ -1,5 +1,3 @@
-/** Uploads of secret files. */
-
 import { basename } from "node:path";
 import { OUTPUT_WRITERS } from "../modes/write-flags.ts";
 import { expandHome, isSecretFile, resolvePath, type SecretContext } from "./paths.ts";
@@ -64,14 +62,13 @@ function wgetUploadFiles(args: readonly string[]): string[] {
 	return files;
 }
 
-/**
- * Secret files (isSecretFile, or a glob that can match a .env) that a curl or
- * wget command uploads (`curl -d @.env URL`, `-F f=@key.pem`, `-T id_rsa`,
- * `wget --post-file=.env`; also through `rtk curl`). For the `secretUpload`
- * ask in every mode, auto included. Uploads of other files are untouched.
- */
 export const UNCHECKED_TREE = " (too large or unreadable to check)";
 
+/**
+ * Secret files (isSecretFile, or a glob that can match a .env) that a curl, wget or `scp -r` command uploads
+ * (`curl -d @.env URL`, `-F f=@key.pem`, `wget --post-file=.env`, `scp -r . host:/x`). For the `secretUpload` ask in
+ * every mode, auto included.
+ */
 export function secretUploads(command: string, ctx: PathContext): string[] {
 	const found: string[] = [];
 	for (const { unit, dir } of unitsWithDirs(command, ctx)) {

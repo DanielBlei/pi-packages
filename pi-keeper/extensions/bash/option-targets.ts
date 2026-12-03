@@ -1,5 +1,3 @@
-/** The files a command names as output through its options. */
-
 import { tmpdir } from "node:os";
 import { FILE_WRITERS, OUTPUT_WRITERS, type OptionSpec } from "../modes/write-flags.ts";
 import type { Target } from "./git-and-flags.ts";
@@ -349,11 +347,6 @@ function gitConfigTargets(args: string[], globs: boolean[]): Target[] | undefine
 	return files.length > 0 && (writes || (!reads && words > 1)) ? files : undefined;
 }
 
-/**
- * The paths written by commands that are in neither writer table: `shuf -o`,
- * `perl -i`, `gzip`, `git init`, `find -fprint` and the like. undefined when
- * this call of the command writes nothing by these shapes.
- */
 /** The flags of the git subcommands below that take the next word as their value. */
 const GIT_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
 	init: new Set(["-b", "--initial-branch", "--template", "--separate-git-dir", "--object-format", "--ref-format"]),
@@ -415,6 +408,11 @@ function gitNamedTargets(
 	return undefined;
 }
 
+/**
+ * The paths written by commands that are in neither writer table: `shuf -o`,
+ * `perl -i`, `gzip`, `git init`, `find -fprint` and the like. undefined when
+ * this call of the command writes nothing by these shapes.
+ */
 export function namedWriteTargets(name: string, args: string[], globs: boolean[]): Target[] | undefined {
 	const at = (k: number): Target => ({ word: args[k] ?? "", glob: globs[k] === true });
 	const operands: Target[] = [];

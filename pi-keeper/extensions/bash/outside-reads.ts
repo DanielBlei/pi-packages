@@ -1,5 +1,3 @@
-/** Reads outside the working directory. */
-
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
@@ -103,7 +101,6 @@ export function readGrantDir(path: string, cwd: string): string | undefined {
 		const real = realpathSync(resolvePath(path, cwd));
 		const dir = statSync(real).isDirectory() ? real : dirname(real);
 		const home = realpathLoose(homedir());
-		// "/", the home dir, and any ancestor of it (/home) are too broad
 		if (dir === dirname(dir) || isInside(home, dir)) return undefined;
 		return dir;
 	} catch {

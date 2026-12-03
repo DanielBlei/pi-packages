@@ -1,5 +1,3 @@
-/** Where a segment reads, and what hides a hazard. */
-
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { RTK_DISPLAY_FLAGS } from "../modes/command-names.ts";
@@ -50,10 +48,9 @@ const RTK_FILE_READERS = new Set(["ls", "tree", "read", "grep", "rg", "find", "w
 
 /**
  * True when every `cd` of the line surely lands in a directory this session may read, and every command after the
- * first one only reads. The line is `cd`s and commands joined by `&&`, `|`, `;` and newlines, with no `cd` in a pipe
- * and none that a failed command can skip before a `;`, so each command runs in one known directory. What a command names there must be readable too, so a link or a
- * `--flag=name` that leads elsewhere keeps asking. This only lifts the `cd` blocker of the read-only verdict:
- * rule coverage and the hazard checks never see it.
+ * first one only reads: no `cd` in a pipe, and none that a failed command can skip before a `;`. What a command
+ * names there must be readable too, so a link or a `--flag=name` that leads elsewhere keeps asking. This only lifts
+ * the `cd` blocker of the read-only verdict: rule coverage and the hazard checks never see it.
  */
 export function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: string }, scratch: Scratch | undefined): boolean {
 	const tokens = lexLine(command);
@@ -263,11 +260,8 @@ export function hidesHazard(bare: string, ctx: ReadAccess & { cwd: string }): bo
 }
 
 /**
- * True when a `cd`/`pushd`/`popd` is in the command and git then runs in
- * another repository (see gitRunsInOtherRepo): the case CD_GIT_REASON names.
- * git after a cd into a nested repo, outside the cwd, or an unresolvable dir;
- * a subdirectory of the same repo uses the same config and hooks (-C left
- * after normalization is gitBlocker's reason, not this one).
+ * The case CD_GIT_REASON names: the line changes directory and git then runs in another repository (see
+ * gitRunsInOtherRepo). A `-C` left after normalization is gitBlocker's reason, not this one.
  */
 export function gitInOtherRepoAfterCd(
 	segments: readonly Segment[],

@@ -1,5 +1,3 @@
-/** Loads, saves and removes rules. */
-
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {

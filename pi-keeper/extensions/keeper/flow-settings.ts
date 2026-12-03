@@ -111,7 +111,6 @@ export function createFlowSettings({
 		}
 	}
 
-	/** The settings table: the permission toggles, the subagent toggles, the background-ask popup and timeout, and the dialog's command colors. */
 	function flowSettings(): FlowSetting[] {
 		return [
 			{
@@ -380,7 +379,6 @@ export function createFlowSettings({
 		return { message: `${setting.label()} — saved to ${CONFIG_FILE}` };
 	}
 
-	/** The headless and non-TUI paths: apply, then say it. */
 	function applyFlowSettingOutLoud(setting: FlowSetting, value: boolean | string | number, ctx: ExtensionContext): PanelResult {
 		const result = applyFlowSetting(setting, value, ctx);
 		ctx.ui.notify(sanitizeForTerminal(result.message), result.error === true ? "error" : "info");
