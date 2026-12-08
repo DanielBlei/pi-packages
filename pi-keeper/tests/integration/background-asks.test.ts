@@ -1096,7 +1096,11 @@ describe("a request's scratch dir claim", () => {
 			assert.doesNotMatch(title, /working directory/);
 			// the claim never changes a verdict: what the rules settled without the dir, they still settle with it
 			const before = parent.dialogs.length;
-			const write = file(sandbox, parent, { childMode: "plan", scratchDir: scratch, call: { toolName: "write", input: { path: join(scratch, "o.txt"), content: "x" } } });
+			const write = file(sandbox, parent, {
+				childMode: "plan",
+				scratchDir: scratch,
+				call: { toolName: "write", input: { path: join(scratch, "o.txt"), content: "x" } },
+			});
 			parent.pollAsks();
 			await until(() => replyTo(sandbox, parent, write) !== undefined, "the write's reply");
 			assert.equal(outcomeOf(sandbox, parent, write), "deny/rules");
@@ -1133,7 +1137,11 @@ describe("a request's scratch dir claim", () => {
 		const own = /Scratch dir: (\S+)/.exec(parent.modeBlocks().join("\n"))?.[1];
 		assert.ok(own !== undefined && own.includes("pi-keeper-"));
 		parent.answer(/Background subagent scout: Permission required \(subagent, plan mode\)/, "esc");
-		const request = file(sandbox, parent, { childMode: "plan", scratchDir: own, call: { toolName: "bash", input: { command: repro(own) } } });
+		const request = file(sandbox, parent, {
+			childMode: "plan",
+			scratchDir: own,
+			call: { toolName: "bash", input: { command: repro(own) } },
+		});
 		parent.pollAsks();
 		await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
 		assert.equal(outcomeOf(sandbox, parent, request), "deny/user");

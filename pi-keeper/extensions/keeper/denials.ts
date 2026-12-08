@@ -120,9 +120,7 @@ export function createDenials({ pi, childMode, relaySeams, modeState, asksState,
 				childMode: childMode as ChildMode,
 				cwd: subject.cwd,
 				// only a parent whose heartbeat advertises the field: an older one's strict parser would drop the request unread
-				...(subject.scratchDir !== undefined && parentCaps(getAgentDir()).includes("scratchDir")
-					? { scratchDir: subject.scratchDir }
-					: {}),
+				...(subject.scratchDir !== undefined && parentCaps(getAgentDir()).includes("scratchDir") ? { scratchDir: subject.scratchDir } : {}),
 				label: ctx.sessionManager.getSessionName?.() ?? `subagent ${process.pid}`,
 				signal: ctx.signal,
 				timeoutMs: settingsState.config.backgroundAskTimeoutMs,

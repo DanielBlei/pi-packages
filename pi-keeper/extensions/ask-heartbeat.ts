@@ -51,9 +51,12 @@ export function removeHeartbeat(dir: string): void {
 /** The note `pid` published, when it is fresh: its caps, or [] for a note from a build that had none. */
 function freshNote(dir: string, pid: number, now: number, options: MailboxOptions = {}): readonly string[] | undefined {
 	try {
-		const value = readJsonFile(heartbeatFile(dir), MAX_HEARTBEAT_BYTES, options.uid) as
-			| { v?: unknown; pid?: unknown; at?: unknown; caps?: unknown }
-			| null;
+		const value = readJsonFile(heartbeatFile(dir), MAX_HEARTBEAT_BYTES, options.uid) as {
+			v?: unknown;
+			pid?: unknown;
+			at?: unknown;
+			caps?: unknown;
+		} | null;
 		if (
 			value === null ||
 			typeof value !== "object" ||
