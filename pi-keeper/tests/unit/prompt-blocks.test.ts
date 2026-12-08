@@ -120,23 +120,47 @@ test("the contract names where the mode text lives, once per placement", () => {
 	assert.ok(!contractSection("prompt").includes(PLACEMENT_TEXT.message));
 });
 
-test("nextDelivery: the parent always sends the whole block, a child only its rules", () => {
-	const block = (mode: string, rules: string) => nextDelivery({ mode, rules, last: undefined });
+test("nextDelivery: the parent always sends the whole block, a child its rules and the context lines", () => {
+	const C = "Git: branch feat-x (default: main)\nToday: 2026-12-08 (Europe/Paris)";
+	const block = (mode: string, rules: string, context = "") => nextDelivery({ mode, rules, context, last: undefined });
 	// first delivery
-	assert.deepEqual(block("M", ""), { customType: MODE_MESSAGE, content: "M", display: false, details: { mode: "M", rules: "" } });
+	assert.deepEqual(block("M", "", C), {
+		customType: MODE_MESSAGE,
+		content: `M\n\n${C}`,
+		display: false,
+		details: { mode: "M", rules: "", context: C },
+	});
 	assert.equal(block("M", "R")?.content, "M\n\nR");
 	// nothing changed: nothing to send
-	assert.equal(nextDelivery({ mode: "M", rules: "R", last: { mode: "M", rules: "R" } }), undefined);
+	assert.equal(nextDelivery({ mode: "M", rules: "R", context: C, last: { mode: "M", rules: "R", context: C } }), undefined);
 	// a grant (rules only moved) re-sends the whole block, never a rules-only message
-	const grant = nextDelivery({ mode: "M", rules: "R2", last: { mode: "M", rules: "R" } });
+	const grant = nextDelivery({ mode: "M", rules: "R2", context: C, last: { mode: "M", rules: "R", context: C } });
 	assert.equal(grant?.customType, MODE_MESSAGE);
-	assert.equal(grant?.content, "M\n\nR2");
+	assert.equal(grant?.content, `M\n\n${C}\n\nR2`);
 	// rules dropped back to none: the block alone
-	assert.equal(nextDelivery({ mode: "M", rules: "", last: { mode: "M", rules: "R" } })?.content, "M");
+	assert.equal(nextDelivery({ mode: "M", rules: "", context: C, last: { mode: "M", rules: "R", context: C } })?.content, `M\n\n${C}`);
 	// a mode change
-	assert.equal(nextDelivery({ mode: "N", rules: "R", last: { mode: "M", rules: "R" } })?.content, "N\n\nR");
-	// a child: rules only, once
-	assert.deepEqual(block("", "R"), { customType: RULES_MESSAGE, content: "R", display: false, details: { mode: "", rules: "R" } });
-	assert.equal(nextDelivery({ mode: "", rules: "R", last: { mode: "", rules: "R" } }), undefined);
+	assert.equal(nextDelivery({ mode: "N", rules: "R", context: C, last: { mode: "M", rules: "R", context: C } })?.content, `N\n\n${C}\n\nR`);
+	// a branch change or a date rollover (the context lines moved) re-sends the whole block, once
+	const C2 = "Git: branch feat-y (default: main)\nToday: 2026-12-09 (Europe/Paris)";
+	const moved = nextDelivery({ mode: "M", rules: "R", context: C2, last: { mode: "M", rules: "R", context: C } });
+	assert.equal(moved?.customType, MODE_MESSAGE);
+	assert.equal(moved?.content, `M\n\n${C2}\n\nR`);
+	assert.equal(nextDelivery({ mode: "M", rules: "R", context: C2, last: { mode: "M", rules: "R", context: C2 } }), undefined);
+	// a child: the context lines and its rules, once
+	assert.deepEqual(block("", "R", C), {
+		customType: RULES_MESSAGE,
+		content: `${C}\n\nR`,
+		display: false,
+		details: { mode: "", rules: "R", context: C },
+	});
+	assert.equal(nextDelivery({ mode: "", rules: "R", context: C, last: { mode: "", rules: "R", context: C } }), undefined);
+	// a child with no rules still learns the branch and the date
+	assert.deepEqual(block("", "", C), {
+		customType: RULES_MESSAGE,
+		content: C,
+		display: false,
+		details: { mode: "", rules: "", context: C },
+	});
 	assert.equal(block("", ""), undefined);
 });

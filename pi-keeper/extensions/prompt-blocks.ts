@@ -11,11 +11,12 @@
  * pi persists and providers render as a user turn:
  *
  * - `pi-keeper-mode`: prompts/<mode>-mode.md, the plan-file line, the parent
- *   lane hint, the mode's closing instruction and the user's rules line. Re-sent
+ *   lane hint, the mode's closing instruction, the git and date lines and the
+ *   user's rules line. Re-sent
  *   whole when any of it changes, a session grant included: the contract says the
  *   newest mode message wins, so a message must never carry only part of it.
- * - `pi-keeper-rules`: the rules line on its own, for a subagent child only
- *   (its mode text is in its forced prompt).
+ * - `pi-keeper-rules`: the rules line and the git and date lines, for a subagent
+ *   child only (its mode text is in its forced prompt).
  *
  * Both are also re-sent when a compaction swallowed them: a custom message can be
  * summarized away, the system message cannot (pi snapshots it into the compaction
@@ -137,6 +138,8 @@ export interface DeliveryDetails {
 	mode: string;
 	/** The rules line that was delivered with it, "" when the user had none. */
 	rules: string;
+	/** The git and date lines that were delivered with it (context-line.ts), "" when there were none. */
+	context: string;
 }
 
 export interface Delivery {
@@ -152,6 +155,8 @@ export interface NextDeliveryInput {
 	readonly mode: string;
 	/** The user-rules line for this session, "" when there is none. */
 	readonly rules: string;
+	/** The git and date lines (context-line.ts), "" when there are none. */
+	readonly context?: string;
 	/** What the newest delivered message carried, if any survived the latest compaction. */
 	readonly last: DeliveryDetails | undefined;
 }
@@ -159,15 +164,20 @@ export interface NextDeliveryInput {
 /**
  * What (if anything) to append: nothing while the model already has the current text,
  * else the whole block — a session grant included, so the newest mode message always
- * carries the mode. A child (no mode text) only ever gets the rules line. Pure, so the
- * change tracking is unit-tested rather than inferred from the transcript.
+ * carries the mode. A child (no mode text) gets the rules line and the git and date
+ * lines. Pure, so the change tracking is unit-tested rather than inferred from the
+ * transcript.
  */
-export function nextDelivery({ mode, rules, last }: NextDeliveryInput): Delivery | undefined {
-	if (last !== undefined && last.mode === mode && last.rules === rules) return undefined;
-	// a subagent child has no mode text of its own: anything it gets is the user's rules
-	if (mode === "")
-		return rules === "" ? undefined : { customType: RULES_MESSAGE, content: rules, display: false, details: { mode, rules } };
-	const content = [mode, rules].filter((part) => part !== "").join("\n\n");
+export function nextDelivery({ mode, rules, context = "", last }: NextDeliveryInput): Delivery | undefined {
+	if (last !== undefined && last.mode === mode && last.rules === rules && last.context === context) return undefined;
+	// a subagent child has no mode text of its own: anything it gets is the user's rules and the context lines
+	if (mode === "") {
+		const childContent = [context, rules].filter((part) => part !== "").join("\n\n");
+		return childContent === ""
+			? undefined
+			: { customType: RULES_MESSAGE, content: childContent, display: false, details: { mode, rules, context } };
+	}
+	const content = [mode, context, rules].filter((part) => part !== "").join("\n\n");
 	if (content === "") return undefined;
-	return { customType: MODE_MESSAGE, content, display: false, details: { mode, rules } };
+	return { customType: MODE_MESSAGE, content, display: false, details: { mode, rules, context } };
 }

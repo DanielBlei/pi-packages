@@ -4,6 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
 import { MODES, MODE_ANNOUNCEMENTS, formatModeStatus, type ModeName } from "../modes/table.ts";
 import { modeBlock, rulesBlock, type DeliveryDetails, MODE_MESSAGE, RULES_MESSAGE, type Delivery, nextDelivery } from "../prompt-blocks.ts";
+import { contextBlock } from "../context-line.ts";
 import { rulesLine } from "../rules-line.ts";
 import { STATUS_KEY, FLASH_KEY, hasContent, PLAN_REENTRY_NOTE } from "./shared.ts";
 import type { ModeState, GrantedState, SettingsState } from "./state.ts";
@@ -78,16 +79,28 @@ export function createModeView({
 		for (let i = branch.length - 1; i > compactionAt; i--) {
 			const entry = branch[i];
 			if (entry.type !== "custom_message" || entry.customType !== ownType) continue;
-			const details = entry.details as DeliveryDetails | undefined;
+			const details = entry.details as Partial<DeliveryDetails> | undefined;
 			if (childMode !== undefined && details?.mode !== "") continue;
 			if (details === undefined || typeof details.mode !== "string" || typeof details.rules !== "string") return undefined;
-			return details;
+			// an entry from before the context lines (details.context absent) reads as "": one resend names them
+			return { mode: details.mode, rules: details.rules, context: typeof details.context === "string" ? details.context : "" };
 		}
 		return undefined;
 	}
 
+	/** The git and date lines for this session's own cwd. A locked child can run nothing: like the rules, the lines would be noise. */
+	function contextMessageText(ctx: ExtensionContext): string {
+		if (childMode !== undefined && laneLine(ctx).startsWith("Your lane: locked.")) return "";
+		return contextBlock(ctx.cwd);
+	}
+
 	function currentDelivery(ctx: ExtensionContext): Delivery | undefined {
-		return nextDelivery({ mode: modeMessageText(), rules: rulesMessageText(ctx), last: lastDelivery(ctx) });
+		return nextDelivery({
+			mode: modeMessageText(),
+			rules: rulesMessageText(ctx),
+			context: contextMessageText(ctx),
+			last: lastDelivery(ctx),
+		});
 	}
 
 	function refreshStatus(ctx: ExtensionContext): void {
