@@ -162,6 +162,12 @@ test("todayLine states the local date and the zone, no time", () => {
 	assert.ok(!/\d{2}:\d{2}/.test(todayLine(new Date(2026, 11, 8, 23, 59))), "no time of day in the date line");
 });
 
+test("the date line moves only at local midnight, not at any other minute", () => {
+	// the clock is injected, so this is the midnight rollover without waiting for one
+	assert.equal(todayLine(new Date(2026, 11, 8, 0, 1)), todayLine(new Date(2026, 11, 8, 23, 58)));
+	assert.notEqual(todayLine(new Date(2026, 11, 8, 23, 59)), todayLine(new Date(2026, 11, 9, 0, 1)));
+});
+
 test("the context lines stay within the mode-message budget even with a long branch", () => {
 	const dir = sandbox();
 	try {
