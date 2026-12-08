@@ -29,7 +29,7 @@ import {
 test("the contract loads and stays short", () => {
 	assert.ok(CONTRACT !== "", "prompts/contract.md did not load");
 	const lines = CONTRACT.split("\n").length;
-	assert.ok(lines <= 40, `prompts/contract.md grew to ${lines} lines: move mode-specific rules into prompts/<mode>-mode.md`);
+	assert.ok(lines <= 33, `prompts/contract.md grew to ${lines} lines: move mode-specific rules into prompts/<mode>-mode.md`);
 });
 
 test("the contract is the mode-independent half: it never names a mode's own list", () => {
