@@ -11,7 +11,7 @@
 import { DEFAULT_READ_ONLY_TOOLS } from "../extensions/config.ts";
 import { estimateTokens } from "../extensions/prompt-blocks.ts";
 import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../extensions/rulebook.ts";
-import { makeSandbox, restoreBell, startPi, type Harness } from "../tests/mocks/pi.ts";
+import { makeSandbox, piKeeperSection, restoreBell, startPi, type Harness } from "../tests/mocks/pi.ts";
 
 const MODES = ["default", "auto", "plan"] as const;
 
@@ -21,7 +21,8 @@ function row(label: string, text: string, note: string): void {
 	);
 }
 
-/** The text pi sends for `mode`: the part in the system prompt, and the mode message in the conversation. */
+/** The text pi sends for `mode`: our `pi_keeper` section of the system prompt (pi's base and tools lines stay out),
+ * and the mode message in the conversation. */
 async function measure(mode: (typeof MODES)[number]): Promise<{ system: string; block: string }> {
 	// startPi points TMPDIR at the sandbox, so it must be put back before the next sandbox is made
 	const savedTmp = process.env.TMPDIR;
@@ -31,7 +32,7 @@ async function measure(mode: (typeof MODES)[number]): Promise<{ system: string; 
 		await h.session();
 		if (mode !== "default") await h.command("mode", mode);
 		const { systemPrompt } = await h.prompt("go");
-		return { system: systemPrompt, block: h.modeBlocks().at(-1) ?? "" };
+		return { system: piKeeperSection(systemPrompt), block: h.modeBlocks().at(-1) ?? "" };
 	} finally {
 		sandbox.cleanup();
 		if (savedTmp === undefined) delete process.env.TMPDIR;

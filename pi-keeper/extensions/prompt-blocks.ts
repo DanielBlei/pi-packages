@@ -49,6 +49,15 @@ export const RULES_MESSAGE = "pi-keeper-rules";
 export const TODO_PATH =
 	"If you have a `todo` tool: for a task with more than one step, write the steps with it before you start, keep exactly one in progress, and mark each done as you finish it. That list is how the user follows you.\nA subagent builds its own list from its brief, not from its parent's.";
 
+/**
+ * The bash-shell fact, appended to the `bash` line of the system prompt's `<tools>` section
+ * (keeper/session-events.ts) for parent and child alike. A fact, not an instruction: the earlier
+ * instruction to stop the habit did not move the numbers (scripts/measure_cd.py measures them).
+ * One line, no newline — pi renders a snippet as a single `- name: snippet` line — and a
+ * constant, so the prompt stays byte-identical across runs (docs/adr/0008-frozen-prompt-prefix.md).
+ */
+export const BASH_SHELL_FACT = "Every call starts in a fresh shell in the working directory; a `cd` does not carry over to the next call.";
+
 /** One line instead of nothing, if prompts/contract.md cannot be read (an empty section is itself a prompt change). */
 export const CONTRACT_FALLBACK =
 	"You work under pi-keeper, a permission layer around pi. The newest `pi-keeper` message in this conversation states your current mode and your user's rules.";

@@ -20,8 +20,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { initTheme, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition, initTheme, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { findUiRelay } from "../../extensions/ui-relay.ts";
+import { BASH_SHELL_FACT } from "../../extensions/prompt-blocks.ts";
 import { loadConfig } from "../../extensions/config.ts";
 import { canAskParent } from "../../extensions/remote-relay.ts";
 import { relaylessChildMode } from "../../extensions/subagents-bridge.ts";
@@ -30,6 +31,37 @@ initTheme();
 
 let instances = 0;
 const EXTENSION_DIR = new URL("../../extensions/", import.meta.url);
+
+/** pi's stock one-line bash snippet, read from the real tool so the mock's `<tools>` line matches pi's. */
+const BASH_SNIPPET = createBashToolDefinition(".").promptSnippet ?? "Execute bash commands";
+
+/** The one-line snippet per tool name: placeholders, except bash's stock line. */
+function stockSnippets(names: readonly string[]): Record<string, string> {
+	return Object.fromEntries(names.map((name) => [name, name === "bash" ? BASH_SNIPPET : `${name} tool`]));
+}
+
+/**
+ * The `<tools>` section the harness renders for these tool names once the extension has run — the
+ * bash line carries the fresh-shell fact it appends — so a test can compose the exact prompt.
+ * (Mirrors pi's system-prompt.js: one `- name: snippet` line per tool that has a snippet, then
+ * "Additional tools may be available.")
+ */
+export function toolsSection(names: readonly string[]): string {
+	const snippets = stockSnippets(names);
+	if (snippets.bash !== undefined && !snippets.bash.includes(BASH_SHELL_FACT)) snippets.bash = `${snippets.bash} ${BASH_SHELL_FACT}`;
+	const lines = Object.entries(snippets).map(([name, snippet]) => `- ${name}: ${snippet}`);
+	return `<tools>\n${lines.join("\n")}\n\nAdditional tools may be available.\n</tools>`;
+}
+
+/**
+ * The `pi_keeper` slice of a composed prompt: what the weight caps measure. The bash tools
+ * line is a mutation of pi's own stock snippet, not a section of ours, so it stays out.
+ */
+export function piKeeperSection(prompt: string): string {
+	const found = /<pi_keeper>\n([\s\S]*)\n<\/pi_keeper>/.exec(prompt);
+	if (found === null) throw new Error("no pi_keeper section in the composed prompt");
+	return found[1];
+}
 
 // ---------------------------------------------------------------------------
 // Sandbox: every test gets its own project, agent dir and TMPDIR
@@ -407,9 +439,13 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		};
 	}
 
-	/** pi renders a prompt as its base content followed by every section, each wrapped in its own tag. */
-	function composeBase(sections: Record<string, string>): string {
-		return ["BASE", ...Object.entries(sections).map(([name, content]) => `<${name}>\n${content}\n</${name}>`)].join("\n\n");
+	/** pi renders a prompt as its base content, the tools section, then every section, each wrapped in its own tag. */
+	function composeBase(sections: Record<string, string>, toolSnippets: Record<string, string>): string {
+		const lines = activeTools.filter((name) => (toolSnippets[name] ?? "") !== "").map((name) => `- ${name}: ${toolSnippets[name]}`);
+		const parts = ["BASE"];
+		if (lines.length > 0) parts.push(`<tools>\n${lines.join("\n")}\n\nAdditional tools may be available.\n</tools>`);
+		parts.push(...Object.entries(sections).map(([name, content]) => `<${name}>\n${content}\n</${name}>`));
+		return parts.join("\n\n");
 	}
 
 	const dialogs: DialogRecord[] = [];
@@ -774,7 +810,10 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 
 	async function fire(event: string, payload: Record<string, unknown>): Promise<unknown[]> {
 		const results: unknown[] = [];
-		for (const handler of handlers.get(event) ?? []) results.push(await handler({ type: event, ...payload }, makeContext()));
+		// getters must survive into the event: before_agent_start's systemPrompt is one, so a
+		// handler sees the prompt as earlier handlers' option mutations left it
+		const evt = Object.defineProperties({ type: event }, Object.getOwnPropertyDescriptors(payload));
+		for (const handler of handlers.get(event) ?? []) results.push(await handler(evt, makeContext()));
 		return results;
 	}
 
@@ -839,19 +878,27 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		},
 		async prompt(text, opts = {}) {
 			await fire("input", { text, source: opts.source ?? "interactive", streamingBehavior: opts.streaming });
-			// pi's prompt is "base + the sections, appended in order"; composing it here is what lets a test
-			// catch text smuggled into a section instead of returned as a message
+			// pi's prompt is "base + the tools section + the sections, appended in order"; composing it here is what lets a
+			// test catch text smuggled into a section instead of returned as a message. Every run gets its own copy of the
+			// base options (pi normalizes a fresh one), and systemPrompt renders lazily off them, so mutations land in both.
 			const sections: Record<string, string> = {};
+			const toolSnippets = stockSnippets(activeTools);
 			let systemPrompt = "BASE";
 			if (opts.streaming === undefined) {
-				const results = await fire("before_agent_start", { prompt: text, systemPrompt, systemPromptOptions: { sections } });
+				const results = await fire("before_agent_start", {
+					prompt: text,
+					get systemPrompt() {
+						return composeBase(sections, toolSnippets);
+					},
+					systemPromptOptions: { sections, toolSnippets },
+				});
 				for (const result of results) {
 					const next = (result as { systemPrompt?: string } | undefined)?.systemPrompt;
 					if (next !== undefined) systemPrompt = next;
 					const message = (result as { message?: Harness["sentMessages"][number]["message"] } | undefined)?.message;
 					if (message !== undefined) entries.push(customMessageEntry(message));
 				}
-				if (systemPrompt === "BASE") systemPrompt = composeBase(sections);
+				if (systemPrompt === "BASE") systemPrompt = composeBase(sections, toolSnippets);
 			}
 			harness.systemPrompt = systemPrompt;
 			return { systemPrompt };

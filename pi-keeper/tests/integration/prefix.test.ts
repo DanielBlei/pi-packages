@@ -12,11 +12,11 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeSandbox, planFileOf, restoreBell, scratchOf, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
+import { makeSandbox, planFileOf, restoreBell, scratchOf, startPi, toolsSection, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { MODES } from "../../extensions/modes/table.ts";
 import { RTK_INSTALLED } from "../../extensions/modes/hints.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { contractSection, PLACEMENT_TEXT } from "../../extensions/prompt-blocks.ts";
+import { BASH_SHELL_FACT, contractSection, PLACEMENT_TEXT } from "../../extensions/prompt-blocks.ts";
 
 function sandboxed(): Sandbox {
 	const sb = makeSandbox();
@@ -52,10 +52,22 @@ describe("the request prefix is constant", () => {
 
 		assert.deepEqual(
 			[...new Set(prompts)],
-			[`BASE\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`],
-			"the prompt is pi's base plus the constant contract",
+			[`BASE\n\n${toolsSection(h.activeTools())}\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`],
+			"the prompt is pi's base, its tools line, plus the constant contract",
 		);
 		assert.deepEqual([...new Set(tools)], [tools[0]], "the tool list is the same in every mode");
+	});
+
+	it("two fresh session starts render the same prompt, bash tools line included", async () => {
+		const one = await startPi({ sandbox: sb });
+		await one.session();
+		const first = (await one.prompt("go")).systemPrompt;
+		const two = await startPi({ sandbox: sb });
+		await two.session();
+		const second = (await two.prompt("go")).systemPrompt;
+		assert.equal(first, second, "a session start renders the prompt byte-identically, whatever the module instance");
+		assert.ok(first.includes("- bash: "), "the tools section has a bash line");
+		assert.ok(first.includes(BASH_SHELL_FACT), "and it carries the fresh-shell fact");
 	});
 
 	it("nothing that varies leaks into the prompt: no mode text, no rules line, no lane hint", async () => {
@@ -172,7 +184,8 @@ describe("a subagent child's prompt is constant too", () => {
 		if (RTK_INSTALLED) assert.match(first, /rtk grep/, "the rtk nudge is not lost for children");
 		else assert.doesNotMatch(first, /rtk grep/);
 		assert.match(first, /`todo` tool/, "nor is the todo path");
-		assert.ok(first.endsWith("\n\nBASE"));
+		assert.ok(first.endsWith(`\n\n${toolsSection(child.activeTools())}`), "the agent's own prompt (pi-subagents) comes last");
+		assert.ok(first.includes(BASH_SHELL_FACT), "a child sees the bash tools line too");
 		assert.equal(child.modeBlocks().length, 0, "a child has no mode message: its mode is fixed");
 	});
 

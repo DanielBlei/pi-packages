@@ -43,6 +43,16 @@ for one, injects plan rules as synthetic user messages "near the tail so the
 cached prefix stays warm". `prefix.test.ts` is what keeps us
 honest about it.
 
+The same rule governs the one change we make to pi's own sections: the bash
+line of the `<tools>` section states that every call starts in a fresh shell
+in the working directory and a `cd` does not carry over (the models `cd` into
+the session cwd on about half of their bash calls; an instruction to stop did
+not move the number). It is appended in `before_agent_start` to the per-run
+copy of `toolSnippets`, as a constant, so a new session bakes it into its
+first system message and only a session resumed from before the change pays
+the one-time delta every prompt edit costs. The tools array sent to providers
+stays untouched.
+
 Residual: an MCP server connecting mid-session adds tools, and a tool list we
 do not control is a prefix change. Nothing in this package can prevent that.
 

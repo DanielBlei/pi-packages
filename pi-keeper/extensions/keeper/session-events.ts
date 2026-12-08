@@ -8,7 +8,7 @@ import {
 import { readFileSync } from "node:fs";
 import { CHILD_PROMPTS, type ChildMode } from "../modes/prompts.ts";
 import { isThinkingLevel } from "../thinking.ts";
-import { childTail, contractSection } from "../prompt-blocks.ts";
+import { BASH_SHELL_FACT, childTail, contractSection } from "../prompt-blocks.ts";
 import { patternString } from "../rules/why.ts";
 import { parseAllowedTools } from "../project-rules/parse.ts";
 import {
@@ -126,6 +126,12 @@ export function registerSessionEvents({
 		rulebookState.runFires = 0;
 		// A project rulebook file needs the same one-time review as its permission rules
 		await reviewRules(ctx);
+		// The bash-shell fact must land before the capture below: that line renders the prompt
+		// once, and a child's forced prompt below re-renders it — after the capture, both would
+		// miss it. The guard keeps the append idempotent and skips sessions with no bash snippet.
+		const bashSnippet = event.systemPromptOptions.toolSnippets?.["bash"];
+		if (bashSnippet !== undefined && !bashSnippet.includes(BASH_SHELL_FACT))
+			event.systemPromptOptions.toolSnippets["bash"] = `${bashSnippet} ${BASH_SHELL_FACT}`;
 		// The skills the prompt names (the parent's and a child's inherited catalog) are
 		// readable for this run, and for any child launched from it
 		crossSession.runSystemPrompt = event.systemPrompt;

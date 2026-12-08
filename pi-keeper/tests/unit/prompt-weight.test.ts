@@ -12,14 +12,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estimateTokens } from "../../extensions/prompt-blocks.ts";
 import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../../extensions/rulebook.ts";
-import { makeSandbox, restoreBell, startPi } from "../mocks/pi.ts";
+import { makeSandbox, piKeeperSection, restoreBell, startPi } from "../mocks/pi.ts";
 
-/** Measured 2026-11: 2228 chars / 557 tokens. Headroom for a sentence, not for a section. */
+/** Measured 2026-12: 2359 chars / 590 tokens. Headroom for a sentence, not for a section. */
 const SECTION_CAP = 2400;
 /** Measured 2026-11: default 554, auto 1046, plan 3091 chars. */
 const MODE_CAPS = { default: 700, auto: 1200, plan: 3400 } as const;
 
-/** What pi sends for `mode`: the assembled system prompt, and the mode message in the conversation. */
+/** What pi sends for `mode`: the `pi_keeper` section of the system prompt (the caps measure our own text — pi's base
+ * and tools lines stay out, the bash fact included, since it only extends pi's own stock snippet), and the mode message. */
 async function measure(mode: "default" | "auto" | "plan"): Promise<{ system: string; block: string }> {
 	const savedTmp = process.env.TMPDIR;
 	const sandbox = makeSandbox();
@@ -28,7 +29,7 @@ async function measure(mode: "default" | "auto" | "plan"): Promise<{ system: str
 		await h.session();
 		if (mode !== "default") await h.command("mode", mode);
 		const { systemPrompt } = await h.prompt("go");
-		return { system: systemPrompt, block: h.modeBlocks().at(-1) ?? "" };
+		return { system: piKeeperSection(systemPrompt), block: h.modeBlocks().at(-1) ?? "" };
 	} finally {
 		sandbox.cleanup();
 		if (savedTmp === undefined) delete process.env.TMPDIR;

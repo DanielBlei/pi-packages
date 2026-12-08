@@ -27,3 +27,6 @@ then wait.
 
 The scratch dir your mode instructions name is yours: notes, repros and cloned
 references go there, and writing to it never asks.
+
+Every bash call starts fresh in the working directory shown in `<cwd>`. A
+`cd` does not carry over, so name files from there instead of `cd`-ing into it.

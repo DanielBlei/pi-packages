@@ -3,7 +3,7 @@
  */
 
 import { describe, before, it, after } from "node:test";
-import { type Harness, startPi, planFileOf, scratchOf, KEY, restoreBell } from "../mocks/pi.ts";
+import { type Harness, startPi, planFileOf, scratchOf, KEY, restoreBell, toolsSection } from "../mocks/pi.ts";
 import assert from "node:assert/strict";
 import { join, dirname, basename } from "node:path";
 import { MODES } from "../../extensions/modes/table.ts";
@@ -44,7 +44,11 @@ describe("flow 4: plan, approve, execute", () => {
 		assert.ok(scratch.startsWith(sb.tmp), scratch);
 		const block = h.modeBlocks().at(-1) ?? "";
 		assert.ok(block.includes(MODES.plan.prompt));
-		assert.equal(systemPrompt, "BASE\n\n<pi_keeper>\n" + contractSection() + "\n</pi_keeper>", "the prompt carries the contract only");
+		assert.equal(
+			systemPrompt,
+			`BASE\n\n${toolsSection(h.activeTools())}\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`,
+			"the prompt carries the contract only",
+		);
 	});
 
 	it("entering plan mode names one plan file under the agent dir's plans folder, <project>-<date>-<time>-<rand>.md", async () => {

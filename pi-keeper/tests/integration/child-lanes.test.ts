@@ -11,7 +11,7 @@ import { after, afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
+import { makeSandbox, restoreBell, startPi, toolsSection, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
 import { CHILD_PROMPTS } from "../../extensions/modes/prompts.ts";
 
@@ -142,7 +142,7 @@ describe("each child lane is told what its gate does", () => {
 			assert.equal(header, 0, "the child's permissions come first, before the agent's own prompt");
 			assert.ok(line > header, "lane line after the mode prompt");
 			assert.ok(scratch > line, "scratch line after the lane line");
-			assert.ok(composed.endsWith("\n\nBASE"), "the agent's own prompt (pi-subagents) comes last");
+			assert.ok(composed.endsWith(`\n\n${toolsSection(child.activeTools())}`), "the agent's own prompt (pi-subagents) comes last");
 			// only the default lane with no relay stages its deliverables in the scratch dir
 			if (lane.name.startsWith("L4 ")) assert.doesNotMatch(composed, /Don't put deliverables there/);
 			else assert.match(composed, /Don't put deliverables there/);

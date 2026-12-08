@@ -3,7 +3,17 @@
  */
 
 import { describe, before, it, after } from "node:test";
-import { type Harness, startPi, planFileOf, KEY, type SessionEntry, scratchOf, restoreBell, type Sandbox } from "../mocks/pi.ts";
+import {
+	type Harness,
+	startPi,
+	planFileOf,
+	KEY,
+	type SessionEntry,
+	scratchOf,
+	restoreBell,
+	toolsSection,
+	type Sandbox,
+} from "../mocks/pi.ts";
 import assert from "node:assert/strict";
 import { readFileSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -728,7 +738,7 @@ describe("flow 13: mode persistence", () => {
 		const fresh = await startPi({ sandbox: sb });
 		await fresh.session();
 		// pi renders the base prompt and then the sections; ours is the only one we add
-		const expected = `BASE\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`;
+		const expected = `BASE\n\n${toolsSection(fresh.activeTools())}\n\n<pi_keeper>\n${contractSection()}\n</pi_keeper>`;
 		const def = (await fresh.prompt("hi")).systemPrompt;
 		assert.equal(def, expected, "the system prompt is pi's plus the constant contract, nothing else");
 		// the search nudge names rtk only where rtk is on PATH (CI has none)

@@ -5,9 +5,10 @@ mode). Reading, searching, and read-only bash commands inside the working
 directory run without a permission check; reading secrets and the first
 reads outside the working directory are gated.
 
-Name files from the working directory: it is already the project, so a `cd`
-into it changes nothing. Reading another tree is gated; the lane line below
-says what happens to that gate.
+Every bash call starts fresh in the working directory shown in `<cwd>`. A
+`cd` does not carry over, so name files from there instead of `cd`-ing into
+it. Reading another tree is gated; the lane line below says what happens to
+that gate.
 
 File edits (edit/write) and bash commands that are not read-only are gated,
 except commands the project allows and files in the scratch dir named below.

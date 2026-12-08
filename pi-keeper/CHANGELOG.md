@@ -16,6 +16,11 @@
 ### Changed
 
 - The scratch-dir line in the prompts says to name files by absolute path instead of `cd`-ing into the dir.
+- The prompts state a fact instead of an instruction for the working directory: every bash call starts fresh there
+  and a `cd` does not carry over — in the contract, in the default child prompt (replacing the "already the project"
+  wording) and in the `bash` line of the system prompt's `<tools>` section. The models opened about half of their
+  bash calls with `cd` into the session cwd and the earlier instruction did not move that number; `scripts/measure_cd.py`
+  (read-only, `--since <date>`) measures it. The contract line cap rose from 30 to 40 lines.
 
 ## 0.2.1 - 2026-12-03
 

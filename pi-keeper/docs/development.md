@@ -75,6 +75,7 @@ python3 scripts/extract_flow.py --failures <session.jsonl> [--json] [-v]
                                                # AND its subagent children
 python3 scripts/aggregate_failures.py ~/.pi/agent/sessions      # failures across ALL conversations
 python3 scripts/aggregate_failures.py --latest 20               # …or the 20 newest
+python3 scripts/measure_cd.py [--since 2026-11-08]              # bash calls opening with `cd`, parent vs child
 ```
 
 `--stats` aggregates per model: asks by matcher, approval rate, plan outcomes
