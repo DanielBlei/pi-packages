@@ -36,6 +36,7 @@ from typing import Any, Iterator
 TELEMETRY_TYPE = "pi-keeper-permission"
 STATE_TYPE = "pi-keeper"
 MODE_CHANGE_TYPE = "pi-keeper-mode-change"
+DELIVERY_TYPES = ("pi-keeper-mode", "pi-keeper-rules")
 SESSIONS_DIR = os.path.join(os.path.expanduser("~"), ".pi", "agent", "sessions")
 USER_MSG_LIMIT = 100
 GAP_HINT_MS = 5000
@@ -112,6 +113,7 @@ class Session:
     user_messages: list[tuple[float, str]] = field(default_factory=list)
     mode_changes: list[tuple[float, str]] = field(default_factory=list)
     summaries: list[dict[str, Any]] = field(default_factory=list)
+    deliveries: dict[str, int] = field(default_factory=dict)  # hidden mode/rules messages the session received
 
     @property
     def has_telemetry(self) -> bool:
@@ -185,6 +187,9 @@ def load_session(path: str) -> Session:
             elif kind == "custom_message":
                 if entry.get("customType") == MODE_CHANGE_TYPE:
                     session.mode_changes.append((ts, shrink(str(entry.get("content", "")), 60)))
+                elif entry.get("customType") in DELIVERY_TYPES:
+                    custom = str(entry.get("customType"))
+                    session.deliveries[custom] = session.deliveries.get(custom, 0) + 1
             elif kind == "message":
                 message = entry.get("message", {})
                 role = message.get("role")
