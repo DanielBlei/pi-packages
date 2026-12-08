@@ -136,7 +136,7 @@ export function createSubjects({
 		if (dir === undefined) return "";
 		// a default child whose asks reach no one can write nowhere else: its lane line says to stage deliverables here
 		const stagesHere = childMode === "default" && findUiRelay() === undefined && !asksState.parentAsks;
-		return `Scratch dir: ${dir}\nYou may create and edit files there in any mode (notes, repros, cloned references).${stagesHere ? "" : " Don't put deliverables there."}`;
+		return `Scratch dir: ${dir}\nYou may create and edit files there in any mode (notes, repros, cloned references); name files by absolute path instead of \`cd\`-ing into it.${stagesHere ? "" : " Don't put deliverables there."}`;
 	}
 
 	function evalContext(ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): EvalContext {

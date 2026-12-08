@@ -82,6 +82,8 @@ export interface AskRequest {
 	childLabel: string;
 	childMode: ChildMode;
 	cwd: string;
+	/** The child's own scratch dir. Untrusted: the parent verifies it on disk (acceptedChildScratch) before judging with it. */
+	scratchDir?: string;
 	call: { toolName: string; input: Record<string, unknown> };
 }
 
@@ -173,7 +175,7 @@ export function isValidId(id: unknown): id is string {
 
 /** The request, or undefined when it is not exactly a v1 request. */
 export function parseRequest(value: unknown): AskRequest | undefined {
-	if (!isRecord(value) || !onlyKeys(value, ["v", "id", "nonce", "childPid", "childLabel", "childMode", "cwd", "call"])) return undefined;
+	if (!isRecord(value) || !onlyKeys(value, ["v", "id", "nonce", "childPid", "childLabel", "childMode", "cwd", "scratchDir", "call"])) return undefined;
 	if (value.v !== VERSION || !isValidId(value.id)) return undefined;
 	if (typeof value.nonce !== "string" || !NONCE.test(value.nonce)) return undefined;
 	const { childPid, childLabel, childMode, cwd, call } = value;
@@ -181,6 +183,9 @@ export function parseRequest(value: unknown): AskRequest | undefined {
 	if (typeof childLabel !== "string" || childLabel.length > MAX_LABEL || CONTROL.test(childLabel)) return undefined;
 	if (typeof childMode !== "string" || !MODES.includes(childMode)) return undefined;
 	if (typeof cwd !== "string" || !cwd.startsWith("/") || cwd.length > MAX_CWD || CONTROL.test(cwd)) return undefined;
+	const { scratchDir } = value;
+	if (scratchDir !== undefined && (typeof scratchDir !== "string" || !scratchDir.startsWith("/") || scratchDir.length > MAX_CWD || CONTROL.test(scratchDir)))
+		return undefined;
 	if (!isRecord(call) || !onlyKeys(call, ["toolName", "input"])) return undefined;
 	if (
 		typeof call.toolName !== "string" ||
@@ -197,6 +202,7 @@ export function parseRequest(value: unknown): AskRequest | undefined {
 		childLabel,
 		childMode: childMode as ChildMode,
 		cwd,
+		...(scratchDir !== undefined ? { scratchDir } : {}),
 		call: { toolName: call.toolName, input: call.input },
 	};
 }

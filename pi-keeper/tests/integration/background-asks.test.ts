@@ -11,7 +11,7 @@
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
@@ -130,6 +130,21 @@ const EDITS = "Yes, allow all edits this session, for the parent and its subagen
 const FEEDBACK = "No, and tell pi what to do instead";
 const MORE = "More…";
 const edit = (path: string): AskRequest["call"] => ({ toolName: "edit", input: { path, edits: [{ oldText: "one", newText: "two" }] } });
+
+/** The repro of the relayed-ask miscount: a compound command that cds into the child's scratch. */
+const repro = (scratch: string): string =>
+	`cd ${scratch}\ncurl -s -m 30 "https://api.github.com/repos/anthropics/claude-code/issues/1669" -o issue1669.json\npython3 -c "import json;d=json.load(open('issue1669.json'));print(d['title'])"`;
+/** A plan-mode parent that has allowed `curl -s …` for the session, as the real session had (the fetch grant alone
+ * would leave the saving curl a non-read-only command). Opens one dialog of its own on the way. */
+const planParent = async (sandbox: Sandbox): Promise<Harness> => {
+	const parent = await parentOf(sandbox);
+	parent.answer(/Permission required \(default mode\)/, /^Yes, and don't ask again for `curl/);
+	assert.equal((await parent.tool("bash", { command: "curl -s https://api.github.com/x" })).blocked, false);
+	await parent.command("mode", "plan");
+	return parent;
+};
+// TMPDIR may sit inside a pi-keeper dir (a session run from one), which hides deeper bases: claim under /tmp itself
+const claimable = (): string => mkdtempSync(join("/tmp", "pi-keeper-"));
 
 describe("an ask is shown to the user in the parent", () => {
 	it("opens a dialog titled with the child's label and the call; Yes replies allow", async () => {
@@ -942,7 +957,7 @@ describe("hardening", () => {
 		assert.equal(parent.dialogs.length, 2);
 	});
 
-	it("a request file carrying claimed grants or a claimed scratch dir is never decided: the parser rejects unknown fields, so those claims cannot widen anything", async () => {
+	it("a request file carrying claimed grants is never decided: the parser rejects unknown fields, so those claims cannot widen anything", async () => {
 		const sandbox = sandboxed();
 		const parent = await parentOf(sandbox);
 		// control: the same call without extras is decided (it asks, and the user declines)
@@ -952,28 +967,35 @@ describe("hardening", () => {
 		await until(() => replyTo(sandbox, parent, plain) !== undefined, "the control reply");
 		assert.equal(outcomeOf(sandbox, parent, plain), "deny/user");
 		assert.equal(parent.dialogs.length, 1);
-		const claimed = mkdtempSync(join(sandbox.root, "claimed-"));
 		const extras = {
-			scratchDir: claimed,
 			remembered: [["python3"]],
 			grants: { prefixes: [["python3"]], exact: [["python3", "x.py"]], edits: true },
 			verbatim: ["python3 x.py"],
 			rememberedVerbatim: ["python3 x.py"],
 		};
-		const calls: AskRequest["call"][] = [
-			{ toolName: "bash", input: { command: "python3 x.py" } }, // covered only by a claimed grant
-			{ toolName: "write", input: { path: join(claimed, "o.txt"), content: "x" } }, // into the claimed scratch dir
-		];
-		const raw: AskRequest[] = [];
-		for (const call of calls) {
-			const request = file(sandbox, parent, { call }); // valid file first: creates the mailbox dir; the parent never serves it (no pollAsks yet)
-			writeFileSync(join(mailbox(sandbox, parent), "requests", `${request.id}.json`), JSON.stringify({ ...request, ...extras }));
-			raw.push(request);
-		}
+		// covered only by a claimed grant; valid file first: creates the mailbox dir, the parent never serves it
+		const request = file(sandbox, parent, { call: { toolName: "bash", input: { command: "python3 x.py" } } });
+		writeFileSync(join(mailbox(sandbox, parent), "requests", `${request.id}.json`), JSON.stringify({ ...request, ...extras }));
 		parent.pollAsks();
 		await settle();
-		for (const request of raw) assert.equal(replyTo(sandbox, parent, request), undefined, "not decided, not allowed");
+		assert.equal(replyTo(sandbox, parent, request), undefined, "not decided, not allowed");
 		assert.equal(parent.dialogs.length, 1, "no new dialog either");
+		parent.assertNoPendingAnswers();
+	});
+
+	it("a claimed scratch dir that fails verification buys nothing: judged as without it", async () => {
+		const sandbox = sandboxed();
+		const parent = await parentOf(sandbox);
+		const claimed = mkdtempSync(join(sandbox.root, "claimed-")); // not under a keeper temp base
+		parent.answer(BG, "esc");
+		const request = file(sandbox, parent, {
+			scratchDir: claimed,
+			call: { toolName: "write", input: { path: join(claimed, "o.txt"), content: "x" } }, // into the claimed scratch dir
+		});
+		parent.pollAsks();
+		await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+		assert.equal(outcomeOf(sandbox, parent, request), "deny/user", "asked as today, not allowed by the claim");
+		assert.equal(parent.dialogs.length, 1);
 		parent.assertNoPendingAnswers();
 	});
 
@@ -1044,6 +1066,89 @@ describe("hardening", () => {
 		parent.answer(/Permission required \(subagent/, "esc");
 		await child.tool("edit", edit("src/a.ts").input);
 		assert.ok(parent.dialogs[0].options.includes("Yes, allow all edits this session"));
+	});
+});
+
+// ---------------------------------------------------------------------------
+// The child's scratch dir: named in the request, verified by the parent.
+// ---------------------------------------------------------------------------
+
+describe("a request's scratch dir claim", () => {
+	const titleOf = (parent: Harness): string => parent.dialogs.at(-1)?.title ?? "";
+
+	it("is judged with when verified: only the python3 segment needs approval, and a write into it runs unasked", async () => {
+		const sandbox = sandboxed();
+		const parent = await planParent(sandbox);
+		const scratch = claimable();
+		try {
+			parent.answer(/Background subagent scout: Permission required \(subagent, plan mode\)/, "esc");
+			const request = file(sandbox, parent, {
+				childMode: "plan",
+				scratchDir: scratch,
+				call: { toolName: "bash", input: { command: repro(scratch) } },
+			});
+			parent.pollAsks();
+			await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+			assert.equal(outcomeOf(sandbox, parent, request), "deny/user");
+			const title = titleOf(parent);
+			assert.match(title, /Needs approval: `python3 -c/);
+			assert.match(title, /Already OK: `cd [^`]*` \(read-only\), `curl[^`]*` \(allowed for this session\)/);
+			assert.doesNotMatch(title, /working directory/);
+			// what the child's own gate would have run without asking (SUB-5), the parent now allows without a dialog
+			const before = parent.dialogs.length;
+			const write = file(sandbox, parent, { childMode: "plan", scratchDir: scratch, call: { toolName: "write", input: { path: join(scratch, "o.txt"), content: "x" } } });
+			parent.pollAsks();
+			await until(() => replyTo(sandbox, parent, write) !== undefined, "the write's reply");
+			assert.equal(outcomeOf(sandbox, parent, write), "allow");
+			assert.equal(parent.dialogs.length, before, "no dialog for the scratch write");
+			parent.assertNoPendingAnswers();
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
+	it("without the claim keeps today's three reasons (the miscount this fixes)", async () => {
+		const sandbox = sandboxed();
+		const parent = await planParent(sandbox);
+		const scratch = claimable();
+		try {
+			parent.answer(/Background subagent scout: Permission required \(subagent, plan mode\)/, "esc");
+			const request = file(sandbox, parent, { childMode: "plan", call: { toolName: "bash", input: { command: repro(scratch) } } });
+			parent.pollAsks();
+			await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+			assert.equal(outcomeOf(sandbox, parent, request), "deny/user");
+			const title = titleOf(parent);
+			assert.match(title, /`cd` leaves the working directory/);
+			assert.match(title, /`curl` writes outside the working directory/);
+			assert.match(title, /Needs approval:.*`python3 -c/);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
+	it("a claim that fails verification (a symlink) is dropped: judged as without it", async () => {
+		const sandbox = sandboxed();
+		const parent = await planParent(sandbox);
+		const real = claimable();
+		const linked = join("/tmp", `pi-keeper-link-${process.pid}`);
+		symlinkSync(real, linked);
+		try {
+			parent.answer(/Background subagent scout: Permission required \(subagent, plan mode\)/, "esc");
+			const request = file(sandbox, parent, {
+				childMode: "plan",
+				scratchDir: linked,
+				call: { toolName: "bash", input: { command: repro(linked) } },
+			});
+			parent.pollAsks();
+			await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+			assert.equal(outcomeOf(sandbox, parent, request), "deny/user");
+			const title = titleOf(parent);
+			assert.match(title, /`cd` leaves the working directory/);
+			assert.match(title, /`curl` writes outside the working directory/);
+		} finally {
+			rmSync(linked, { force: true });
+			rmSync(real, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -1416,10 +1521,32 @@ describe("the mode follows the parent", () => {
 		assert.doesNotMatch(first, /no relay|denied/);
 		assert.match(first, /The user may approve or decline each ask/);
 		assert.match(first, /Don't put deliverables there/);
+		assert.match(first, /name files by absolute path instead of `cd`-ing into it/);
 		parent.answer(CHILD_BG, "esc");
 		const call = child.tool("bash", { command: "npm test" });
 		await serve(parent, () => parent.dialogs.length === 1, "the dialog");
 		await call;
 		assert.equal((await child.prompt("again")).systemPrompt, first);
+	});
+
+	it("a plan child's ask names its scratch dir, and the parent judges the cd into it as the child did", async () => {
+		const sandbox = sandboxed();
+		const parent = await planParent(sandbox);
+		const child = await backgroundChild(sandbox, parent, { entry: "child-plan" });
+		const scratch = /Scratch dir: (\S+)/.exec((await child.prompt("go")).systemPrompt)?.[1];
+		assert.ok(scratch !== undefined && scratch.includes("pi-keeper-"));
+		const call = child.tool("bash", { command: repro(scratch) });
+		// read the request before the parent polls: once the dialog opens, the answer and the cleanup follow at once
+		await until(() => filed(sandbox, parent).some((name) => name.endsWith(".json")), "the filed request");
+		const name = filed(sandbox, parent).find((n) => n.endsWith(".json"));
+		const raw = name === undefined ? undefined : JSON.parse(readFileSync(join(requestsDir(sandbox, parent), name), "utf8"));
+		assert.equal(raw?.scratchDir, scratch);
+		parent.answer(/Background subagent .*: Permission required \(subagent, plan mode\)/, "esc");
+		await serve(parent, () => parent.dialogs.length === 2, "the dialog"); // 1 is planParent's own curl ask
+		assert.equal((await call).blocked, true);
+		const title = parent.dialogs.at(-1)?.title ?? "";
+		assert.match(title, /Needs approval: `python3 -c/);
+		assert.doesNotMatch(title, /working directory/, "the cd into the child's scratch is not a blocker");
+		parent.assertNoPendingAnswers();
 	});
 });

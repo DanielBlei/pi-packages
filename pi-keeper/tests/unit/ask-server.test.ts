@@ -5,7 +5,7 @@
  * Run: npm test
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -22,6 +22,7 @@ import {
 } from "../../extensions/ask-mailbox.ts";
 import { childModeFor, relaylessChildMode } from "../../extensions/subagents-bridge.ts";
 import {
+	acceptedChildScratch,
 	ASK_TTL_MS,
 	askTtlMs,
 	backgroundChildMode,
@@ -84,6 +85,60 @@ describe("stricterMode", () => {
 it("badgeText counts the waiting approvals and names the command", () => {
 	assert.equal(badgeText(1), "1 background approval waiting · /approvals");
 	assert.equal(badgeText(3), "3 background approvals waiting · /approvals");
+});
+
+describe("acceptedChildScratch: a request's scratch claim, taken only when verified", () => {
+	// the cwd gate needs a parent project to check against
+	const project = realpathSync(mkdtempSync(join(tmpdir(), "pdf-ask-server-")));
+	const own = mkdtempSync(join("/tmp", "pi-keeper-")); // TMPDIR may itself sit under a pi-keeper-* dir
+	const foreign = mkdtempSync(join("/tmp", "pi-keeper-"));
+	const linked = join("/tmp", `pi-keeper-link-${process.pid}`);
+	symlinkSync(foreign, linked);
+	const request = (scratchDir?: string): AskRequest => ({
+		v: 1,
+		id: newAskId(),
+		nonce: newNonce(),
+		childPid: process.pid,
+		childLabel: "scout",
+		childMode: "plan",
+		cwd: project,
+		...(scratchDir !== undefined ? { scratchDir } : {}),
+		call: { toolName: "bash", input: { command: "npm test" } },
+	});
+	const accept = (req: AskRequest, over: Partial<Parameters<typeof acceptedChildScratch>[1]> = {}) =>
+		acceptedChildScratch(req, { childCwd: project, parentCwd: project, ownScratch: undefined, ...over });
+
+	afterEach(() => {
+		for (const dir of [project, own, foreign]) rmSync(dir, { recursive: true, force: true });
+		rmSync(linked, { force: true });
+	});
+
+	it("accepts a real foreign pi-keeper dir, and no claim at all stays undefined", () => {
+		assert.equal(accept(request(foreign)), foreign);
+		assert.equal(accept(request()), undefined);
+	});
+
+	// every way a claim fails: each is dropped, judged as today
+	const dropped: Array<[string, AskRequest, Partial<Parameters<typeof acceptedChildScratch>[1]>]> = [
+		["a symlinked path", request(linked), {}],
+		["the parent's own scratch", request(own), { ownScratch: own }],
+		["a missing dir", request(join("/tmp", `pi-keeper-gone-${process.pid}`)), {}],
+		["a cwd outside the parent's project", request(foreign), { childCwd: "/opt/elsewhere" }],
+		["a wrong prefix", request(join("/tmp", "not-keeper")), {}],
+		["the analyzer's own dir", request(join("/tmp", "pi-keeper-pyan-x")), {}],
+	];
+	for (const [name, req, over] of dropped) {
+		it(`drops ${name}`, () => {
+			assert.equal(accept(req, over), undefined);
+		});
+	}
+
+	it("drops a group-writable dir and another user's dir (injected fs)", () => {
+		const stat = (uid: number, mode: number) => ({ uid, mode, nlink: 1, isSymbolicLink: () => false, isDirectory: () => true });
+		const fs = { bases: ["/tmp"], uid: 1000, lstat: () => stat(1000, 0o40770) };
+		assert.equal(accept(request(foreign), { fs }), undefined);
+		assert.equal(accept(request(foreign), { fs: { ...fs, lstat: () => stat(1001, 0o40700) } }), undefined);
+	});
 });
 
 describe("mayPopUp", () => {

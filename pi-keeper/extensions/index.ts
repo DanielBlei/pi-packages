@@ -287,6 +287,7 @@ export default function keeperExtension(
 		settingsState,
 		decide: (...args) => decide(...args),
 		realCwdOf: (...args) => realCwdOf(...args),
+		ownScratchDir: () => scratchState.dir,
 		ownGrants: (...args) => ownGrants(...args),
 		syncGrants: (...args) => syncGrants(...args),
 		addReadDirs: (...args) => addReadDirs(...args),

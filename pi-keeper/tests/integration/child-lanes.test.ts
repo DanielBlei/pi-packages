@@ -146,6 +146,7 @@ describe("each child lane is told what its gate does", () => {
 			// only the default lane with no relay stages its deliverables in the scratch dir
 			if (lane.name.startsWith("L4 ")) assert.doesNotMatch(composed, /Don't put deliverables there/);
 			else assert.match(composed, /Don't put deliverables there/);
+			assert.match(composed, /name files by absolute path instead of `cd`-ing into it/);
 			assert.doesNotMatch(composed, /\S {2,}\S/, "no double spaces");
 			if (lane.relay) {
 				assert.match(composed, /relayed to the parent's user/);

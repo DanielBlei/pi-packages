@@ -49,6 +49,9 @@ import type { BackgroundAskPopup } from "./config.ts";
 import type { ModeName } from "./modes/table.ts";
 import { isPidAlive } from "./secure-file.ts";
 import { childModeFor, relaylessChildMode } from "./subagents-bridge.ts";
+import { childCwdProblem } from "./child-cwd.ts";
+import { isClaimableScratchDir, realpathLoose, type TempFs } from "./bash/paths.ts";
+import { resolve } from "node:path";
 
 export const POLL_MS = 500;
 /** A request the user has not answered by then is denied (reason `timeout`). */
@@ -96,6 +99,32 @@ export function stricterMode(a: ChildMode, b: ChildMode): ChildMode {
 
 export function badgeText(count: number): string {
 	return `${count} background approval${count === 1 ? "" : "s"} waiting · /approvals`;
+}
+
+export interface ScratchClaimArgs {
+	/** The request's cwd as the parent resolved it (realCwdOf). */
+	childCwd: string;
+	/** The parent session's cwd. */
+	parentCwd: string;
+	/** This session's own scratch dir, when it has one. */
+	ownScratch: string | undefined;
+	/** Test seam for the on-disk check. */
+	fs?: TempFs;
+}
+
+/**
+ * The scratch dir a background child's request may be judged with, or undefined (judged as today, with none).
+ * The claim is the child's word: taken only for a dir that is verifiably a `pi-keeper-*` temp dir of this
+ * user (isClaimableScratchDir), with a cwd the child may work in, and not this session's own scratch — a
+ * dir this parent already owns needs no claim. Anything else is dropped, never widening what a claim buys.
+ */
+export function acceptedChildScratch(request: AskRequest, args: ScratchClaimArgs): string | undefined {
+	const claimed = request.scratchDir;
+	if (claimed === undefined) return undefined;
+	if (childCwdProblem(args.childCwd, args.parentCwd) !== undefined) return undefined;
+	if (!isClaimableScratchDir(claimed, args.fs)) return undefined;
+	if (args.ownScratch !== undefined && realpathLoose(resolve(claimed)) === realpathLoose(resolve(args.ownScratch))) return undefined;
+	return claimed;
 }
 
 export interface PopupState {

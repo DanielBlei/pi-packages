@@ -79,6 +79,22 @@ describe("the parent answers", () => {
 		assert.deepEqual(leftovers(), []);
 	});
 
+	it("the request carries this child's scratch dir when it has one, and no field when it does not", async () => {
+		const scratch = realpathSync(mkdtempSync(join("/tmp", "pi-keeper-")));
+		try {
+			const waiting = askParent(CALL, options({ scratchDir: scratch }));
+			assert.equal((await claim()).scratchDir, scratch);
+			writeReply(dir, taken, [...taken][0][0], { decision: "deny", reason: "user" });
+			await waiting;
+			const bare = askParent(CALL, options());
+			assert.equal("scratchDir" in (await claim()), false);
+			writeReply(dir, taken, [...taken][1][0], { decision: "deny", reason: "user" });
+			await bare;
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
 	for (const reason of ["rules", "user", "timeout", "parent-session-ended"] as const) {
 		it(`deny with reason ${reason}`, async () => {
 			assert.deepEqual(await answered({ decision: "deny", reason }), { decision: "deny", reason });

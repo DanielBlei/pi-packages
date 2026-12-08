@@ -182,6 +182,9 @@ describe("ask mailbox", () => {
 			["long label", { ...request(), childLabel: "x".repeat(81) }],
 			["relative cwd", { ...request(), cwd: "work/project" }],
 			["control chars in cwd", { ...request(), cwd: "/work\n/x" }],
+			["relative scratchDir", { ...request(), scratchDir: "tmp/pi-keeper-x" }],
+			["control chars in scratchDir", { ...request(), scratchDir: "/tmp/pi-keeper-x\n" }],
+			["non-string scratchDir", { ...request(), scratchDir: 42 }],
 			["bad toolName", { ...request(), call: { toolName: "bash; rm", input: {} } }],
 			["array input", { ...request(), call: { toolName: "bash", input: [] } }],
 			["string input", { ...request(), call: { toolName: "bash", input: "ls" } }],
@@ -201,6 +204,17 @@ describe("ask mailbox", () => {
 			assert.equal(rejected(value).length, 1, name);
 		}
 		assert.deepEqual(readdirSync(join(dir, "requests")), []);
+	});
+
+	it("round-trips a request with the child's scratch dir, and one without it keeps today's shape", () => {
+		const withScratch = request({ scratchDir: "/tmp/pi-keeper-abc123" });
+		writeRequest(dir, withScratch);
+		const taken: Taken = new Map();
+		assert.deepEqual(takeRequests(dir, taken, 0).requests, [withScratch]);
+		const without = request();
+		writeRequest(dir, without);
+		assert.deepEqual(takeRequests(dir, taken, 0).requests, [without]);
+		assert.equal("scratchDir" in without, false);
 	});
 
 	it("rejects a request whose id differs from its file name", () => {

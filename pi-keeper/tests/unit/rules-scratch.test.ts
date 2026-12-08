@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { mkdtempSync, realpathSync, symlinkSync, rmSync, mkdirSync, writeFileSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createScratchDir, isSharedScratchPath } from "../../extensions/bash/paths.ts";
+import { createScratchDir, isClaimableScratchDir, isSharedScratchPath } from "../../extensions/bash/paths.ts";
 import { type ModeName, MODES, GLOBAL_RULES } from "../../extensions/modes/table.ts";
 import type { Action, EvalContext } from "../../extensions/rules/types.ts";
 import { evaluate } from "../../extensions/rules/evaluate.ts";
@@ -212,6 +212,45 @@ test("a shared temp dir must be the user's own real directory", () => {
 	assert.equal(trusted("/tmp/pi-keeper-pyan-x/f", {}), false, "the analyzer's own dir");
 	assert.equal(trusted("/tmp/other/f", {}), false);
 	assert.equal(trusted("/tmp/pi-keeper-x/../other", {}), false);
+});
+
+test("a claimable scratch dir is an existing pi-keeper dir of this user, directly under a temp base", () => {
+	// TMPDIR may itself sit under a pi-keeper-* dir (this suite can run from one), so the real-fs cases use /tmp, always a base
+	const real = realpathSync(mkdtempSync(join("/tmp", "pi-keeper-")));
+	const link = join("/tmp", `pi-keeper-link-${process.pid}`);
+	symlinkSync(real, link);
+	const fake = (over: Partial<{ uid: number; mode: number; link: boolean; isDir: boolean }> = {}) => ({
+		bases: ["/tmp"],
+		uid: 1000,
+		lstat: () => ({
+			uid: over.uid ?? 1000,
+			mode: over.mode ?? 0o40700,
+			nlink: 1,
+			isSymbolicLink: () => over.link ?? false,
+			isDirectory: () => over.isDir ?? true,
+		}),
+	});
+	const at = (over: Partial<{ uid: number; mode: number; link: boolean; isDir: boolean }> = {}) => isClaimableScratchDir(real, fake(over));
+	try {
+		assert.equal(isClaimableScratchDir(real), true);
+		assert.equal(isClaimableScratchDir(link), false, "a symlink at the name");
+		assert.equal(isClaimableScratchDir(join("/tmp", `pi-keeper-missing-${process.pid}`)), false, "not made yet");
+		// the fake cases reuse the real dir, so the realpath check has something to resolve
+		assert.equal(at(), true);
+		assert.equal(at({ uid: 1001 }), false, "another user's");
+		assert.equal(at({ mode: 0o40770 }), false, "group writable");
+		assert.equal(at({ mode: 0o40777 }), false, "world writable");
+		assert.equal(at({ link: true }), false, "a linked name");
+		assert.equal(at({ isDir: false }), false, "a file");
+		// pure path logic, rejected before the disk is read
+		assert.equal(isClaimableScratchDir(join(real, "sub"), fake()), false, "deeper than one name");
+		assert.equal(isClaimableScratchDir(join("/tmp", "not-keeper"), fake()), false, "wrong prefix");
+		assert.equal(isClaimableScratchDir(join("/tmp", "pi-keeper-pyan-x"), fake()), false, "the analyzer's own dir");
+		assert.equal(isClaimableScratchDir("/tmp/pi-keeper-x/..", fake()), false, "resolves above the base");
+	} finally {
+		rmSync(link, { force: true });
+		rmSync(real, { recursive: true, force: true });
+	}
 });
 
 /** A project, an own scratch dir and a trusted shared dir, with `judge` returning the verdict of a call. */

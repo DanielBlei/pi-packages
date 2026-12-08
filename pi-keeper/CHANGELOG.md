@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.2 (unreleased)
+
+### Fixed
+
+- A background child's relayed ask named blockers that were not real: in a compound command that `cd`s into the
+  child's scratch dir, the parent counted the `cd` as leaving the working directory and a write there as outside
+  it, so the dialog asked about segments the child itself would have run. The child now names its scratch dir in
+  the ask, and the parent judges with it only after checking the claim on disk (an existing `pi-keeper-*` temp
+  dir of this user, no symlink, not group-writable, not the parent's own, and only with a cwd the gate accepts);
+  anything else is dropped and judged as before. Children that send no dir keep today's behaviour.
+
+### Changed
+
+- The scratch-dir line in the prompts says to name files by absolute path instead of `cd`-ing into the dir.
+
 ## 0.2.1 - 2026-12-03
 
 ### Added

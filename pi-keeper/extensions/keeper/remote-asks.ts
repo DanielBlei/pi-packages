@@ -20,6 +20,7 @@ import { withDialogLock, isDialogLocked } from "../dialog-lock.ts";
 import { permissionDialog } from "../dialog.ts";
 import { backgroundAsksEnabled } from "../config.ts";
 import { childCwdProblem } from "../child-cwd.ts";
+import { acceptedChildScratch } from "../ask-server.ts";
 import { registerUiRelay } from "../ui-relay.ts";
 import { type DialogTitle, titleFromPlain, prefixTitle } from "../title.ts";
 import { logDecision, logRemoteMode, type ChoiceOutcome, logChoice, targetOf } from "../telemetry.ts";
@@ -39,6 +40,8 @@ export interface RemoteAsksDeps {
 	settingsState: Pick<SettingsState, "config">;
 	decide: (call: ToolCall, ctx: ExtensionContext, subject?: AskSubject) => Decision;
 	realCwdOf: (cwd: string) => string;
+	/** This session's own scratch dir, when it has one (a claim of it is dropped). */
+	ownScratchDir: () => string | undefined;
 	ownGrants: (cwd: string | undefined) => SessionGitRules;
 	syncGrants: () => void;
 	addReadDirs: (dirs: readonly string[]) => void;
@@ -71,6 +74,7 @@ export function createRemoteAsks({
 	settingsState,
 	decide,
 	realCwdOf,
+	ownScratchDir,
 	ownGrants,
 	syncGrants,
 	addReadDirs,
@@ -202,13 +206,17 @@ export function createRemoteAsks({
 	function remoteSubject(
 		request: AskRequest,
 		mode: ChildMode,
+		ctx: ExtensionContext,
 		extra: { ui?: AskUI; signal?: AbortSignal; receivedAt?: number } = {},
 	): AskSubject {
+		const cwd = realCwdOf(request.cwd);
 		return {
 			mode,
 			child: true,
-			cwd: realCwdOf(request.cwd),
-			scratchDir: undefined, // the child's own scratch dir is its business: what it can write there it never asks about
+			cwd,
+			// the child's own scratch, but only as verified on disk: a compound command that `cd`s into it
+			// must be judged as the child judged it, and an unverified claim buys nothing (acceptedChildScratch)
+			scratchDir: acceptedChildScratch(request, { childCwd: cwd, parentCwd: ctx.cwd, ownScratch: ownScratchDir() }),
 			planFile: undefined,
 			relay: undefined, // grants go straight to this session
 			ui: extra.ui,
@@ -238,7 +246,7 @@ export function createRemoteAsks({
 		const ctx = asksState.ctx;
 		const mode = bgChildMode(request);
 		if (ctx === undefined) return { action: "deny", mode, matcher: null };
-		const decision = remoteDecision(request, ctx, remoteSubject(request, mode));
+		const decision = remoteDecision(request, ctx, remoteSubject(request, mode, ctx));
 		return {
 			action: decision.action,
 			mode,
@@ -272,7 +280,7 @@ export function createRemoteAsks({
 			input: (title) => withDialogLock(() => ctx.ui.input(`${prefix} ${title}`, undefined, { signal }), signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
-		const subject = remoteSubject(request, bgChildMode(request), { ui, signal, receivedAt });
+		const subject = remoteSubject(request, bgChildMode(request), ctx, { ui, signal, receivedAt });
 		const decision = remoteDecision(request, ctx, subject);
 		if (decision.action !== "ask") return decision.action;
 		const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };

@@ -251,6 +251,38 @@ export function hasSecondName(path: string): boolean {
 	}
 }
 
+/**
+ * True when `dir` is a `pi-keeper-*` temp dir a parent may take a background child's word for
+ * as its own scratch: a real directory directly under a keeper temp base — never deeper, never
+ * the analyzer's `pi-keeper-pyan-*` — of this user alone (their uid, no group or world write).
+ * Judging with it is never looser than without: the reply only unblocks a call the child itself
+ * initiates, and a same-uid forger could write those dirs anyway.
+ */
+export function isClaimableScratchDir(
+	dir: string,
+	fs: TempFs = { bases: keeperBases(), uid: process.getuid?.(), lstat: lstatSync },
+): boolean {
+	if (fs.uid === undefined) return false;
+	const resolved = resolve(dir);
+	const root = keeperRoot(resolved, fs.bases);
+	if (root === undefined || resolved !== root) return false; // exactly one `pi-keeper-*` name under a base
+	let st: { uid: number; mode: number; isSymbolicLink(): boolean; isDirectory(): boolean };
+	try {
+		st = fs.lstat(resolved);
+	} catch {
+		return false; // must already exist, unlike a shared dir a write may create
+	}
+	if (st.isSymbolicLink() || !st.isDirectory() || st.uid !== fs.uid || (st.mode & 0o022) !== 0) return false;
+	// no symlink in the path; a symlinked temp base (macOS /tmp) is in the bases list by its real name
+	let real: string;
+	try {
+		real = realpathSync(resolved);
+	} catch {
+		return false;
+	}
+	return real === resolved || keeperRoot(real, fs.bases) === real;
+}
+
 /** realpathLoose, but undefined when a component exists and cannot be resolved: a dangling or looping link. */
 function realpathStrict(path: string): string | undefined {
 	try {

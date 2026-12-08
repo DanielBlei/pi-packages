@@ -53,6 +53,8 @@ export interface AskParentOptions {
 	dir: string;
 	childMode: ChildMode;
 	cwd: string;
+	/** This child's own scratch dir; the parent verifies it before judging with it. */
+	scratchDir?: string;
 	/** Who is asking, as the parent's dialog names it; sanitized here. */
 	label: string;
 	signal?: AbortSignal;
@@ -110,6 +112,7 @@ export async function askParent(call: AskRequest["call"], options: AskParentOpti
 			childLabel: sanitizeLabel(options.label, `subagent ${process.pid}`),
 			childMode: options.childMode,
 			cwd: options.cwd,
+			...(options.scratchDir !== undefined ? { scratchDir: options.scratchDir } : {}),
 			call,
 		};
 		try {
