@@ -2,6 +2,17 @@
 
 ## 0.2.2 (unreleased)
 
+### Added
+
+- The mode message — and a child's rules message — names the session's git branch and today's date:
+  `Git: branch feat-x (default: main)` and `Today: 2026-12-08 (Europe/Paris)`, read from `.git` files and the
+  clock (no `git` or `date` process; a worktree follows its `gitdir` file and `commondir`, and the walk never
+  crosses the home directory). Both lines join the delivery fingerprint, so the message re-sends only when one
+  of them changes; a session from before this change re-sends once. A locked child gets neither line, and
+  `modeInstructions: "prompt"` sessions keep their frozen prefix and get none. `scripts/measure_context.py`
+  measures what it should save and what it costs: baseline 0.0 whole-purpose branch/date probes per 100 bash
+  sessions (parents 2.89 mode deliveries per session, children 1.02 rules deliveries).
+
 ### Fixed
 
 - A background child's relayed ask named blockers that were not real: in a compound command that `cd`s into the
