@@ -247,6 +247,18 @@ test("a claimable scratch dir is an existing pi-keeper dir of this user, directl
 		assert.equal(isClaimableScratchDir(join("/tmp", "not-keeper"), fake()), false, "wrong prefix");
 		assert.equal(isClaimableScratchDir(join("/tmp", "pi-keeper-pyan-x"), fake()), false, "the analyzer's own dir");
 		assert.equal(isClaimableScratchDir("/tmp/pi-keeper-x/..", fake()), false, "resolves above the base");
+		// a base nested under a pi-keeper dir (a session run from a keeper scratch) still counts: the longest base
+		// wins where keeperRoot's first match would name the outer dir and drop the claim
+		const outer = mkdtempSync(join("/tmp", "pi-keeper-"));
+		const nestedBase = join(outer, "tmp");
+		mkdirSync(join(nestedBase, "pi-keeper-inner"), { mode: 0o700, recursive: true });
+		try {
+			const nested = { bases: ["/tmp", nestedBase], uid: 1000, lstat: fake().lstat };
+			assert.equal(isClaimableScratchDir(join(nestedBase, "pi-keeper-inner"), nested), true);
+			assert.equal(isClaimableScratchDir(join(nestedBase, "other"), nested), false, "not a keeper name under the nested base");
+		} finally {
+			rmSync(outer, { recursive: true, force: true });
+		}
 	} finally {
 		rmSync(link, { force: true });
 		rmSync(real, { recursive: true, force: true });

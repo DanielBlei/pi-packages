@@ -20,6 +20,7 @@ import {
 import {
 	askParent,
 	canAskParent,
+	parentCaps,
 	REPLY_POLL_MS,
 	sanitizeLabel,
 	type AskParentOptions,
@@ -292,5 +293,20 @@ describe("canAskParent", () => {
 	it("a nested child names a child session, which publishes no snapshot", () => {
 		publishGrants(base, "parent-1", rules);
 		assert.equal(canAskParent({ backgroundAsks: true }, base, { [PARENT_SESSION_ENV]: "child-of-parent-1" }), false);
+	});
+});
+
+describe("parentCaps", () => {
+	const env = (): NodeJS.ProcessEnv => ({ [PARENT_SESSION_ENV]: "parent-1" });
+
+	it("names what a listening parent's heartbeat advertises; an older note or no parent says nothing", () => {
+		assert.deepEqual(parentCaps(base, env()), [], "no snapshot, no heartbeat");
+		publishGrants(base, "parent-1", { prefixes: [], exact: [], edits: false, outsideReads: false });
+		writeHeartbeat(dir, process.pid, 1_000); // creates the mailbox dir
+		// a note from a build before caps existed: the child must not send fields such a parent rejects whole
+		writeFileSync(join(dir, "alive"), JSON.stringify({ v: 1, pid: process.pid, at: 1_000 }));
+		assert.deepEqual(parentCaps(base, env(), 1_000), []);
+		writeHeartbeat(dir, process.pid, 1_000);
+		assert.ok(parentCaps(base, env(), 1_000).includes("scratchDir"));
 	});
 });

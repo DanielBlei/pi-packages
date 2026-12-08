@@ -1076,7 +1076,7 @@ describe("hardening", () => {
 describe("a request's scratch dir claim", () => {
 	const titleOf = (parent: Harness): string => parent.dialogs.at(-1)?.title ?? "";
 
-	it("is judged with when verified: only the python3 segment needs approval, and a write into it runs unasked", async () => {
+	it("is explained with when verified: only the python3 segment needs approval, and verdicts stay today's", async () => {
 		const sandbox = sandboxed();
 		const parent = await planParent(sandbox);
 		const scratch = claimable();
@@ -1094,13 +1094,13 @@ describe("a request's scratch dir claim", () => {
 			assert.match(title, /Needs approval: `python3 -c/);
 			assert.match(title, /Already OK: `cd [^`]*` \(read-only\), `curl[^`]*` \(allowed for this session\)/);
 			assert.doesNotMatch(title, /working directory/);
-			// what the child's own gate would have run without asking (SUB-5), the parent now allows without a dialog
+			// the claim never changes a verdict: what the rules settled without the dir, they still settle with it
 			const before = parent.dialogs.length;
 			const write = file(sandbox, parent, { childMode: "plan", scratchDir: scratch, call: { toolName: "write", input: { path: join(scratch, "o.txt"), content: "x" } } });
 			parent.pollAsks();
 			await until(() => replyTo(sandbox, parent, write) !== undefined, "the write's reply");
-			assert.equal(outcomeOf(sandbox, parent, write), "allow");
-			assert.equal(parent.dialogs.length, before, "no dialog for the scratch write");
+			assert.equal(outcomeOf(sandbox, parent, write), "deny/rules");
+			assert.equal(parent.dialogs.length, before, "no dialog: the rules settle it");
 			parent.assertNoPendingAnswers();
 		} finally {
 			rmSync(scratch, { recursive: true, force: true });
@@ -1121,6 +1121,40 @@ describe("a request's scratch dir claim", () => {
 			assert.match(title, /`cd` leaves the working directory/);
 			assert.match(title, /`curl` writes outside the working directory/);
 			assert.match(title, /Needs approval:.*`python3 -c/);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
+	it("a claim of the parent's own scratch is dropped: judged as without it", async () => {
+		const sandbox = sandboxed();
+		const parent = await planParent(sandbox);
+		await parent.prompt("go"); // delivers the mode block, which creates the parent's own scratch dir
+		const own = /Scratch dir: (\S+)/.exec(parent.modeBlocks().join("\n"))?.[1];
+		assert.ok(own !== undefined && own.includes("pi-keeper-"));
+		parent.answer(/Background subagent scout: Permission required \(subagent, plan mode\)/, "esc");
+		const request = file(sandbox, parent, { childMode: "plan", scratchDir: own, call: { toolName: "bash", input: { command: repro(own) } } });
+		parent.pollAsks();
+		await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+		assert.equal(outcomeOf(sandbox, parent, request), "deny/user");
+		assert.match(titleOf(parent), /`cd` leaves the working directory/);
+	});
+
+	it("a claim never loosens a verdict: a removal inside the claimed dir still asks, as without it", async () => {
+		const sandbox = sandboxed();
+		const parent = await parentOf(sandbox); // default mode
+		const scratch = claimable();
+		try {
+			parent.answer(/Background subagent scout: Permission required \(subagent, default mode\)/, "esc");
+			const request = file(sandbox, parent, {
+				childMode: "default",
+				scratchDir: scratch,
+				call: { toolName: "bash", input: { command: `rm -rf ${join(scratch, "x")}` } },
+			});
+			parent.pollAsks();
+			await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+			assert.equal(outcomeOf(sandbox, parent, request), "deny/user", "the removal still reaches the user, not an auto-allow");
+			assert.equal(parent.dialogs.length, 1);
 		} finally {
 			rmSync(scratch, { recursive: true, force: true });
 		}

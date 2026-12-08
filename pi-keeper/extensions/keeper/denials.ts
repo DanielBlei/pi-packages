@@ -9,7 +9,7 @@ import { type ToolCall, commandOf } from "../rules/calls.ts";
 import type { Decision } from "../rules/types.ts";
 import { findMatchingRule, RULES_FILE } from "../project-rules/parse.ts";
 import { askDirFor } from "../ask-mailbox.ts";
-import { askParent, parentListening, type AskParentOptions } from "../remote-relay.ts";
+import { askParent, parentCaps, parentListening, type AskParentOptions } from "../remote-relay.ts";
 import { PARENT_SESSION_ENV } from "../session-grants.ts";
 import { toolCallKey } from "../tool-grants.ts";
 import { findUiRelay } from "../ui-relay.ts";
@@ -119,7 +119,10 @@ export function createDenials({ pi, childMode, relaySeams, modeState, asksState,
 				dir: askDirFor(getAgentDir(), process.env[PARENT_SESSION_ENV] ?? ""),
 				childMode: childMode as ChildMode,
 				cwd: subject.cwd,
-				scratchDir: subject.scratchDir,
+				// only a parent whose heartbeat advertises the field: an older one's strict parser would drop the request unread
+				...(subject.scratchDir !== undefined && parentCaps(getAgentDir()).includes("scratchDir")
+					? { scratchDir: subject.scratchDir }
+					: {}),
 				label: ctx.sessionManager.getSessionName?.() ?? `subagent ${process.pid}`,
 				signal: ctx.signal,
 				timeoutMs: settingsState.config.backgroundAskTimeoutMs,

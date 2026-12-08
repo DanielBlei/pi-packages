@@ -18,7 +18,7 @@
  * Free of pi imports so it is testable with fake timers (like ask-mailbox.ts).
  */
 
-import { heartbeatFresh } from "./ask-heartbeat.ts";
+import { heartbeatCaps, heartbeatFresh } from "./ask-heartbeat.ts";
 import {
 	askDirFor,
 	cleanup,
@@ -53,7 +53,7 @@ export interface AskParentOptions {
 	dir: string;
 	childMode: ChildMode;
 	cwd: string;
-	/** This child's own scratch dir; the parent verifies it before judging with it. */
+	/** This child's own scratch dir; the parent verifies it on disk before explaining an ask with it. */
 	scratchDir?: string;
 	/** Who is asking, as the parent's dialog names it; sanitized here. */
 	label: string;
@@ -172,6 +172,21 @@ export function parentListening(agentDir: string, env: NodeJS.ProcessEnv = proce
 		return pid !== undefined && sessionId !== undefined && heartbeatFresh(askDirFor(agentDir, sessionId), pid, now);
 	} catch {
 		return false;
+	}
+}
+
+/**
+ * The caps of the listening parent's heartbeat ([] when it is not listening): the request fields it can read.
+ * A field it does not name would make its strict parser drop the whole request unread, so the child sends
+ * only what the note advertises.
+ */
+export function parentCaps(agentDir: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()): readonly string[] {
+	try {
+		const pid = readParentPid(agentDir, env);
+		const sessionId = env[PARENT_SESSION_ENV];
+		return pid !== undefined && sessionId !== undefined ? heartbeatCaps(askDirFor(agentDir, sessionId), pid, now) : [];
+	} catch {
+		return [];
 	}
 }
 

@@ -5,11 +5,13 @@
 ### Fixed
 
 - A background child's relayed ask named blockers that were not real: in a compound command that `cd`s into the
-  child's scratch dir, the parent counted the `cd` as leaving the working directory and a write there as outside
-  it, so the dialog asked about segments the child itself would have run. The child now names its scratch dir in
-  the ask, and the parent judges with it only after checking the claim on disk (an existing `pi-keeper-*` temp
-  dir of this user, no symlink, not group-writable, not the parent's own, and only with a cwd the gate accepts);
-  anything else is dropped and judged as before. Children that send no dir keep today's behaviour.
+  child's scratch dir, the dialog counted the `cd` as leaving the working directory and a write there as outside
+  it, although the child itself would have run both unasked. The child now names its scratch dir in the ask, and
+  the parent uses it — after checking the claim on disk (an existing `pi-keeper-*` temp dir of this user, no
+  symlink, not group- or world-writable, not the parent's own) — to explain the ask: only the segments that really
+  need the user are named. Verdicts are unchanged: what the parent allowed, denied or asked before, it still does,
+  so no claim can widen what runs unasked. A child sends the field only when the parent's heartbeat names it, so a
+  parent upgraded mid-session never drops requests it cannot read.
 
 ### Changed
 

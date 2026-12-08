@@ -7,7 +7,14 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { HEARTBEAT_STALE_MS, heartbeatFresh, removeHeartbeat, writeHeartbeat } from "../../extensions/ask-heartbeat.ts";
+import {
+	HEARTBEAT_CAPS,
+	HEARTBEAT_STALE_MS,
+	heartbeatCaps,
+	heartbeatFresh,
+	removeHeartbeat,
+	writeHeartbeat,
+} from "../../extensions/ask-heartbeat.ts";
 import { askDirFor } from "../../extensions/ask-mailbox.ts";
 
 let base: string;
@@ -54,5 +61,20 @@ describe("the heartbeat", () => {
 		assert.equal(existsSync(join(dir, "alive")), false);
 		removeHeartbeat(dir);
 		assert.equal(heartbeatFresh(dir, 4242, 1000), false);
+	});
+
+	it("names the caps this build advertises; a note without them (an older parent) reads as none", () => {
+		writeHeartbeat(dir, 4242, 1000);
+		assert.deepEqual(heartbeatCaps(dir, 4242, 1000), [...HEARTBEAT_CAPS]);
+		assert.ok(HEARTBEAT_CAPS.includes("scratchDir"));
+		// a note from before caps existed: still fresh, but says nothing
+		writeFileSync(join(dir, "alive"), '{"v":1,"pid":4242,"at":1000}');
+		assert.equal(heartbeatFresh(dir, 4242, 1000), true);
+		assert.deepEqual(heartbeatCaps(dir, 4242, 1000), []);
+		// not fresh, foreign pid, non-string entries: never a cap
+		writeFileSync(join(dir, "alive"), '{"v":1,"pid":4242,"at":1000,"caps":[1,"scratchDir"]}');
+		assert.deepEqual(heartbeatCaps(dir, 4242, 1000), ["scratchDir"], "non-string entries dropped");
+		assert.deepEqual(heartbeatCaps(dir, 4243, 1000), [], "another pid");
+		assert.deepEqual(heartbeatCaps(dir, 4242, 1000 + HEARTBEAT_STALE_MS), [], "stale");
 	});
 });

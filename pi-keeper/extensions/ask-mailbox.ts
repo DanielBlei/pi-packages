@@ -82,7 +82,7 @@ export interface AskRequest {
 	childLabel: string;
 	childMode: ChildMode;
 	cwd: string;
-	/** The child's own scratch dir. Untrusted: the parent verifies it on disk (acceptedChildScratch) before judging with it. */
+	/** The child's own scratch dir. Untrusted: the parent verifies it on disk (acceptedChildScratch) before explaining an ask with it. */
 	scratchDir?: string;
 	call: { toolName: string; input: Record<string, unknown> };
 }

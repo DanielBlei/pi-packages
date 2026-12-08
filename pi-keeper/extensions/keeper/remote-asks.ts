@@ -202,11 +202,13 @@ export function createRemoteAsks({
 		);
 	}
 
-	/** A background request as a subject: the child's mode and cwd, this session's grants and UI. */
+	/** A background request as a subject: the child's mode and cwd, this session's grants and UI. Never carries the
+	 * claimed scratch dir: every verdict is judged exactly as before this field existed, so no claim can loosen what
+	 * runs unasked (an accepted "own dir" would put removals, `mv` sources and plan-mode writes into every keeper
+	 * dir of this user; see askRemote for the one place a claim is used). */
 	function remoteSubject(
 		request: AskRequest,
 		mode: ChildMode,
-		ctx: ExtensionContext,
 		extra: { ui?: AskUI; signal?: AbortSignal; receivedAt?: number } = {},
 	): AskSubject {
 		const cwd = realCwdOf(request.cwd);
@@ -214,9 +216,7 @@ export function createRemoteAsks({
 			mode,
 			child: true,
 			cwd,
-			// the child's own scratch, but only as verified on disk: a compound command that `cd`s into it
-			// must be judged as the child judged it, and an unverified claim buys nothing (acceptedChildScratch)
-			scratchDir: acceptedChildScratch(request, { childCwd: cwd, parentCwd: ctx.cwd, ownScratch: ownScratchDir() }),
+			scratchDir: undefined,
 			planFile: undefined,
 			relay: undefined, // grants go straight to this session
 			ui: extra.ui,
@@ -246,7 +246,7 @@ export function createRemoteAsks({
 		const ctx = asksState.ctx;
 		const mode = bgChildMode(request);
 		if (ctx === undefined) return { action: "deny", mode, matcher: null };
-		const decision = remoteDecision(request, ctx, remoteSubject(request, mode, ctx));
+		const decision = remoteDecision(request, ctx, remoteSubject(request, mode));
 		return {
 			action: decision.action,
 			mode,
@@ -280,7 +280,7 @@ export function createRemoteAsks({
 			input: (title) => withDialogLock(() => ctx.ui.input(`${prefix} ${title}`, undefined, { signal }), signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
-		const subject = remoteSubject(request, bgChildMode(request), ctx, { ui, signal, receivedAt });
+		const subject = remoteSubject(request, bgChildMode(request), { ui, signal, receivedAt });
 		const decision = remoteDecision(request, ctx, subject);
 		if (decision.action !== "ask") return decision.action;
 		const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };
@@ -291,7 +291,14 @@ export function createRemoteAsks({
 			logDecision(pi, "redecide", request.id, call, subject.mode, again);
 			return true;
 		};
-		const verdict = await ask(call, decision, ctx, request.id, subject, recheck);
+		// the claim reaches the dialog's explanation only: the segments that touch the child's verified scratch read
+		// as they did where the child judged them, so the ask names only the blockers that are real. Verdicts above,
+		// and the recheck, stay on the claim-free subject; an unverified claim is dropped and the dialog reads as today's.
+		const explained: AskSubject = {
+			...subject,
+			scratchDir: acceptedChildScratch(request, { childCwd: subject.cwd, parentCwd: ctx.cwd, ownScratch: ownScratchDir() }),
+		};
+		const verdict = await ask(call, decision, ctx, request.id, explained, recheck);
 		return verdict === undefined ? "allow" : "deny";
 	}
 

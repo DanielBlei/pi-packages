@@ -252,11 +252,10 @@ export function hasSecondName(path: string): boolean {
 }
 
 /**
- * True when `dir` is a `pi-keeper-*` temp dir a parent may take a background child's word for
- * as its own scratch: a real directory directly under a keeper temp base — never deeper, never
- * the analyzer's `pi-keeper-pyan-*` — of this user alone (their uid, no group or world write).
- * Judging with it is never looser than without: the reply only unblocks a call the child itself
- * initiates, and a same-uid forger could write those dirs anyway.
+ * True when `dir` is a `pi-keeper-*` temp dir a parent may explain a background child's ask with: a real
+ * directory directly under a keeper temp base — never deeper, never the analyzer's `pi-keeper-pyan-*` — of
+ * this user alone (their uid, no group or world write). It shapes the ask's reasons only, never a verdict
+ * (keeper/remote-asks.ts), so a claim cannot widen what runs unasked.
  */
 export function isClaimableScratchDir(
 	dir: string,
@@ -264,8 +263,8 @@ export function isClaimableScratchDir(
 ): boolean {
 	if (fs.uid === undefined) return false;
 	const resolved = resolve(dir);
-	const root = keeperRoot(resolved, fs.bases);
-	if (root === undefined || resolved !== root) return false; // exactly one `pi-keeper-*` name under a base
+	// any base counts, the longest first: a TMPDIR under a pi-keeper-* dir hides deeper bases from keeperRoot's first match
+	if (exactClaimRoot(resolved, fs.bases) === undefined) return false;
 	let st: { uid: number; mode: number; isSymbolicLink(): boolean; isDirectory(): boolean };
 	try {
 		st = fs.lstat(resolved);
@@ -280,7 +279,19 @@ export function isClaimableScratchDir(
 	} catch {
 		return false;
 	}
-	return real === resolved || keeperRoot(real, fs.bases) === real;
+	return real === resolved || exactClaimRoot(real, fs.bases) !== undefined;
+}
+
+/** The base under which `resolved` is exactly one `pi-keeper-*` name (not pyan, nothing deeper); the longest wins. */
+function exactClaimRoot(resolved: string, bases: readonly string[]): string | undefined {
+	let best: string | undefined;
+	for (const base of bases) {
+		if (!resolved.startsWith(base + sep)) continue;
+		const name = resolved.slice(base.length + 1).split(sep)[0] ?? "";
+		if (!name.startsWith("pi-keeper-") || name.startsWith("pi-keeper-pyan-") || join(base, name) !== resolved) continue;
+		if (best === undefined || base.length > best.length) best = base;
+	}
+	return best;
 }
 
 /** realpathLoose, but undefined when a component exists and cannot be resolved: a dangling or looping link. */
