@@ -5,6 +5,7 @@
 ### Added
 
 - The mode message — and a child's rules message — names the session's git branch and today's date:
+  `Git: branch <branch> (default: <default branch>)` and `Today: <local date> (<local timezone name>)`, e.g.
   `Git: branch feat-x (default: main)` and `Today: 2026-12-08 (Europe/Paris)`, read from `.git` files and the
   clock (no `git` or `date` process; a worktree follows its `gitdir` file and `commondir`, and the walk never
   crosses the home directory). Both lines join the delivery fingerprint, so the message re-sends only when one
