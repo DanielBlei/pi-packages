@@ -786,11 +786,13 @@ test("a relative or run-dir PATH entry holding the interpreter is refused", { sk
 test("two interpreters never share a cached verdict", { skip }, () => {
 	const script = "print('iso')\n";
 	const good = wrapper(join(root, "ia"), "py");
-	// Answers the version probe like python 3, then fails the analyzer run with a distinct verdict.
+	// Answers the version probe like python 3, then fails the analyzer run with a distinct verdict. It reads the
+	// script from stdin first, as python does: exiting before the analyzer has written it fails that write with
+	// EPIPE ("the analyzer failed"), which made this test flaky on CI.
 	const fakeAnalyzer = fake(
 		join(root, "ib"),
 		"py",
-		`case "$*" in *version_info*) echo "3 3.99.0 fake";; *) echo '{"ok": false, "code": "syntax", "detail": "fake"}';; esac`,
+		`case "$*" in *version_info*) echo "3 3.99.0 fake";; *) cat >/dev/null; echo '{"ok": false, "code": "syntax", "detail": "fake"}';; esac`,
 	);
 	assert.ok(analyzePythonScript(script, opts({ python: good })).ok);
 	const second = analyzePythonScript(script, opts({ python: fakeAnalyzer }));
