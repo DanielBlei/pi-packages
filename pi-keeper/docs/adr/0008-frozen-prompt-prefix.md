@@ -53,6 +53,8 @@ first system message and only a session resumed from before the change pays
 the one-time delta every prompt edit costs. The tools array sent to providers
 stays untouched.
 
+A child's scratch path is part of its forced prompt, so a child's dir is never replaced: a vanished one is made again at the same path, and one that fails its checks keeps its name in the prompt and loses its own-dir treatment (`ensureScratch` in `keeper/subject.ts`).
+
 Residual: an MCP server connecting mid-session adds tools, and a tool list we
 do not control is a prefix change. Nothing in this package can prevent that.
 

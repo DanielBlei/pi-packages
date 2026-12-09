@@ -123,8 +123,9 @@ export function acceptedChildScratch(request: AskRequest, args: ScratchClaimArgs
 	if (claimed === undefined) return undefined;
 	if (childCwdProblem(args.childCwd, args.parentCwd) !== undefined) return undefined;
 	if (!isClaimableScratchDir(claimed, args.fs)) return undefined;
-	if (args.ownScratch !== undefined && realpathLoose(resolve(claimed)) === realpathLoose(resolve(args.ownScratch))) return undefined;
-	return claimed;
+	const resolved = resolve(claimed);
+	if (args.ownScratch !== undefined && realpathLoose(resolved) === realpathLoose(resolve(args.ownScratch))) return undefined;
+	return resolved; // the path that was checked, not the child's spelling of it
 }
 
 export interface PopupState {

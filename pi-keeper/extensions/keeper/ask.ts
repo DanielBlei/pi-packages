@@ -653,9 +653,13 @@ export function createAsk({
 		const offers = offersOf(call, decision, ctx, subject);
 		const { notReadOnly, primary, secondary } = offers;
 
-		// the claims come from the same expanded text the rules judged (bashWhy); the title below stays the typed command
-		const why = notReadOnly ? bashWhy(commandOf(call.input), pathContext(ctx, subject), coverSources(ctx, subject)) : [];
-		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), pathContext(ctx, subject), decision.detail)].filter(
+		// the claims come from the same expanded text the rules judged (bashWhy); the title below stays the typed command.
+		// A background child's verified scratch claim shapes these reasons and nothing else: the offers above and every
+		// re-decision below judge `subject`, which never carries it (docs/adr/0009-subagents.md, "The child's scratch dir").
+		const judged = pathContext(ctx, subject);
+		const explained = subject.explainScratchDir === undefined ? judged : { ...judged, scratchDir: subject.explainScratchDir };
+		const why = notReadOnly ? bashWhy(commandOf(call.input), explained, coverSources(ctx, subject)) : [];
+		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), explained, decision.detail)].filter(
 			(line) => line !== undefined,
 		);
 		// The command/path is model-controlled: segments are sanitized for the terminal (title.ts)

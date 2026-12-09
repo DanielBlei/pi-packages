@@ -413,7 +413,7 @@ export function createScratchDir(base = tmpdir()): string {
 export interface SweepFs {
 	/** Undefined where the platform has no owners: nothing is swept then. */
 	uid: number | undefined;
-	lstat: (path: string) => { uid: number; mtimeMs: number; isSymbolicLink(): boolean; isDirectory(): boolean };
+	lstat: (path: string) => { uid: number; mode: number; dev: number; mtimeMs: number; isSymbolicLink(): boolean; isDirectory(): boolean };
 	readdir: (path: string) => readonly string[];
 	rm: (path: string, options: { recursive: true; force: true }) => void;
 }
@@ -422,13 +422,19 @@ export interface SweepFs {
 export const SCRATCH_SWEEP_MAX_AGE_DAYS = 14;
 /** A walk past this many entries counts as in use — kept forever, the safe direction. */
 const SWEEP_WALK_CAP = 1000;
+/**
+ * The name createScratchDir gives a dir: `mkdtemp`'s six random letters and digits after `pi-keeper-`. The
+ * analyzer's `pi-keeper-pyan-*`, a shared dir an agent made by hand and any other name are never swept.
+ */
+const SCRATCH_NAME = /^pi-keeper-[A-Za-z0-9]{6}$/;
 
 /**
- * Delete this user's `pi-keeper-*` temp dirs (never the analyzer's `pi-keeper-pyan-*`) that nothing used for
- * `maxAgeDays` days. A dir is in use when it or anything in it changed more recently: a session restores its
- * dir with a fresh mtime, and every prompt that names it refreshes the mtime again, so "used" means
- * "prompted within the window". A symlink, another user's dir or a plain file is never touched. Runs at a
- * parent's `session_start`, after the restore that may just have touched the dir it reused.
+ * Delete this user's scratch dirs that nothing used for `maxAgeDays` days. Only what createScratchDir made is
+ * swept: the `mkdtemp` name (SCRATCH_NAME) and mode 0700 — a shared `pi-keeper-*` dir an agent made (umask
+ * 0755), the analyzer's `pi-keeper-pyan-*`, a symlink, a plain file and another user's dir are never touched. A
+ * dir is in use when it or anything in it changed more recently: a session restores its dir with a fresh mtime,
+ * and every prompt that names it refreshes the mtime again, so "used" means "prompted within the window". A dir
+ * that holds a mount point (another device) is kept: `rm` would cross into it.
  */
 export function sweepStaleScratchDirs(options: { bases?: readonly string[]; now?: number; maxAgeDays?: number; fs?: SweepFs } = {}): void {
 	const {
@@ -447,16 +453,47 @@ export function sweepStaleScratchDirs(options: { bases?: readonly string[]; now?
 			continue; // a base that cannot be read holds nothing to sweep
 		}
 		for (const name of names) {
-			if (!name.startsWith("pi-keeper-") || name.startsWith("pi-keeper-pyan-")) continue;
+			if (!SCRATCH_NAME.test(name)) continue;
 			const dir = join(base, name);
 			if (isStaleScratchDir(dir, cutoff, fs)) deleteScratchDir(dir, fs);
 		}
 	}
 }
 
-/** True when the dir and nothing in it changed since `cutoff` (lstat only, links never followed, walk capped). */
+let sweepScheduled = false;
+
+/**
+ * The startup sweep, at most once per process and after startup has settled (a timer, not inline): a `/new` or
+ * `/resume` does not walk the temp dirs again, and a first sweep that deletes large stale trees does not hold up
+ * `session_start`. It runs after the restore that may just have touched the dir the session reuses.
+ */
+export function scheduleScratchSweep(): void {
+	if (sweepScheduled) return;
+	sweepScheduled = true;
+	const timer = setTimeout(() => {
+		try {
+			sweepStaleScratchDirs();
+		} catch {
+			// best effort: a later process sweeps again
+		}
+	}, 0);
+	timer.unref?.();
+}
+
+/** True for a dir createScratchDir could have made, as `lstat` shows it: a real dir of this user, mode 0700. */
+function isOwnScratchShape(st: { uid: number; mode: number; isSymbolicLink(): boolean; isDirectory(): boolean }, uid: number): boolean {
+	return !st.isSymbolicLink() && st.isDirectory() && st.uid === uid && (st.mode & 0o077) === 0;
+}
+
+/** True when the dir and nothing in it changed since `cutoff` (lstat only, links never followed, one device, walk capped). */
 function isStaleScratchDir(dir: string, cutoff: number, fs: SweepFs): boolean {
-	let found = false; // the top entry gone already: nothing to delete, not "stale"
+	let top;
+	try {
+		top = fs.lstat(dir);
+	} catch {
+		return false; // gone already: nothing to delete
+	}
+	if (fs.uid === undefined || !isOwnScratchShape(top, fs.uid)) return false;
 	let budget = SWEEP_WALK_CAP;
 	const stack = [dir];
 	while (stack.length > 0) {
@@ -467,9 +504,9 @@ function isStaleScratchDir(dir: string, cutoff: number, fs: SweepFs): boolean {
 		} catch {
 			continue; // gone mid-walk: nothing it would have shown can be newer
 		}
-		found = true;
 		if (--budget < 0) return false; // too many entries to judge: keep it
 		if (st.mtimeMs > cutoff) return false;
+		if (st.dev !== top.dev) return false; // a mount inside: rm would cross it, so keep the whole dir
 		if (!st.isDirectory() || st.isSymbolicLink()) continue; // a link is never followed; a file has no children
 		let children: readonly string[];
 		try {
@@ -479,10 +516,10 @@ function isStaleScratchDir(dir: string, cutoff: number, fs: SweepFs): boolean {
 		}
 		for (const child of children) stack.push(join(path, child));
 	}
-	return found;
+	return true;
 }
 
-/** Delete, but only what is still a real dir of this user (re-checked against a swap since the walk). */
+/** Delete, but only what is still a scratch-shaped dir of this user (re-checked against a swap since the walk). */
 function deleteScratchDir(dir: string, fs: SweepFs): void {
 	let st;
 	try {
@@ -490,7 +527,7 @@ function deleteScratchDir(dir: string, fs: SweepFs): void {
 	} catch {
 		return;
 	}
-	if (st.isSymbolicLink() || !st.isDirectory() || st.uid !== fs.uid) return;
+	if (fs.uid === undefined || !isOwnScratchShape(st, fs.uid)) return;
 	try {
 		fs.rm(dir, { recursive: true, force: true });
 	} catch {

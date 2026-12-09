@@ -1,7 +1,7 @@
 /** Who a call is judged as, and the context it is judged in. */
 
 import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { utimesSync } from "node:fs";
+import { mkdirSync, utimesSync } from "node:fs";
 import { LAUNCH_TOOLS } from "../modes/tool-names.ts";
 import type { ChildMode } from "../modes/prompts.ts";
 import { MODES, GLOBAL_RULES } from "../modes/table.ts";
@@ -64,8 +64,9 @@ export function createSubjects({
 			},
 			child: childMode !== undefined,
 			cwd: ctx.cwd,
+			// re-checked on every read, so a dir replaced mid-run loses its own-dir treatment at the next call
 			get scratchDir() {
-				return scratchState.dir;
+				return liveScratchDir();
 			},
 			get planFile() {
 				return modeState.planFilePath;
@@ -121,18 +122,44 @@ export function createSubjects({
 	}
 
 	/**
-	 * The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. Re-checked on
-	 * every use: a dir that vanished or stopped passing the claim checks is dropped and replaced, never trusted
-	 * again — the path is known from the mode message, the write tools re-create missing parents, and a shared
-	 * machine can put anything at a known temp path (another user's dir fails the uid check, a loosened one the
-	 * group-write check). The replacement changes the scratch line, so the mode message re-sends once with the
-	 * new path, and writes to the old path are judged like any path outside scratch.
+	 * The scratch dir a call may use as its own right now: the live dir while it passes the claim checks, else none.
+	 * Every gate decision reads it (selfSubject), so a dir that vanished or was replaced mid-run — the path is known
+	 * from the mode message, and a shared machine can put anything at a known temp path (another user's dir fails
+	 * the uid check, a loosened one the group-write check, a symlink the no-link check) — stops counting as scratch
+	 * at the next call, not at the next prompt. A parent also forgets it, so its next prompt makes a fresh dir; a
+	 * child keeps the name its frozen prompt carries (see ensureScratch).
 	 */
-	function ensureScratch(): string | undefined {
-		if (scratchState.dir !== undefined && !isClaimableScratchDir(scratchState.dir)) {
+	function liveScratchDir(): string | undefined {
+		const dir = scratchState.dir;
+		if (dir === undefined || isClaimableScratchDir(dir)) return dir;
+		if (childMode === undefined) {
 			scratchState.dir = undefined;
 			scratchState.recorded = undefined;
 		}
+		return undefined;
+	}
+
+	/**
+	 * The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. Re-checked on
+	 * every use (liveScratchDir). A parent's dir that fails the checks is replaced: the scratch line changes, so the
+	 * mode message re-sends once with the new path, and writes to the old path are judged like any path outside
+	 * scratch. A child's dir is never replaced, because its path is in the child's forced system prompt and a prompt
+	 * change is a prefix change (docs/adr/0008-frozen-prompt-prefix.md): a vanished one is made again at the same path
+	 * (an atomic mkdir, 0700: it fails on anything already there), and one that still fails the checks keeps its name
+	 * in the prompt but gives no own-dir treatment.
+	 */
+	function ensureScratch(): string | undefined {
+		if (childMode !== undefined && scratchState.dir !== undefined) {
+			if (!isClaimableScratchDir(scratchState.dir)) {
+				try {
+					mkdirSync(scratchState.dir, { mode: 0o700 });
+				} catch {
+					// something is there already (or the base is gone): liveScratchDir keeps refusing it
+				}
+			}
+			return scratchState.dir;
+		}
+		liveScratchDir();
 		if (scratchState.dir === undefined) {
 			try {
 				scratchState.dir = createScratchDir();

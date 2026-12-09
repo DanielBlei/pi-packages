@@ -27,7 +27,7 @@ import { canAskParent } from "../remote-relay.ts";
 import { setPreviewTextColor } from "../dialog.ts";
 import { loadConfig, CONFIG_FILE } from "../config.ts";
 import { withdrawGrants, sweepStaleGrants } from "../session-grants.ts";
-import { sweepStaleScratchDirs } from "../bash/paths.ts";
+import { scheduleScratchSweep } from "../bash/paths.ts";
 import { findUiRelay } from "../ui-relay.ts";
 import { logSession } from "../telemetry.ts";
 import { sanitizeForTerminal } from "../preview.ts";
@@ -336,11 +336,11 @@ export function registerSessionEvents({
 			publicationState.cwd = ctx.cwd;
 			publicationState.published = undefined;
 			crossSession.parentThinking = currentThinkingLevel(ctx);
-			// a continuation of this session reuses its recorded scratch dir; the sweep then runs after the
-			// restore, so a dir at the age boundary is touched by the restore that reuses it, not deleted under it
+			// a continuation of this session reuses its recorded scratch dir; the sweep (once per process, on a timer)
+			// runs after the restore, so a dir at the age boundary is touched by the restore that reuses it, not deleted under it
 			scratchState.sessionId = id;
 			restoreScratch(ctx, { keepCurrent: false });
-			sweepStaleScratchDirs();
+			scheduleScratchSweep();
 			sweepStaleGrants(getAgentDir());
 			syncGrants();
 		}

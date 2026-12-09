@@ -1169,6 +1169,37 @@ describe("a request's scratch dir claim", () => {
 		}
 	});
 
+	it("a grant picked in the dialog re-judges the rest without the claim: a removal in the claimed dir still asks", async () => {
+		// the claimed dir is a pi-keeper dir of this user, but the parent cannot tell the child's own from a sibling's
+		for (const withClaim of [false, true]) {
+			const sandbox = sandboxed();
+			const parent = await parentOf(sandbox);
+			await parent.command("mode", "auto");
+			const scratch = claimable();
+			const outside = join(sandbox.root, "outside");
+			mkdirSync(join(scratch, "x"));
+			writeFileSync(join(scratch, "x", "a"), "a");
+			mkdirSync(outside);
+			try {
+				parent.answer(/Background subagent scout: Permission required \(subagent, auto mode\)/, /^Yes, allow working in .*outside/);
+				parent.answer(/Background subagent scout: Permission required \(subagent, auto mode\)/, "No");
+				const request = file(sandbox, parent, {
+					childMode: "auto",
+					...(withClaim ? { scratchDir: scratch } : {}),
+					call: { toolName: "bash", input: { command: `touch ${outside}/f && rm ${scratch}/x/a && touch ${scratch}/g` } },
+				});
+				parent.pollAsks();
+				await until(() => replyTo(sandbox, parent, request) !== undefined, "the reply");
+				assert.equal(parent.dialogs.length, 2, `claim=${withClaim}: the deletion in the claimed dir is asked about on its own`);
+				assert.match(parent.dialogs[1]?.title ?? "", /Deletes or overwrites outside the working directory/);
+				assert.equal(outcomeOf(sandbox, parent, request), "deny/user", `claim=${withClaim}: declined, not allowed by the claim`);
+				parent.assertNoPendingAnswers();
+			} finally {
+				rmSync(scratch, { recursive: true, force: true });
+			}
+		}
+	});
+
 	it("a claim that fails verification (a symlink) is dropped: judged as without it", async () => {
 		const sandbox = sandboxed();
 		const parent = await planParent(sandbox);
@@ -1590,6 +1621,29 @@ describe("the mode follows the parent", () => {
 		const title = parent.dialogs.at(-1)?.title ?? "";
 		assert.match(title, /Needs approval: `python3 -c/);
 		assert.doesNotMatch(title, /working directory/, "the cd into the child's scratch is not a blocker");
+		parent.assertNoPendingAnswers();
+	});
+
+	it("a parent whose heartbeat names no caps (a build before the field) gets no scratchDir: its strict parser would drop the request", async () => {
+		const sandbox = sandboxed();
+		const parent = await planParent(sandbox);
+		const child = await backgroundChild(sandbox, parent, { entry: "child-plan" });
+		const scratch = /Scratch dir: (\S+)/.exec((await child.prompt("go")).systemPrompt)?.[1];
+		assert.ok(scratch !== undefined && scratch.includes("pi-keeper-"));
+		// the note an older parent writes: fresh, its pid, no caps
+		const alive = join(mailbox(sandbox, parent), "alive");
+		const { caps, ...older } = JSON.parse(readFileSync(alive, "utf8")) as Record<string, unknown>;
+		assert.ok(Array.isArray(caps), "this build's note names its caps");
+		writeFileSync(alive, JSON.stringify({ ...older, at: Date.now() }));
+		const call = child.tool("bash", { command: repro(scratch) });
+		await until(() => filed(sandbox, parent).some((name) => name.endsWith(".json")), "the filed request");
+		const name = filed(sandbox, parent).find((n) => n.endsWith(".json"));
+		const raw = name === undefined ? undefined : JSON.parse(readFileSync(join(requestsDir(sandbox, parent), name), "utf8"));
+		assert.ok(raw !== undefined, "the request was filed");
+		assert.equal("scratchDir" in raw, false, "the field is left out");
+		parent.answer(/Background subagent .*: Permission required \(subagent, plan mode\)/, "esc");
+		await serve(parent, () => parent.dialogs.length === 2, "the dialog");
+		assert.equal((await call).blocked, true);
 		parent.assertNoPendingAnswers();
 	});
 });

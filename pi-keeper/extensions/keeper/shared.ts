@@ -282,6 +282,11 @@ export interface AskSubject {
 	readonly cwd: string;
 	/** The scratch dir the call may write, if the subject has one. */
 	readonly scratchDir: string | undefined;
+	/**
+	 * A background child's verified scratch claim (acceptedChildScratch): the dialog's reasons read the segments that
+	 * touch it as the child judged them. Explanation only — every verdict, re-decision and offer ignores it.
+	 */
+	readonly explainScratchDir?: string;
 	readonly planFile: string | undefined;
 	/** The parent's UI relay, for an in-process child: its grants are also written through to the parent. */
 	readonly relay: UiRelay | undefined;

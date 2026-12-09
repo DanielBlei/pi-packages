@@ -236,14 +236,41 @@ describe("a scratch dir that vanishes mid-session", () => {
 		});
 	}
 
-	it("a child's own dir is re-checked too", async () => {
+	it("a dir replaced mid-run loses its own-dir treatment at the next call, before any prompt", async () => {
+		await h.prompt("again"); // a valid dir, named by the mode message
+		const old = scratchOf(h);
+		const target = join(sb.tmp, "midrun-target");
+		mkdirSync(target, { recursive: true });
+		rmSync(old, { recursive: true, force: true });
+		symlinkSync(target, old);
+		// no prompt in between: the gate itself re-checks the dir
+		h.answer(PERMISSION, "No");
+		assert.equal((await h.tool("write", { path: join(old, "f"), content: "x" })).blocked, true, "a write through the swapped path asks");
+		assert.equal(existsSync(join(target, "f")), false);
+		const messages = h.modeBlocks().length;
+		await h.prompt("after");
+		assert.notEqual(scratchOf(h), old, "the next prompt names a fresh dir");
+		assert.equal(h.modeBlocks().length, messages + 1, "exactly one resend");
+	});
+
+	it("a child's dir keeps its name in the frozen prompt: a vanished one is made again there, a replaced one loses its privileges", async () => {
 		const child = await startPi({ sandbox: sb, entry: "child-default", ui: "none" });
 		await child.session();
-		const first = /Scratch dir: (\S+)/.exec((await child.prompt("hi")).systemPrompt)?.[1];
-		assert.ok(first);
-		rmSync(first, { recursive: true, force: true });
-		const second = /Scratch dir: (\S+)/.exec((await child.prompt("hi again")).systemPrompt)?.[1];
-		assert.ok(second);
-		assert.notEqual(second, first, "the child gets a fresh dir");
+		const prompt = (await child.prompt("hi")).systemPrompt;
+		const dir = /Scratch dir: (\S+)/.exec(prompt)?.[1];
+		assert.ok(dir);
+		rmSync(dir, { recursive: true, force: true });
+		// the path is in the child's forced system prompt: a new one would be a prefix change (docs/adr/0008)
+		assert.equal((await child.prompt("hi again")).systemPrompt, prompt, "the prompt never changes");
+		assert.ok(existsSync(dir), "made again at the same path");
+		assert.equal((await child.tool("write", { path: join(dir, "f"), content: "x" })).blocked, false, "its own dir again");
+		const target = join(sb.tmp, "child-target");
+		mkdirSync(target, { recursive: true });
+		rmSync(dir, { recursive: true, force: true });
+		symlinkSync(target, dir);
+		h.answer(PERMISSION, "No"); // a relayed ask, if the parent's UI relay is registered; denied without one
+		assert.equal((await child.tool("write", { path: join(dir, "g"), content: "x" })).blocked, true, "a swapped path is not its scratch");
+		assert.equal(existsSync(join(target, "g")), false);
+		assert.equal((await child.prompt("third")).systemPrompt, prompt, "still the same prompt");
 	});
 });

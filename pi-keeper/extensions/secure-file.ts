@@ -138,6 +138,15 @@ function tighten(dir: string, uid: number | undefined): void {
  */
 export function readJsonFile(file: string, maxBytes: number, uid: number | undefined = currentUid()): unknown {
 	countWork("readJsonFile");
+	return JSON.parse(readCappedText(file, maxBytes, uid)) as unknown;
+}
+
+/**
+ * Read a small text file with readJsonFile's hardening: O_NOFOLLOW|O_NONBLOCK, every check on the open descriptor
+ * (a FIFO, a device or a symlink is refused, never read), regular file only, `uid`'s when given, at most `maxBytes`.
+ * Throws with a short reason.
+ */
+export function readCappedText(file: string, maxBytes: number, uid?: number): string {
 	if (constants.O_NOFOLLOW === undefined) {
 		countWork("fs");
 		const stat = lstatSync(file);
@@ -145,7 +154,7 @@ export function readJsonFile(file: string, maxBytes: number, uid: number | undef
 		if (uid !== undefined && stat.uid !== uid) throw new Error("not owned by this user");
 		if (stat.size > maxBytes) throw new Error(`larger than ${maxBytes} bytes`);
 		countWork("fs");
-		return JSON.parse(readFileSync(file, "utf8")) as unknown;
+		return readFileSync(file, "utf8");
 	}
 	countWork("fs");
 	const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -164,7 +173,7 @@ export function readJsonFile(file: string, maxBytes: number, uid: number | undef
 			length += n;
 		}
 		if (length > maxBytes) throw new Error(`larger than ${maxBytes} bytes`);
-		return JSON.parse(buffer.toString("utf8", 0, length)) as unknown;
+		return buffer.toString("utf8", 0, length);
 	} finally {
 		countWork("fs");
 		closeSync(fd);

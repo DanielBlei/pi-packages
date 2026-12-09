@@ -18,9 +18,10 @@
  * policy input) reuses readGitState. Locked by tests/unit/context-line.test.ts.
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { readCappedText } from "./secure-file.ts";
 
 /** What the git line states: the checkout's HEAD, plus the default branch when it is known. */
 export interface GitState {
@@ -30,12 +31,39 @@ export interface GitState {
 	readonly defaultBranch?: string;
 }
 
+/** A git metadata file is a line or two; anything larger is not one. */
+const MAX_GIT_FILE_BYTES = 4096;
+
+/**
+ * A git metadata file's text, or undefined. The files come from whatever tree the session runs in — an extracted
+ * archive can carry any `.git` — so they are read like the mailbox's: regular files only (a FIFO, a device or a
+ * symlink to one is refused, never read), capped (secure-file.ts readCappedText).
+ */
 function readText(file: string): string | undefined {
 	try {
-		return readFileSync(file, "utf8");
+		return readCappedText(file, MAX_GIT_FILE_BYTES);
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * True for a branch name git itself could have written (the rules of `git check-ref-format`, kept strict): no
+ * space, control or bidi character, none of `~^:?*[\`, no `..` or `@{`, no component that starts with `.` or ends
+ * with `.lock`, no leading `-`, and short. Anything else is left out, not repeated to the model: the text lands in
+ * the mode message the contract says to trust, so a crafted HEAD must not put words there. A reftable repo's
+ * HEAD names the placeholder `.invalid`, which this refuses too.
+ */
+export function isPlausibleBranch(name: string): boolean {
+	if (name.length === 0 || name.length > 255) return false;
+	if (
+		/[\u0000-\u0020\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff~^:?*[\\]/.test(name) ||
+		name.includes("..") ||
+		name.includes("@{")
+	)
+		return false;
+	if (name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return false;
+	return name.split("/").every((part) => part !== "" && !part.startsWith(".") && !part.endsWith(".lock"));
 }
 
 /** The gitdir at `root`: its `.git` directory, or the gitdir a worktree's `.git` file names. */
@@ -62,8 +90,8 @@ function commonDir(gitDir: string): string | undefined {
 function defaultBranch(gitDir: string): string | undefined {
 	const line = readText(join(commonDir(gitDir) ?? gitDir, "refs", "remotes", "origin", "HEAD"));
 	if (line === undefined) return undefined;
-	const m = /^ref: refs\/remotes\/origin\/(.+)\s*$/.exec(line);
-	return m === null ? undefined : m[1];
+	const m = /^ref: refs\/remotes\/origin\/(\S+)\s*$/.exec(line);
+	return m === null || !isPlausibleBranch(m[1]) ? undefined : m[1];
 }
 
 /**
@@ -84,7 +112,7 @@ export function readGitState(cwd: string, home: string = homedir()): GitState | 
 			const def = defaultBranch(gitDir);
 			const withDefault = <T extends { head: "branch" | "detached"; name: string }>(state: T): GitState =>
 				def === undefined ? state : { ...state, defaultBranch: def };
-			if (ref !== null) return withDefault({ head: "branch", name: ref[1] });
+			if (ref !== null) return isPlausibleBranch(ref[1]) ? withDefault({ head: "branch", name: ref[1] }) : undefined;
 			if (/^[0-9a-f]{40}$/i.test(head)) return withDefault({ head: "detached", name: head.slice(0, 7) });
 			return undefined;
 		}

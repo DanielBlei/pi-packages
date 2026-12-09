@@ -23,6 +23,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "./modes/prompts.ts";
+import { BASH_SHELL_FACT } from "./prompt-blocks.ts";
 import { MODE_CYCLE, MODES } from "./modes/table.ts";
 import type { ToolHints } from "./rules/types.ts";
 import { skillDirsFromPrompt } from "./bash/outside-reads.ts";
@@ -77,11 +78,11 @@ import { registerCallEvents } from "./keeper/call-events.ts";
 const crossSession: CrossSessionState = { rewriter: null, runSystemPrompt: undefined, runSkillDirs: undefined, parentThinking: undefined };
 
 /**
- * Short hash of the contract and every mode prompt, logged once per session, so runs can be told apart after a
- * prompt edit (also a prompt-cache event).
+ * Short hash of the contract, every mode prompt and the bash-shell fact appended to pi's `<tools>` line, logged
+ * once per session, so runs can be told apart after a prompt edit (also a prompt-cache event).
  */
 const PROMPT_VERSION = sha256(
-	[CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS)].join("\n"),
+	[CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS), BASH_SHELL_FACT].join("\n"),
 ).slice(0, 12);
 
 /** The skill directories named by `prompt`, recomputed only when the prompt text changes. */

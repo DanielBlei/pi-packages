@@ -291,13 +291,12 @@ export function createRemoteAsks({
 			logDecision(pi, "redecide", request.id, call, subject.mode, again);
 			return true;
 		};
-		// the claim reaches the dialog's explanation only: the segments that touch the child's verified scratch read
-		// as they did where the child judged them, so the ask names only the blockers that are real. Verdicts above,
-		// and the recheck, stay on the claim-free subject; an unverified claim is dropped and the dialog reads as today's.
-		const explained: AskSubject = {
-			...subject,
-			scratchDir: acceptedChildScratch(request, { childCwd: subject.cwd, parentCwd: ctx.cwd, ownScratch: ownScratchDir() }),
-		};
+		// the claim reaches the dialog's reasons only: the segments that touch the child's verified scratch read as they
+		// did where the child judged them, so the ask names only the blockers that are real. scratchDir stays undefined,
+		// so the verdicts above, the recheck, the offers and the re-decision after a grant inside ask() all judge as if
+		// the field did not exist; an unverified claim is dropped and the dialog reads as today's.
+		const explainScratchDir = acceptedChildScratch(request, { childCwd: subject.cwd, parentCwd: ctx.cwd, ownScratch: ownScratchDir() });
+		const explained: AskSubject = explainScratchDir === undefined ? subject : { ...subject, explainScratchDir };
 		const verdict = await ask(call, decision, ctx, request.id, explained, recheck);
 		return verdict === undefined ? "allow" : "deny";
 	}

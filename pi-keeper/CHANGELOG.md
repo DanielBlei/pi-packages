@@ -8,8 +8,10 @@
   `Git: branch <branch> (default: <default branch>)` and `Today: <local date> (<local timezone name>)`, e.g.
   `Git: branch feat-x (default: main)` and `Today: 2026-12-08 (Europe/Paris)`, read from `.git` files and the
   clock (no `git` or `date` process; a worktree follows its `gitdir` file and `commondir`, and the walk never
-  crosses the home directory). Both lines join the delivery fingerprint, so the message re-sends only when one
-  of them changes; a session from before this change re-sends once. A locked child gets neither line, and
+  crosses the home directory). Every git file is read capped and only when it is a regular file (a FIFO or a
+  link to a device is never read), and a name git could not have written — a crafted `HEAD`, or a reftable
+  repo's `.invalid` placeholder — means no git line rather than a wrong one. Both lines join the delivery
+  fingerprint, so the message re-sends only when one of them changes; a session from before this change re-sends once. A locked child gets neither line, and
   `modeInstructions: "prompt"` sessions keep their frozen prefix and get none. `scripts/measure_context.py`
   measures what it should save and what it costs: baseline 0.0 whole-purpose branch/date probes per 100 bash
   sessions (parents 2.89 mode deliveries per session, children 1.02 rules deliveries).
@@ -21,15 +23,20 @@
   recorded in the session (`pi-keeper-scratch`, with the session id) and a process that continues the session
   reuses it — after the same on-disk checks that verify a child's scratch claim (a real dir of this user,
   directly under a keeper temp base, no symlink, not group- or world-writable) — so the message is sent once
-  per session again. The dir is also re-checked on every use: one that vanished or stopped passing the checks
-  is dropped and replaced, never trusted again at the same path, so the message re-sends once with the new
-  path and writes to the old one are judged like any path outside scratch (a path another user sits at asks).
+  per session again. The dir is also re-checked on every use, the permission check's own included: one that
+  vanished or stopped passing the checks stops counting as scratch at the next call and is never trusted again
+  at the same path, so writes to it are judged like any path outside scratch (a path another user sits at
+  asks), and the next prompt names a fresh dir with one re-send.
   A fork, whose copied branch carries the old session id, gets a fresh dir (deleting inside
   the own dir is free, so two processes must not share one); a recorded dir that no longer passes the checks
   means one correct resend naming the new dir. Subagent children keep their own per-child dirs and never
-  restore a record. `modeInstructions: "prompt"` sessions also stop changing their frozen prefix per process.
-  Scratch dirs are still never deleted on exit, but a startup sweep now removes this user's `pi-keeper-*`
-  temp dirs (never the analyzer's `pi-keeper-pyan-*`) that no prompt named for 14 days — "used" means a
+  restore a record; a child's dir is named in its system prompt, so it is never replaced (that would change the
+  prompt): a vanished one is made again at the same path, and one that fails the checks keeps its name but
+  loses its scratch privileges. `modeInstructions: "prompt"` sessions also stop changing their frozen prefix per process.
+  Scratch dirs are still never deleted on exit, but a startup sweep (once per process, after startup) now removes
+  this user's scratch dirs — the `pi-keeper-XXXXXX` dirs pi-keeper makes, mode 0700; never the analyzer's
+  `pi-keeper-pyan-*`, a shared `pi-keeper-*` dir an agent made or one that holds a mount point — that no prompt
+  named for 14 days — "used" means a
   prompt named the dir, which refreshes its mtime, so a long-lived session survives. Baseline (30 days,
   `scripts/measure_context.py`, which now splits continued from single-process parents): continued parent
   sessions saw 0.279 mode deliveries per prompt against 0.222 for single-process ones; after a week the two
@@ -39,8 +46,9 @@
   it, although the child itself would have run both unasked. The child now names its scratch dir in the ask, and
   the parent uses it — after checking the claim on disk (an existing `pi-keeper-*` temp dir of this user, no
   symlink, not group- or world-writable, not the parent's own) — to explain the ask: only the segments that really
-  need the user are named. Verdicts are unchanged: what the parent allowed, denied or asked before, it still does,
-  so no claim can widen what runs unasked. A child sends the field only when the parent's heartbeat names it, so a
+  need the user are named. Verdicts are unchanged: what the parent allowed, denied or asked before, it still does —
+  the options the dialog offers and the re-check after a grant picked in it included — so no claim can widen
+  what runs unasked. A child sends the field only when the parent's heartbeat names it, so a
   parent upgraded mid-session never drops requests it cannot read.
 
 ### Changed

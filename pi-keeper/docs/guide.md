@@ -151,8 +151,10 @@ what always asks, and what is denied.
   reads (a tool run there could read config another agent wrote). A session whose project is itself under such
   a dir shares none. This also means one session or agent can change another's
   scratch files: do not approve a script there by its name alone. Scratch dirs
-  nothing named for 14 days are swept at pi's startup, so copy a background
-  child's staged deliverables out of its scratch dir if you want to keep them.
+  nothing named for 14 days are swept at pi's startup (only the `0700`
+  `pi-keeper-XXXXXX` dirs pi-keeper makes, not a shared `pi-keeper-*` dir an
+  agent made), so copy a background child's staged deliverables out of its
+  scratch dir if you want to keep them.
 
 ### Asks once per session
 
