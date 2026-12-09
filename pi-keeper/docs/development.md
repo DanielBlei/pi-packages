@@ -85,6 +85,22 @@ and denies. What is still open is in
 [challenges.md](challenges.md); the rulebook's operator notes — where a rule lives,
 why it fired or did not — in [rulebook.md](rulebook.md).
 
+### Baselines
+
+Numbers the changelog's claims rest on — 30-day windows over this machine's
+sessions; redo each with `--since <date>`:
+
+- `measure_context.py`, before the branch/date lines: 0.0 whole-purpose branch/date probes per 100 bash
+  sessions; 2.89 mode deliveries per parent session, 1.02 rules deliveries per child session.
+- `measure_context.py`, before `pi -c` reused the recorded scratch dir (it splits continued from
+  single-process parents): 0.279 mode deliveries per prompt for continued parents against 0.222 for
+  single-process ones; after the fix the two should match.
+- `measure_cd.py`, before the prompts stated the fresh-shell fact: about half of bash calls opened with
+  `cd` into the session cwd, and the earlier instruction did not move that number.
+- `measure_loops.py` (2026-12-09): 12 runs of 2+ identical calls across 475 sessions — 8 of them
+  `exit_plan_mode` retries — and none with identical results. Runs of 3+ with identical results: 0.00
+  per 100 sessions against a gate of over ~2, so loop detection (ideas item 6) was dropped.
+
 ## Replaying a session
 
 `scripts/replay.ts` re-decides every recorded bash command of a session (and of its direct

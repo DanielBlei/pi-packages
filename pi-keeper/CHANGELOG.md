@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.2 (unreleased)
+## 0.2.2 - 2026-12-09
 
 ### Added
 
@@ -10,40 +10,33 @@
   clock (no `git` or `date` process; a worktree follows its `gitdir` file and `commondir`, and the walk never
   crosses the home directory). Every git file is read capped and only when it is a regular file (a FIFO or a
   link to a device is never read), and a name git could not have written — a crafted `HEAD`, or a reftable
-  repo's `.invalid` placeholder — means no git line rather than a wrong one. Both lines join the delivery
-  fingerprint, so the message re-sends only when one of them changes; a session from before this change re-sends once. A locked child gets neither line, and
-  `modeInstructions: "prompt"` sessions keep their frozen prefix and get none. `scripts/measure_context.py`
-  measures what it should save and what it costs: baseline 0.0 whole-purpose branch/date probes per 100 bash
-  sessions (parents 2.89 mode deliveries per session, children 1.02 rules deliveries).
+  repo's `.invalid` placeholder — means no git line rather than a wrong one. Both lines join the delivery fingerprint, so the message re-sends only when one
+  of them changes; a session from before this change re-sends once. A locked child gets neither line, and
+  `modeInstructions: "prompt"` sessions keep their frozen prefix and get none. What the lines save and what
+  they cost is measured by `scripts/measure_context.py` (baselines in `docs/development.md`; see Development below).
 
 ### Fixed
 
-- Every `pi -c` turn re-sent the whole mode message, although nothing the model needed had changed: each
-  process made a new scratch dir, and the dir's path is part of the message's fingerprint. The dir is now
-  recorded in the session (`pi-keeper-scratch`, with the session id) and a process that continues the session
-  reuses it — after the same on-disk checks that verify a child's scratch claim (a real dir of this user,
-  directly under a keeper temp base, no symlink, not group- or world-writable) — so the message is sent once
-  per session again. The dir is also re-checked on every use, the permission check's own included: one that
-  vanished or stopped passing the checks stops counting as scratch at the next call and is never trusted again
-  at the same path, so writes to it are judged like any path outside scratch (a path another user sits at
-  asks), and the next prompt names a fresh dir with one re-send.
-  A fork, whose copied branch carries the old session id, gets a fresh dir (deleting inside
-  the own dir is free, so two processes must not share one); a recorded dir that no longer passes the checks
-  means one correct resend naming the new dir. Subagent children keep their own per-child dirs and never
-  restore a record; a child's dir is named in its system prompt, so it is never replaced (that would change the
-  prompt): a vanished one is made again at the same path, and one that fails the checks keeps its name but
-  loses its scratch privileges. `modeInstructions: "prompt"` sessions also stop changing their frozen prefix per process.
-  Scratch dirs are still never deleted on exit, but a startup sweep (once per process, after startup) now removes
-  this user's scratch dirs — the `pi-keeper-XXXXXX` dirs pi-keeper makes, mode 0700; never the analyzer's
-  `pi-keeper-pyan-*`, a shared `pi-keeper-*` dir an agent made or one that holds a mount point — that no prompt
-  named for 14 days — "used" means a
-  prompt named the dir, which refreshes its mtime, so a long-lived session survives. Baseline (30 days,
-  `scripts/measure_context.py`, which now splits continued from single-process parents): continued parent
-  sessions saw 0.279 mode deliveries per prompt against 0.222 for single-process ones; after a week the two
-  should match.
-- A background child's relayed ask named blockers that were not real: in a compound command that `cd`s into the
-  child's scratch dir, the dialog counted the `cd` as leaving the working directory and a write there as outside
-  it, although the child itself would have run both unasked. The child now names its scratch dir in the ask, and
+- `pi -c` no longer re-sends the whole mode message every turn. Before, each process made a new scratch
+  dir, and the dir's path is part of the message's fingerprint, so a continuation re-sent everything although
+  nothing the model needed had changed. The dir is now recorded in the session (`pi-keeper-scratch`, with
+  the session id) and a process that continues the session reuses it — after the same on-disk checks that
+  verify a child's scratch claim (a real dir of this user, directly under a keeper temp base, no symlink,
+  not group- or world-writable) — so the message is sent once per session again. The dir is also re-checked
+  on every use, the permission check's own included: one that vanished or stopped passing the checks stops
+  counting as scratch at the next call and is never trusted again at the same path, so writes to it are
+  judged like any path outside scratch (a path another user sits at asks), and the next prompt names a fresh
+  dir with one re-send. A fork gets a fresh dir because
+  it is a new session: the record on its copied branch names the old session's id, which no longer matches
+  (two processes continuing the same session share the recorded dir without conflict). Subagent children
+  keep their own per-child dirs and never restore a record; a child's dir is named in its system prompt, so
+  it is never replaced (that would change the prompt): a vanished one is made again at the same path, and one
+  that fails the checks keeps its name but loses its scratch privileges. `modeInstructions: "prompt"` sessions also
+  stop changing their frozen prefix per process. The baseline that motivated this — mode deliveries per
+  prompt, continued against single-process parents — is in `docs/development.md`.
+- A background child's relayed ask no longer names blockers that were not real. Before, in a compound
+  command that `cd`s into the child's scratch dir, the dialog counted the `cd` as leaving the working
+  directory and a write there as outside it, although the child itself would have run both unasked. The child now names its scratch dir in the ask, and
   the parent uses it — after checking the claim on disk (an existing `pi-keeper-*` temp dir of this user, no
   symlink, not group- or world-writable, not the parent's own) — to explain the ask: only the segments that really
   need the user are named. Verdicts are unchanged: what the parent allowed, denied or asked before, it still does —
@@ -54,11 +47,27 @@
 ### Changed
 
 - The scratch-dir line in the prompts says to name files by absolute path instead of `cd`-ing into the dir.
+- A startup sweep now removes this user's scratch dirs — the `pi-keeper-XXXXXX` dirs pi-keeper makes, mode
+  0700; never the analyzer's `pi-keeper-pyan-*`, a shared `pi-keeper-*` dir an agent made or one that holds a
+  mount point — that no prompt named for 14 days (a prompt naming the dir refreshes its mtime, so a long-lived session
+  survives). Scratch dirs are still never deleted on exit, but everything left in a swept dir is gone after
+  its 14 idle days, a background subagent's staged deliverables included: copy deliverables out of a
+  `/tmp/pi-keeper-*` dir before it idles that long. The sweep runs once per process, after startup.
 - The prompts state a fact instead of an instruction for the working directory: every bash call starts fresh there
   and a `cd` does not carry over — in the contract, in the default child prompt (replacing the "already the project"
   wording) and in the `bash` line of the system prompt's `<tools>` section. The models opened about half of their
-  bash calls with `cd` into the session cwd and the earlier instruction did not move that number; `scripts/measure_cd.py`
-  (read-only, `--since <date>`) measures it. The contract line cap rose from 30 to 40 lines.
+  bash calls with `cd` into the session cwd and the earlier instruction did not move that number.
+- One-time cost of this release: the contract and the `bash` tool line both changed, so the first request after
+  upgrading misses the prompt cache, and every open session re-sends its mode message once.
+
+### Development
+
+- Three read-only measurement scripts re-read past sessions from a checkout
+  (`python3 pi-keeper/scripts/<script>.py --since <date>`, baselines in
+  [docs/development.md](docs/development.md)): `measure_cd.py` — bash calls opening with `cd` into the session
+  cwd; `measure_context.py` — branch/date probes and mode-message deliveries, parents vs children;
+  `measure_loops.py` — runs of consecutive identical tool calls, whose loop-detection gate read 0.00 per
+  100 sessions, so no detector was built. They are what back the claims above.
 
 ## 0.2.1 - 2026-12-03
 
