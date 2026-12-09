@@ -27,6 +27,7 @@ import { canAskParent } from "../remote-relay.ts";
 import { setPreviewTextColor } from "../dialog.ts";
 import { loadConfig, CONFIG_FILE } from "../config.ts";
 import { withdrawGrants, sweepStaleGrants } from "../session-grants.ts";
+import { sweepStaleScratchDirs } from "../bash/paths.ts";
 import { findUiRelay } from "../ui-relay.ts";
 import { logSession } from "../telemetry.ts";
 import { sanitizeForTerminal } from "../preview.ts";
@@ -64,6 +65,7 @@ export interface SessionEventsDeps {
 	callsState: Pick<CallsState, "callNotes">;
 	settingsState: Pick<SettingsState, "config" | "hintsCache">;
 	scratchLine: () => string;
+	restoreScratch: (ctx: ExtensionContext, options: { keepCurrent: boolean }) => void;
 	laneLine: (ctx: ExtensionContext) => string;
 	reviewProject: (ctx: ExtensionContext) => Promise<void>;
 	syncRulebook: (ctx: { cwd: string }) => LoadedRulebook;
@@ -98,6 +100,7 @@ export function registerSessionEvents({
 	callsState,
 	settingsState,
 	scratchLine,
+	restoreScratch,
 	laneLine,
 	reviewProject,
 	syncRulebook,
@@ -302,7 +305,9 @@ export function registerSessionEvents({
 		}
 		settingsState.hintsCache = new Map();
 		callsState.callNotes.clear();
-		scratchState.dir = undefined; // a new session gets a fresh scratch dir (the old one is left on disk)
+		// a fresh scratch dir comes lazily; a continued session may restore the recorded one below
+		scratchState.dir = undefined;
+		scratchState.recorded = undefined;
 		settingsState.config = loadConfig(getAgentDir());
 		setPreviewTextColor(settingsState.config.commandColors);
 		if (ctx.hasUI && settingsState.config.warnings.length > 0)
@@ -331,6 +336,11 @@ export function registerSessionEvents({
 			publicationState.cwd = ctx.cwd;
 			publicationState.published = undefined;
 			crossSession.parentThinking = currentThinkingLevel(ctx);
+			// a continuation of this session reuses its recorded scratch dir; the sweep then runs after the
+			// restore, so a dir at the age boundary is touched by the restore that reuses it, not deleted under it
+			scratchState.sessionId = id;
+			restoreScratch(ctx, { keepCurrent: false });
+			sweepStaleScratchDirs();
 			sweepStaleGrants(getAgentDir());
 			syncGrants();
 		}
@@ -344,6 +354,11 @@ export function registerSessionEvents({
 		// the fired records of the branch we switched to, not the one we left
 		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
 		restoreState(ctx);
+		// the branch we switched to decides the scratch dir: its record when it has one, else the live dir stays
+		if (childMode === undefined) {
+			scratchState.sessionId = ctx.sessionManager.getSessionId();
+			restoreScratch(ctx, { keepCurrent: true });
+		}
 		syncRelay(ctx);
 		if (asksState.server !== undefined) asksState.ctx = ctx; // pi's context goes stale after a switch
 		await reviewProject(ctx);

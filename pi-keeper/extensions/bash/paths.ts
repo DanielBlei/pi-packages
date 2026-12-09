@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readlinkSync, realpathSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readlinkSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
@@ -407,6 +407,95 @@ export function createScratchDir(base = tmpdir()): string {
 	const dir = mkdtempSync(join(base, "pi-keeper-"));
 	chmodSync(dir, 0o700);
 	return dir;
+}
+
+/** The fs the scratch sweep needs, injectable for tests. */
+export interface SweepFs {
+	/** Undefined where the platform has no owners: nothing is swept then. */
+	uid: number | undefined;
+	lstat: (path: string) => { uid: number; mtimeMs: number; isSymbolicLink(): boolean; isDirectory(): boolean };
+	readdir: (path: string) => readonly string[];
+	rm: (path: string, options: { recursive: true; force: true }) => void;
+}
+
+/** Scratch dirs nothing used for this long are swept; most systems clear `/tmp` far sooner. */
+export const SCRATCH_SWEEP_MAX_AGE_DAYS = 14;
+/** A walk past this many entries counts as in use — kept forever, the safe direction. */
+const SWEEP_WALK_CAP = 1000;
+
+/**
+ * Delete this user's `pi-keeper-*` temp dirs (never the analyzer's `pi-keeper-pyan-*`) that nothing used for
+ * `maxAgeDays` days. A dir is in use when it or anything in it changed more recently: a session restores its
+ * dir with a fresh mtime, and every prompt that names it refreshes the mtime again, so "used" means
+ * "prompted within the window". A symlink, another user's dir or a plain file is never touched. Runs at a
+ * parent's `session_start`, after the restore that may just have touched the dir it reused.
+ */
+export function sweepStaleScratchDirs(options: { bases?: readonly string[]; now?: number; maxAgeDays?: number; fs?: SweepFs } = {}): void {
+	const {
+		bases = keeperBases(),
+		now = Date.now(),
+		maxAgeDays = SCRATCH_SWEEP_MAX_AGE_DAYS,
+		fs = { uid: process.getuid?.(), lstat: lstatSync, readdir: readdirSync, rm: rmSync },
+	} = options;
+	if (fs.uid === undefined) return;
+	const cutoff = now - maxAgeDays * 86_400_000;
+	for (const base of bases) {
+		let names: readonly string[];
+		try {
+			names = fs.readdir(base);
+		} catch {
+			continue; // a base that cannot be read holds nothing to sweep
+		}
+		for (const name of names) {
+			if (!name.startsWith("pi-keeper-") || name.startsWith("pi-keeper-pyan-")) continue;
+			const dir = join(base, name);
+			if (isStaleScratchDir(dir, cutoff, fs)) deleteScratchDir(dir, fs);
+		}
+	}
+}
+
+/** True when the dir and nothing in it changed since `cutoff` (lstat only, links never followed, walk capped). */
+function isStaleScratchDir(dir: string, cutoff: number, fs: SweepFs): boolean {
+	let found = false; // the top entry gone already: nothing to delete, not "stale"
+	let budget = SWEEP_WALK_CAP;
+	const stack = [dir];
+	while (stack.length > 0) {
+		const path = stack.pop() as string;
+		let st;
+		try {
+			st = fs.lstat(path);
+		} catch {
+			continue; // gone mid-walk: nothing it would have shown can be newer
+		}
+		found = true;
+		if (--budget < 0) return false; // too many entries to judge: keep it
+		if (st.mtimeMs > cutoff) return false;
+		if (!st.isDirectory() || st.isSymbolicLink()) continue; // a link is never followed; a file has no children
+		let children: readonly string[];
+		try {
+			children = fs.readdir(path);
+		} catch {
+			continue; // unreadable now: a later sweep judges it again
+		}
+		for (const child of children) stack.push(join(path, child));
+	}
+	return found;
+}
+
+/** Delete, but only what is still a real dir of this user (re-checked against a swap since the walk). */
+function deleteScratchDir(dir: string, fs: SweepFs): void {
+	let st;
+	try {
+		st = fs.lstat(dir);
+	} catch {
+		return;
+	}
+	if (st.isSymbolicLink() || !st.isDirectory() || st.uid !== fs.uid) return;
+	try {
+		fs.rm(dir, { recursive: true, force: true });
+	} catch {
+		// a dir that cannot be removed now goes to a later sweep
+	}
 }
 
 /** True when `target` (relative to cwd, `~` expanded) is exactly `file`. */

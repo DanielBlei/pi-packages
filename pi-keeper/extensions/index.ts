@@ -182,6 +182,8 @@ export default function keeperExtension(
 
 	const scratchState: ScratchState = {
 		dir: undefined,
+		recorded: undefined,
+		sessionId: undefined,
 	};
 	const grantState: GrantedState = {
 		grants: new SessionGrants(),
@@ -219,7 +221,7 @@ export default function keeperExtension(
 
 	setPreviewTextColor(settingsState.config.commandColors);
 
-	const { selfSubject, pathContext, scratchLine, evalContext, hintsOf, decide } = createSubjects({
+	const { selfSubject, pathContext, scratchLine, restoreScratch, evalContext, hintsOf, decide } = createSubjects({
 		skillDirsOf,
 		currentSystemPrompt,
 		pi,
@@ -530,6 +532,7 @@ export default function keeperExtension(
 		callsState,
 		settingsState,
 		scratchLine: (...args) => scratchLine(...args),
+		restoreScratch: (...args) => restoreScratch(...args),
 		laneLine: (...args) => laneLine(...args),
 		reviewProject: (...args) => reviewProject(...args),
 		syncRulebook: (...args) => syncRulebook(...args),

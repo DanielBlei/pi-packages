@@ -16,6 +16,21 @@
 
 ### Fixed
 
+- Every `pi -c` turn re-sent the whole mode message, although nothing the model needed had changed: each
+  process made a new scratch dir, and the dir's path is part of the message's fingerprint. The dir is now
+  recorded in the session (`pi-keeper-scratch`, with the session id) and a process that continues the session
+  reuses it — after the same on-disk checks that verify a child's scratch claim (a real dir of this user,
+  directly under a keeper temp base, no symlink, not group- or world-writable) — so the message is sent once
+  per session again. A fork, whose copied branch carries the old session id, gets a fresh dir (deleting inside
+  the own dir is free, so two processes must not share one); a recorded dir that no longer passes the checks
+  means one correct resend naming the new dir. Subagent children keep their own per-child dirs and never
+  restore a record. `modeInstructions: "prompt"` sessions also stop changing their frozen prefix per process.
+  Scratch dirs are still never deleted on exit, but a startup sweep now removes this user's `pi-keeper-*`
+  temp dirs (never the analyzer's `pi-keeper-pyan-*`) that no prompt named for 14 days — "used" means a
+  prompt named the dir, which refreshes its mtime, so a long-lived session survives. Baseline (30 days,
+  `scripts/measure_context.py`, which now splits continued from single-process parents): continued parent
+  sessions saw 0.279 mode deliveries per prompt against 0.222 for single-process ones; after a week the two
+  should match.
 - A background child's relayed ask named blockers that were not real: in a compound command that `cd`s into the
   child's scratch dir, the dialog counted the `cd` as leaving the working directory and a write there as outside
   it, although the child itself would have run both unasked. The child now names its scratch dir in the ask, and

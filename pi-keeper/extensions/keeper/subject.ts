@@ -1,6 +1,7 @@
 /** Who a call is judged as, and the context it is judged in. */
 
 import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { utimesSync } from "node:fs";
 import { LAUNCH_TOOLS } from "../modes/tool-names.ts";
 import type { ChildMode } from "../modes/prompts.ts";
 import { MODES, GLOBAL_RULES } from "../modes/table.ts";
@@ -8,12 +9,12 @@ import { evaluate } from "../rules/evaluate.ts";
 import { type ToolCall, pathOf } from "../rules/calls.ts";
 import { launchNestedCalls, launchNestedHazards } from "../rules/launch.ts";
 import { type EvalContext, type ToolHints, type Decision, SEVERITY } from "../rules/types.ts";
-import { createScratchDir, isSubagentOutputPath } from "../bash/paths.ts";
+import { createScratchDir, isClaimableScratchDir, isSubagentOutputPath } from "../bash/paths.ts";
 import { readGrantDir } from "../bash/outside-reads.ts";
 import type { PathContext } from "../bash/scan.ts";
 import type { ProjectPermissions } from "../project-rules/parse.ts";
 import { findUiRelay } from "../ui-relay.ts";
-import { type AskSubject, describe, type AskUI } from "./shared.ts";
+import { type AskSubject, describe, type AskUI, SCRATCH_ENTRY } from "./shared.ts";
 import { relayUi } from "./pure.ts";
 import type { ModeState, AsksState, ScratchState, GrantedState, CallsState, SettingsState } from "./state.ts";
 import type { ProjectState } from "./shared.ts";
@@ -128,12 +129,70 @@ export function createSubjects({
 				// no scratch dir: scratch rules stay inactive
 			}
 		}
+		recordScratch();
 		return scratchState.dir;
+	}
+
+	/** Write the dir to the session when this branch holds no record for it: the entry is what a continued process restores. */
+	function recordScratch(): void {
+		const dir = scratchState.dir;
+		if (childMode !== undefined || dir === undefined || scratchState.recorded === dir) return;
+		try {
+			pi.appendEntry(SCRATCH_ENTRY, { dir, sessionId: scratchState.sessionId });
+			scratchState.recorded = dir;
+		} catch {
+			// no session to append to: the dir just is not restorable
+		}
+	}
+
+	/** Mark a dir in use for the sweep: its mtime says "prompted recently". */
+	function touchScratch(dir: string): void {
+		try {
+			utimesSync(dir, new Date(), new Date());
+		} catch {
+			// gone or not ours: a write fails visibly, and the next process makes a fresh dir
+		}
+	}
+
+	/**
+	 * Reuse the branch's recorded scratch dir: the newest `pi-keeper-scratch` entry decides, and only when it names
+	 * this session (a fork gets a new id and a fresh dir) and the dir still passes the claim checks. `keepCurrent`
+	 * (a `session_tree` branch switch, mid-process): a branch without a usable record keeps the live dir — churning
+	 * it would strand the model's files — and the next `recordScratch` records it for that branch. At a `session_start`
+	 * a failed restore simply leaves the dir unset: the next prompt makes a fresh one, and the mode message that
+	 * names it is a correct resend.
+	 */
+	function restoreScratch(ctx: ExtensionContext, options: { keepCurrent: boolean }): void {
+		if (childMode !== undefined) return;
+		const entries = ctx.sessionManager.getBranch() as Array<{ type: string; customType?: string; data?: unknown }>;
+		for (let i = entries.length - 1; i >= 0; i--) {
+			const entry = entries[i];
+			if (entry.type !== "custom" || entry.customType !== SCRATCH_ENTRY) continue;
+			const data = entry.data as Partial<{ dir: unknown; sessionId: unknown }> | undefined;
+			const dir = typeof data?.dir === "string" ? data.dir : "";
+			const id = typeof data?.sessionId === "string" ? data.sessionId : undefined;
+			if (dir !== "" && id === scratchState.sessionId && isClaimableScratchDir(dir)) {
+				scratchState.dir = dir;
+				scratchState.recorded = dir;
+				touchScratch(dir);
+			} else if (keepLiveScratch(options)) {
+				scratchState.recorded = undefined;
+			}
+			return; // the newest record decides, usable or not
+		}
+		if (keepLiveScratch(options)) scratchState.recorded = undefined;
+	}
+
+	/** A branch switch keeps the live dir when it still holds, so the model's files stay reachable. */
+	function keepLiveScratch(options: { keepCurrent: boolean }): boolean {
+		return options.keepCurrent && scratchState.dir !== undefined && isClaimableScratchDir(scratchState.dir);
 	}
 
 	function scratchLine(): string {
 		const dir = ensureScratch();
 		if (dir === undefined) return "";
+		// the sweep counts a dir in use when a prompt named it recently: scratchLine runs once per prompt
+		if (childMode === undefined) touchScratch(dir);
 		// a default child whose asks reach no one can write nowhere else: its lane line says to stage deliverables here
 		const stagesHere = childMode === "default" && findUiRelay() === undefined && !asksState.parentAsks;
 		return `Scratch dir: ${dir}\nYou may create and edit files there in any mode (notes, repros, cloned references); name files by absolute path instead of \`cd\`-ing into it.${stagesHere ? "" : " Don't put deliverables there."}`;
@@ -218,5 +277,5 @@ export function createSubjects({
 		return strictest;
 	}
 
-	return { selfSubject, pathContext, scratchLine, evalContext, hintsOf, decide };
+	return { selfSubject, pathContext, scratchLine, restoreScratch, evalContext, hintsOf, decide };
 }

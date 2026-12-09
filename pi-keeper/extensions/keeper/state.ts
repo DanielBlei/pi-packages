@@ -130,6 +130,10 @@ export interface PublicationState {
 export interface ScratchState {
 	/** This session's scratch dir, created on first need and kept after exit; a new session gets a new one. */
 	dir: string | undefined;
+	/** The dir a `pi-keeper-scratch` entry on the current branch already names, so it is appended once. */
+	recorded: string | undefined;
+	/** The current session's id, stamped into the record so a fork (new id, inherited branch) never reuses the dir. */
+	sessionId: string | undefined;
 }
 
 /** The channels to subagents and to the parent. */

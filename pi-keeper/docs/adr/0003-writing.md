@@ -9,8 +9,8 @@
   there (`rm -rf src` runs). The repository counts (a recursive delete outside the current directory still asks), not only the directory pi
   started in: in a monorepo, root files are part of the same work.
 - **Scratch.** Each session gets a scratch dir, writable in every mode, so plan
-  mode has room for notes and repros. Deleting inside it is free. It is never
-  removed, because its files may be wanted.
+  mode has room for notes and repros. Deleting inside it is free. A continued
+  session keeps its dir; a dir nothing used for 14 days is swept at startup.
 - **Temp.** Shared with other programs. What the session creates is its own, so
   it may change and delete it, for as long as it is the same file it made; what
   was already there is not. `jiti` holds pi's

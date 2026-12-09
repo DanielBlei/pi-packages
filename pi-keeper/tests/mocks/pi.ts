@@ -202,6 +202,8 @@ export interface StartOptions {
 	ui?: "tui" | "rpc" | "none";
 	/** Session entries to start from, as when resuming. */
 	entries?: SessionEntry[];
+	/** The session's id; the same id in a second harness is what `pi -c` looks like (a fork differs). */
+	sessionId?: string;
 	/** Result of `pi.exec(command, args)`; the default behaves like a machine without rtk (exit 127). */
 	exec?: (command: string, args: string[]) => { code: number; stdout?: string; stderr?: string } | undefined;
 	/** `pi.getAllTools()` annotations by tool name. */
@@ -402,7 +404,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 	const { sandbox } = options;
 	const entry = options.entry ?? "index";
 	const uiMode = options.ui ?? (entry === "index" ? "tui" : "none");
-	const sessionId = `test-session-${instances + 1}`;
+	const sessionId = options.sessionId ?? `test-session-${instances + 1}`;
 	process.env.PI_CODING_AGENT_DIR = sandbox.agentDir;
 	process.env.TMPDIR = sandbox.tmp;
 	delete process.env.RTK_DISABLED;

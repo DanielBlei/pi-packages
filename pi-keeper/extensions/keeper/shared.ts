@@ -77,6 +77,9 @@ export const FLASH_KEY = "pi-keeper-mode-flash";
 
 export const STATE_ENTRY = "pi-keeper";
 
+/** `customType` of the session's scratch-dir record: `{ dir, sessionId }`, written when the dir is made. */
+export const SCRATCH_ENTRY = "pi-keeper-scratch";
+
 /** Status line showing how many background approvals wait. */
 export const ASKS_STATUS_KEY = "pi-keeper-asks";
 

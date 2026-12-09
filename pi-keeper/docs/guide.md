@@ -1211,7 +1211,7 @@ allow/ask/deny entries, read directories, session grants).
 | Pending background asks, and the "listening" heartbeat | `<agent dir>/pi-keeper/asks/<hash of the session id>/` (mode `0700`) | until answered; denied and removed when the session ends (files of gone children too) or after the timeout plus a minute (at least 15 minutes) |
 | Workflow-command grants | memory | one run |
 | Plans | `~/.pi/agent/plans/` | kept |
-| Scratch dir | `<tmp>/pi-keeper-XXXXXX`, mode `0700` | per session, never deleted (clean `<tmp>/pi-keeper-*` yourself) |
+| Scratch dir | `<tmp>/pi-keeper-XXXXXX`, mode `0700` | per session; a continued session (`pi -c`, `--session`) keeps its dir, a fork gets a new one; nothing that names it for 14 days is swept at startup |
 | Settings (`readOnlyTools`, `subagentsFollowAuto`, `projectExactCommands`, `backgroundAutoFallback`, `backgroundAsks`, `projectCommandApprovals`, `projectReadApprovals`, `backgroundAskTimeoutMs`, `backgroundAskPopup`, `modeInstructions`, `modeFlashSecs`, `commandColors`, `subagentThinking`, `modeStatus`, `modeWorkingRow`, `ccExtensionsPrompt`) | `~/.pi/agent/pi-keeper.json` (`/keeper` writes all of them but `readOnlyTools`, `modeInstructions` and `ccExtensionsPrompt`: you edit the first two by hand, and the pi-cc-extensions dialog writes the last one) | until you edit it; re-read at session start (the two background-ask settings from `/keeper` also apply live) |
 | Exact commands approved for the session | memory | until a new session starts (`/new`, `/resume`, fork) or exit |
 

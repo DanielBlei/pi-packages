@@ -64,6 +64,9 @@ def main() -> int:
         for kind in ("parent", "child")
     }
     delivering_sessions = {"parent": 0, "child": 0}
+    # the continued/single split (parents only): a process writes one `phase: "session"` telemetry
+    # entry at startup, so the count is the number of processes that opened the session (`pi -c`)
+    parents = {"continued": {"sessions": 0, "prompts": 0, "mode_deliveries": 0}, "single": {"sessions": 0, "prompts": 0, "mode_deliveries": 0}}
     examples: dict[str, list[str]] = {"parent": [], "child": []}
 
     files = [
@@ -95,6 +98,12 @@ def main() -> int:
             delivering_sessions[kind] += 1
             counts[kind]["mode_deliveries"] += session.deliveries.get("pi-keeper-mode", 0)
             counts[kind]["rules_deliveries"] += session.deliveries.get("pi-keeper-rules", 0)
+        if kind == "parent":
+            processes = sum(1 for event in session.telemetry if event.get("phase") == "session")
+            bucket = parents["continued" if processes >= 2 else "single"]
+            bucket["sessions"] += 1
+            bucket["prompts"] += len(session.user_messages)
+            bucket["mode_deliveries"] += session.deliveries.get("pi-keeper-mode", 0)
 
     report = {}
     for kind in ("parent", "child"):
@@ -106,6 +115,11 @@ def main() -> int:
             "deliveries_per_delivering_session": (
                 round((c["mode_deliveries"] + c["rules_deliveries"]) / delivering_sessions[kind], 2) if delivering_sessions[kind] else 0
             ),
+        }
+    for kind, p in parents.items():
+        report[f"parent_{kind}"] = {
+            **p,
+            "mode_deliveries_per_prompt": round(p["mode_deliveries"] / p["prompts"], 3) if p["prompts"] else 0,
         }
 
     print(json.dumps(report, indent=2))
