@@ -4,9 +4,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "../mocks/temp.ts";
 import {
 	boundedDiff,
 	DESCRIBE_COMMAND_LIMIT,
@@ -18,7 +18,7 @@ import {
 	type Preview,
 } from "../../extensions/preview.ts";
 
-const CWD = mkdtempSync(join(tmpdir(), "pi-keeper-preview-"));
+const CWD = tempDir("pi-keeper-preview-");
 
 function file(name: string, content: string): string {
 	writeFileSync(join(CWD, name), content);

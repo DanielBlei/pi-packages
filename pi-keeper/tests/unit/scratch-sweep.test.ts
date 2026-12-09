@@ -6,15 +6,15 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tempDir } from "../mocks/temp.ts";
 import { join } from "node:path";
 import { sweepStaleScratchDirs } from "../../extensions/bash/paths.ts";
 
 const DAY = 86_400_000;
 /** A root with the given `pi-keeper-*` dirs and files, all old unless named fresh (a fresh file keeps its dir). */
 function rootWith(fresh: readonly string[] = []): string {
-	const root = mkdtempSync(join(tmpdir(), "sweep-test-"));
+	const root = tempDir("sweep-test-");
 	const old = new Date(Date.now() - 90 * DAY);
 	for (const name of ["pi-keeper-old", "pi-keeper-pyan-old", "not-keeper", ...fresh]) {
 		mkdirSync(join(root, name));
@@ -83,7 +83,7 @@ describe("sweepStaleScratchDirs", () => {
 	});
 
 	it("keeps a dir past the walk cap", () => {
-		const root = mkdtempSync(join(tmpdir(), "sweep-test-"));
+		const root = tempDir("sweep-test-");
 		const dir = join(root, "pi-keeper-huge");
 		const old = new Date(Date.now() - 90 * DAY);
 		mkdirSync(dir);

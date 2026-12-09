@@ -7,8 +7,8 @@
  *
  *   node tests/fixtures/replay/agent-session.ts <outDir>   prints the parent path, writes categories.json
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tempDir } from "../../mocks/temp.ts";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { targetOf } from "../../../extensions/telemetry.ts";
@@ -356,7 +356,7 @@ export function writeAgentSession(outDir: string): AgentSession {
 	put(join(elsewhere, "docs", "intro.txt"), "intro note\nsecond line\n");
 	put(join(elsewhere, "docs", "more.txt"), "more\n");
 
-	const scratch = mkdtempSync(join(tmpdir(), "pi-keeper-"));
+	const scratch = tempDir("pi-keeper-");
 	put(
 		join(scratch, "script.py"),
 		"import json, sys\nfor item in json.load(open(sys.argv[1]))['items']:\n    print(item['id'], item['name'])\n",

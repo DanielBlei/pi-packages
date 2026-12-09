@@ -257,9 +257,9 @@ test("write coverage: rules cover writes only when every target stays in the pro
 
 test("write coverage follows cd and resolves symlinks", () => {
 	const root = mkdtempSync(join(tmpdir(), "pdf-targets-"));
+	const outside = join(realpathSync(root), "..", `${root.split("/").pop()}-outside`);
 	try {
 		const cwd = realpathSync(root);
-		const outside = join(cwd, "..", `${root.split("/").pop()}-outside`);
 		mkdirSync(join(cwd, "sub"));
 		mkdirSync(outside);
 		symlinkSync(outside, join(cwd, "link"));
@@ -287,6 +287,7 @@ test("write coverage follows cd and resolves symlinks", () => {
 		assert.deepEqual(outsideCwdBashWrites("cp a link/b", { cwd }), ["link/b"]); // a symlink out is outside
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true }); // a sibling of root, not inside it
 	}
 });
 

@@ -305,6 +305,8 @@ export interface Harness {
 	widgetOf(key: string): string[] | undefined;
 	/** Every `theme.fg(color, text)` call, in order, so a test can check the color a line was drawn in. */
 	readonly themed: Array<{ color: string; text: string }>;
+	/** The last prompt's composed system prompt (a child names its scratch dir in the forced prompt). */
+	readonly systemPrompt: string;
 	/** What `ctx.ui.getEditorText()` returns. */
 	editorText: string;
 	/** Runs one poll of the background-ask server (its timer is stepped by hand; see StartOptions). */
@@ -821,6 +823,9 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 
 	const api: Harness = {
 		...harness,
+		get systemPrompt() {
+			return harness.systemPrompt;
+		},
 		get branch() {
 			return harness.branch;
 		},

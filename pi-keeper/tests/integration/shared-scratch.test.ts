@@ -28,6 +28,15 @@ after(async () => {
 	for (const h of harnesses) await h.shutdown();
 	restoreBell();
 	for (const sandbox of sandboxes) sandbox.cleanup();
+	// these sessions make their scratch in the real /tmp (realTmp above): remove every dir they named
+	for (const h of harnesses) {
+		for (const block of [...h.modeBlocks()]) {
+			const found = /Scratch dir: (\S+)/.exec(block);
+			if (found) rmSync(found[1], { recursive: true, force: true });
+		}
+		const inPrompt = /Scratch dir: (\S+)/.exec(h.systemPrompt ?? "");
+		if (inPrompt) rmSync(inPrompt[1], { recursive: true, force: true });
+	}
 	rmSync(other, { recursive: true, force: true });
 	rmSync(`${other}-new`, { recursive: true, force: true });
 });

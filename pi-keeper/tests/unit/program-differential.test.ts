@@ -7,8 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tempDir } from "../mocks/temp.ts";
 import { dirname, join } from "node:path";
 import { expandCommand } from "../../extensions/program/entry.ts";
 
@@ -26,8 +26,8 @@ const PREAMBLE = [
 	`cd() { __rec cd "$@"; builtin cd "$@"; }`,
 ].join("\n");
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "pk-program-diff-")));
-const logDir = realpathSync(mkdtempSync(join(tmpdir(), "pk-program-log-")));
+const root = realpathSync(tempDir("pk-program-diff-"));
+const logDir = realpathSync(tempDir("pk-program-log-"));
 const logFile = join(logDir, "log");
 const proj = join(root, "proj");
 const scratch = join(root, "scratch");

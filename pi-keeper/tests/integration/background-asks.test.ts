@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
+import { tempDir } from "../mocks/temp.ts";
 import { HEARTBEAT_STALE_MS, writeHeartbeat } from "../../extensions/ask-heartbeat.ts";
 import {
 	askDirFor,
@@ -144,7 +145,7 @@ const planParent = async (sandbox: Sandbox): Promise<Harness> => {
 	return parent;
 };
 // TMPDIR may sit inside a pi-keeper dir (a session run from one), which hides deeper bases: claim under /tmp itself
-const claimable = (): string => mkdtempSync(join("/tmp", "pi-keeper-"));
+const claimable = (): string => tempDir("pi-keeper-", "/tmp");
 
 describe("an ask is shown to the user in the parent", () => {
 	it("opens a dialog titled with the child's label and the call; Yes replies allow", async () => {

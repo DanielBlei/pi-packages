@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { tempDir } from "../mocks/temp.ts";
 import { join } from "node:path";
 import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
 import { evaluate } from "../../extensions/rules/evaluate.ts";
@@ -81,7 +82,7 @@ test("the cwd's own repository is this project for running; node -e writes ask o
 });
 
 test("a loop that removes inside the scratch dir runs; one that leaves it asks", () => {
-	const scratch = mkdtempSync(join(tmpdir(), "pi-keeper-holes-"));
+	const scratch = tempDir("pi-keeper-holes-");
 	const extra = { scratchDir: scratch };
 	runs([`cd ${scratch} && for n in 1 2; do rm -rf cw$n; cp -r cw cw$n; done`], extra);
 	asks(

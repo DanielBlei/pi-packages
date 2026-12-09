@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { tempDir } from "../mocks/temp.ts";
 import { join } from "node:path";
 import { test } from "node:test";
 import { MODES, GLOBAL_RULES, type ModeName } from "../../extensions/modes/table.ts";
@@ -8,7 +9,7 @@ import { evaluate } from "../../extensions/rules/evaluate.ts";
 import { pathOf } from "../../extensions/rules/calls.ts";
 import type { EvalContext } from "../../extensions/rules/types.ts";
 
-const cwd = mkdtempSync(join(tmpdir(), "pk-tool-paths-"));
+const cwd = tempDir("pk-tool-paths-");
 const ctx: EvalContext = { cwd, remembered: [], agentDir: join(homedir(), ".pi", "agent") };
 const judge = (mode: ModeName, toolName: string, path: string) =>
 	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName, input: { path } }, ctx).action;

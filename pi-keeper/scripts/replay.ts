@@ -17,7 +17,7 @@
  * repository is refused. Terminal output never prints more than one line per command-derived text.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -911,20 +911,24 @@ async function compareCommand(args: string[], opts: Map<string, string>): Promis
 	const env = { scratch, cwd };
 	let guards = 0;
 	const failures: string[] = [];
-	for (const entry of fixture.ENTRIES.filter((e) => e.guard !== undefined)) {
-		for (const mode of entry.guard === true ? (Object.keys(apiNew.MODES) as ModeName[]) : (entry.guard ?? [])) {
-			guards++;
-			const verdict = (api: typeof apiNew) => {
-				try {
-					return fixture.judge(entry, mode, api, env).action;
-				} catch (error) {
-					return `error(${(error as Error).message.split("\n")[0]})`;
-				}
-			};
-			const [before, after] = [verdict(apiOld), verdict(apiNew)];
-			const loosened = (after === "allow" && before !== "allow") || (before === "deny" && after === "ask");
-			if (loosened) failures.push(`${entry.id} [${mode}]: ${before} -> ${after}`);
+	try {
+		for (const entry of fixture.ENTRIES.filter((e) => e.guard !== undefined)) {
+			for (const mode of entry.guard === true ? (Object.keys(apiNew.MODES) as ModeName[]) : (entry.guard ?? [])) {
+				guards++;
+				const verdict = (api: typeof apiNew) => {
+					try {
+						return fixture.judge(entry, mode, api, env).action;
+					} catch (error) {
+						return `error(${(error as Error).message.split("\n")[0]})`;
+					}
+				};
+				const [before, after] = [verdict(apiOld), verdict(apiNew)];
+				const loosened = (after === "allow" && before !== "allow") || (before === "deny" && after === "ask");
+				if (loosened) failures.push(`${entry.id} [${mode}]: ${before} -> ${after}`);
+			}
 		}
+	} finally {
+		rmSync(scratch, { recursive: true, force: true });
 	}
 	console.log(`${guards} guard check(s); ${failures.length} loosened`);
 	for (const line of failures) console.log(`  GUARD FAIL ${line}`);

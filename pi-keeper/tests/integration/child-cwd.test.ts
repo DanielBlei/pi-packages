@@ -10,6 +10,7 @@ import { after, afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { tempDir } from "../mocks/temp.ts";
 import { join } from "node:path";
 import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
@@ -47,7 +48,7 @@ afterEach(() => {
 });
 
 describe("childCwdProblem", () => {
-	const base = mkdtempSync(join(process.env.TMPDIR ?? "/tmp", "child-cwd-"));
+	const base = tempDir("child-cwd-", process.env.TMPDIR ?? "/tmp");
 	const home = join(base, "home", "me");
 	const repo = join(home, "code", "repo");
 	const sub = join(repo, "pkg");
@@ -92,7 +93,7 @@ describe("childCwdProblem", () => {
 	});
 
 	it("a home directory that is itself a git repository (dotfiles) is no project: only the parent's cwd is accepted", () => {
-		const dotfiles = mkdtempSync(join(process.env.TMPDIR ?? "/tmp", "child-cwd-home-"));
+		const dotfiles = tempDir("child-cwd-home-", process.env.TMPDIR ?? "/tmp");
 		const home = join(dotfiles, "home");
 		const proj = join(home, "proj");
 		for (const dir of [join(home, ".git"), join(home, "Documents"), join(proj, "sub")]) mkdirSync(dir, { recursive: true });

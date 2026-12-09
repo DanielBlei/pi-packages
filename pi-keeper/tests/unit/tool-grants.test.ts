@@ -14,8 +14,8 @@ import { saveRules } from "../../extensions/project-rules/store.ts";
 import { toolGrantLabel, projectToolGrantLabel, dialogOptions } from "../../extensions/options.ts";
 import { UNLISTABLE_TOOLS } from "../../extensions/config.ts";
 import { SessionGrants } from "../../extensions/session-grant-store.ts";
-import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync } from "node:fs";
+import { tempDir } from "../mocks/temp.ts";
 import { join } from "node:path";
 
 const key = (tool: string, input: unknown = {}): string | undefined => toolCallKey(tool, input)?.key;
@@ -279,7 +279,7 @@ describe("project rules", () => {
 	});
 
 	it("saveRules writes an allow entry and refuses a bad one", () => {
-		const dir = mkdtempSync(join(tmpdir(), "tool-rules-"));
+		const dir = tempDir("tool-rules-");
 		mkdirSync(join(dir, ".git"));
 		const agent = join(dir, "agent");
 		saveRules(dir, agent, "allow", ["Mcp(docs/search)"]);
