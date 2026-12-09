@@ -150,7 +150,9 @@ what always asks, and what is denied.
   git, and `cd` into a dir that is not the session's own followed by more than
   reads (a tool run there could read config another agent wrote). A session whose project is itself under such
   a dir shares none. This also means one session or agent can change another's
-  scratch files: do not approve a script there by its name alone.
+  scratch files: do not approve a script there by its name alone. Scratch dirs
+  nothing named for 14 days are swept at pi's startup, so copy a background
+  child's staged deliverables out of its scratch dir if you want to keep them.
 
 ### Asks once per session
 
