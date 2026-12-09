@@ -1,6 +1,6 @@
 {
 	"name": "pi-shell-highlight",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Shell command highlighting for pi's permission dialogs, used by pi-keeper: command names stand out and heredocs get their own language colors.",
 	"license": "Apache-2.0",
 	"author": "Daniel Blei",
