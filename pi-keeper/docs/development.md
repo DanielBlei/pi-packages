@@ -77,6 +77,7 @@ python3 scripts/aggregate_failures.py ~/.pi/agent/sessions      # failures acros
 python3 scripts/aggregate_failures.py --latest 20               # …or the 20 newest
 python3 scripts/measure_cd.py [--since 2026-11-08]              # bash calls opening with `cd`, parent vs child
 python3 scripts/measure_context.py [--since 2026-11-08]         # branch/date-probe bash calls and mode-message deliveries, parent vs child
+python3 scripts/measure_loops.py [--since 2026-11-08]           # runs of consecutive identical tool calls (same tool, same input), by length/result/ender, plus the loop-detection gate number, parent vs child
 ```
 
 `--stats` aggregates per model: asks by matcher, approval rate, plan outcomes
