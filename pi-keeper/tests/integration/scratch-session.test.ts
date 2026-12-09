@@ -10,7 +10,7 @@ import { type Harness, startPi, type SessionEntry, scratchOf } from "../mocks/pi
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { sandboxed } from "../mocks/flows.ts";
+import { sandboxed, PERMISSION } from "../mocks/flows.ts";
 
 const SID = "continued-session";
 
@@ -161,5 +161,89 @@ describe("the session scratch dir", () => {
 		assert.ok(found, "the child names its own scratch dir");
 		assert.notEqual(found[1], parentDir);
 		assert.equal(records(child).length, count, "the child records nothing");
+	});
+});
+
+describe("a scratch dir that vanishes mid-session", () => {
+	const sb = sandboxed();
+	let h: Harness;
+
+	before(async () => {
+		h = await startPi({ sandbox: sb, sessionId: "vanishing" });
+		await h.session();
+		await h.prompt("hi");
+	});
+
+	it("a dir that still passes the checks is kept: no resend, no new record", async () => {
+		const dir = scratchOf(h);
+		const messages = h.modeBlocks().length;
+		const count = records(h).length;
+		await h.prompt("again");
+		assert.equal(scratchOf(h), dir);
+		assert.equal(h.modeBlocks().length, messages, "no resend");
+		assert.equal(records(h).length, count);
+	});
+
+	it("a deleted dir is replaced: one resend, a fresh record, and the old path loses its own-dir privileges", async () => {
+		const old = scratchOf(h);
+		const messages = h.modeBlocks().length;
+		const count = records(h).length;
+		rmSync(old, { recursive: true, force: true });
+		await h.prompt("again");
+		const fresh = scratchOf(h);
+		assert.notEqual(fresh, old);
+		assert.equal(h.modeBlocks().length, messages + 1, "exactly one resend");
+		assert.equal(records(h).length, count + 1, "the fresh dir is recorded");
+		assert.equal(records(h).at(-1)?.dir, fresh);
+		// creating under a missing pi-keeper-* name stays allowed (the shared-temp rule: the dir it
+		// makes is this user's); what the drop revokes is the own-dir treatment of the old path
+		assert.equal((await h.tool("write", { path: join(old, "f"), content: "x" })).blocked, false);
+		// removals run unasked in the own dir only: in the old path they ask again
+		h.answer(PERMISSION, "No");
+		assert.equal((await h.tool("bash", { command: `rm ${join(old, "f")}` })).blocked, true, "rm in the old path asks");
+		assert.equal((await h.tool("bash", { command: `rm ${join(fresh, "f")}` })).blocked, false, "rm in the fresh dir runs");
+	});
+
+	for (const [name, tamper] of [
+		[
+			"replaced by a symlink",
+			(dir: string, target: string) => {
+				rmSync(dir, { recursive: true, force: true });
+				symlinkSync(target, dir);
+			},
+		],
+		[
+			"replaced by a group-writable dir",
+			(dir: string) => {
+				rmSync(dir, { recursive: true, force: true });
+				mkdirSync(dir, { recursive: true });
+				chmodSync(dir, 0o770);
+			},
+		],
+	] as const) {
+		it(`a dir ${name} is dropped, and a write to it asks`, async () => {
+			const old = scratchOf(h);
+			const messages = h.modeBlocks().length;
+			const count = records(h).length;
+			tamper(old, join(sb.tmp, "vanish-target"));
+			await h.prompt("again");
+			const fresh = scratchOf(h);
+			assert.notEqual(fresh, old);
+			assert.equal(h.modeBlocks().length, messages + 1, "exactly one resend");
+			assert.equal(records(h).length, count + 1, "the fresh dir is recorded");
+			h.answer(PERMISSION, "No");
+			assert.equal((await h.tool("write", { path: join(old, "f"), content: "x" })).blocked, true, "a write to the old path asks");
+		});
+	}
+
+	it("a child's own dir is re-checked too", async () => {
+		const child = await startPi({ sandbox: sb, entry: "child-default", ui: "none" });
+		await child.session();
+		const first = /Scratch dir: (\S+)/.exec((await child.prompt("hi")).systemPrompt)?.[1];
+		assert.ok(first);
+		rmSync(first, { recursive: true, force: true });
+		const second = /Scratch dir: (\S+)/.exec((await child.prompt("hi again")).systemPrompt)?.[1];
+		assert.ok(second);
+		assert.notEqual(second, first, "the child gets a fresh dir");
 	});
 });

@@ -128,7 +128,7 @@ export interface PublicationState {
 	cwd: string | undefined;
 }
 export interface ScratchState {
-	/** This session's scratch dir, created on first need and kept after exit; a new session gets a new one. */
+	/** This session's scratch dir, created on first need and re-checked on every use (a dir that fails the claim checks is replaced); kept after exit, and a continuation restores it from the session record. */
 	dir: string | undefined;
 	/** The dir a `pi-keeper-scratch` entry on the current branch already names, so it is appended once. */
 	recorded: string | undefined;

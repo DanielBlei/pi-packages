@@ -120,8 +120,19 @@ export function createSubjects({
 		};
 	}
 
-	/** The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. */
+	/**
+	 * The session scratch dir (0700 under the OS temp dir), created lazily; undefined if it can't be. Re-checked on
+	 * every use: a dir that vanished or stopped passing the claim checks is dropped and replaced, never trusted
+	 * again — the path is known from the mode message, the write tools re-create missing parents, and a shared
+	 * machine can put anything at a known temp path (another user's dir fails the uid check, a loosened one the
+	 * group-write check). The replacement changes the scratch line, so the mode message re-sends once with the
+	 * new path, and writes to the old path are judged like any path outside scratch.
+	 */
 	function ensureScratch(): string | undefined {
+		if (scratchState.dir !== undefined && !isClaimableScratchDir(scratchState.dir)) {
+			scratchState.dir = undefined;
+			scratchState.recorded = undefined;
+		}
 		if (scratchState.dir === undefined) {
 			try {
 				scratchState.dir = createScratchDir();

@@ -21,7 +21,10 @@
   recorded in the session (`pi-keeper-scratch`, with the session id) and a process that continues the session
   reuses it — after the same on-disk checks that verify a child's scratch claim (a real dir of this user,
   directly under a keeper temp base, no symlink, not group- or world-writable) — so the message is sent once
-  per session again. A fork, whose copied branch carries the old session id, gets a fresh dir (deleting inside
+  per session again. The dir is also re-checked on every use: one that vanished or stopped passing the checks
+  is dropped and replaced, never trusted again at the same path, so the message re-sends once with the new
+  path and writes to the old one are judged like any path outside scratch (a path another user sits at asks).
+  A fork, whose copied branch carries the old session id, gets a fresh dir (deleting inside
   the own dir is free, so two processes must not share one); a recorded dir that no longer passes the checks
   means one correct resend naming the new dir. Subagent children keep their own per-child dirs and never
   restore a record. `modeInstructions: "prompt"` sessions also stop changing their frozen prefix per process.
