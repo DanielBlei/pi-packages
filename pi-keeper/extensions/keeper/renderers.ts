@@ -16,7 +16,8 @@ export function registerRenderers({ pi, callsState }: RenderersDeps) {
 		inner!: Component;
 		toolCallId = "";
 		dim: (text: string) => string = (text) => text;
-		render(width: number): string[] {
+		// pi-tui's own return type (string[] before 1.8, readonly string[] since), so it typechecks against either
+		render(width: number): ReturnType<Component["render"]> {
 			const lines = this.inner.render(width);
 			const note = callsState.callNotes.get(this.toolCallId);
 			return note === undefined ? lines : [...lines, truncateToWidth(this.dim(`  ${note}`), width)];

@@ -248,6 +248,17 @@ test("a python assignment target is colored, because the grammar leaves it plain
 	assert.doesNotMatch(shown[4] ?? "", /⟦v⟧/, "a call argument is not an assignment");
 });
 
+test("markAssignments reads a reset to the default color as no color (pi 1.8+ wraps plain runs in it)", () => {
+	// pi 1.8's highlightCode for `rows = [1]`: the plain run is wrapped in \x1b[39m, the number colored
+	const wrapped = "\x1b[39mrows = [\x1b[39m\x1b[38;5;5m1\x1b[39m\x1b[39m]\x1b[39m";
+	assert.match(markAssignments(wrapped, style), /⟦v⟧rows⟦\/⟧/);
+	assert.equal(stripAll(markAssignments(wrapped, style)), "rows = [1]");
+	for (const reset of ["\x1b[0m", "\x1b[m"]) assert.match(markAssignments(`${reset}rows = 1`, style), /⟦v⟧rows⟦\/⟧/, JSON.stringify(reset));
+	// a real color before the name still means the grammar colored it
+	const colored = "\x1b[39m\x1b[38;5;5mrow\x1b[39m = 1";
+	assert.equal(markAssignments(colored, style), colored);
+});
+
 test("markAssignments does nothing without a variable style, and never touches a colored name", () => {
 	const plainStyle: CommandStyle = { command: (text) => text, plain: (text) => text };
 	assert.equal(markAssignments("rows = [1]", plainStyle), "rows = [1]");

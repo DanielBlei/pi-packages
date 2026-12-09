@@ -405,6 +405,9 @@ function paintCommandWord(word: string, style: CommandStyle): string {
 /** Languages whose grammar leaves an assignment target plain, so `markAssignments` adds it. */
 const ASSIGNMENT_LANGUAGES: ReadonlySet<string> = new Set(["python", "ruby", "perl"]);
 
+/** SGR parameters that only reset the color (default foreground, or a full reset): text after them is uncolored. */
+const DEFAULT_COLOR_PARAMS: ReadonlySet<string> = new Set(["", "0", "39"]);
+
 /** `name = value`, `name: int = value`, at the start of a line (indentation allowed). */
 const ASSIGNMENT = /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*(?::[^=]*)?)=(?!=)/;
 
@@ -432,7 +435,9 @@ export function markAssignments(line: string, style: CommandStyle): string {
 		if (line[i] === "\x1b" && line[i + 1] === "[") {
 			const sequenceEnd = line.indexOf("m", i);
 			if (sequenceEnd === -1) return line;
-			if (from === -1 && visible < end) return line; // already colored by the grammar
+			// a reset to the default color is no color: pi 1.8+ wraps every plain run in `\x1b[39m`
+			const isReset = DEFAULT_COLOR_PARAMS.has(line.slice(i + 2, sequenceEnd));
+			if (!isReset && from === -1 && visible < end) return line; // already colored by the grammar
 			i = sequenceEnd;
 			continue;
 		}

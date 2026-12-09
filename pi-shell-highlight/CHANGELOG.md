@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Assignment targets in a Python, Ruby or Perl heredoc (`rows` in `rows = [1, 2]`) are colored again on
+  pi 1.8 and later. pi's highlighter now wraps plain text in a reset to the default color, which was read as
+  "the grammar already colored this name".
+
 ## 0.1.0 - 2026-11-17
 
 First public release.
