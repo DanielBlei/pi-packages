@@ -1,0 +1,72 @@
+/** What counts as evidence for an `unless-ran` rule and what counts as an edit (docs/adr/0010-rulebook.md). */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { RAN_ENTRY, bashEdits, evidenceSince, provesClaim, ranFromBranch, type RanRecord } from "../../extensions/rulebook-evidence.ts";
+
+const TESTS = /\b(pytest|npm (run )?test|make (check|test))\b/;
+
+// RB-4
+test("a test command proves the claim only when its exit code is the command's", () => {
+	for (const command of [
+		"npm test",
+		"cd pkg && npm test",
+		"npm run build; npm test",
+		"rtk npm test",
+		"npm test && echo done",
+		"pytest -q tests/",
+	])
+		assert.equal(provesClaim(command, TESTS), true, command);
+	for (const command of [
+		"npm test | tail -20",
+		"npm test 2>&1 | tail",
+		"npm test || true",
+		"npm test; echo done",
+		"false || npm test",
+		"npm test &",
+		"echo npm test is next",
+		"ls",
+		"x=$(npm test)",
+	])
+		assert.equal(provesClaim(command, TESTS), false, command);
+});
+
+// RB-5
+test("an edit: a redirect to a file or sed -i; /dev/null and plain commands are not", () => {
+	for (const command of [
+		"echo x > notes.txt",
+		"printf a >> log",
+		"sed -i 's/a/b/' f.ts",
+		"sed --in-place=.bak s/a/b/ f",
+		"cat > f.ts <<'EOF'\nx\nEOF",
+	])
+		assert.equal(bashEdits(command), true, command);
+	for (const command of ["npm test", "npm test > /dev/null 2>&1", "grep x f 2>/dev/null", "sed 's/a/b/' f", "ls -la", "echo hi >&2"])
+		assert.equal(bashEdits(command), false, command);
+});
+
+// RB-3, RB-5
+test("evidence must follow the last edit and must have succeeded", () => {
+	const run = (command: string, ok = true): RanRecord => ({ command, ok, edit: bashEdits(command) });
+	const edit: RanRecord = { ok: true, edit: true };
+	assert.equal(evidenceSince([edit, run("npm test")], TESTS), true);
+	assert.equal(evidenceSince([run("npm test"), edit], TESTS), false, "an edit after the test");
+	assert.equal(evidenceSince([edit, run("npm test", false)], TESTS), false, "the test failed");
+	assert.equal(evidenceSince([edit, run("npm test"), run("sed -i s/a/b/ f")], TESTS), false, "sed -i after the test is an edit");
+	assert.equal(evidenceSince([run("npm test")], TESTS), true, "no edit at all: the test counts");
+	assert.equal(evidenceSince([], TESTS), false);
+	assert.equal(evidenceSince([edit, { ok: true, edit: false }], TESTS), false, "a run with no command is not evidence");
+});
+
+test("ran records are read from the branch; bad payloads are ignored", () => {
+	const branch = [
+		{ type: "custom", customType: RAN_ENTRY, data: { command: "npm test", ok: true, edit: false } },
+		{ type: "custom", customType: RAN_ENTRY, data: { ok: true, edit: true } },
+		{ type: "custom", customType: RAN_ENTRY, data: { ok: "yes" } },
+		{ type: "custom", customType: "other", data: { command: "npm test", ok: true, edit: false } },
+	];
+	assert.deepEqual(ranFromBranch(branch), [
+		{ command: "npm test", ok: true, edit: false },
+		{ ok: true, edit: true },
+	]);
+});

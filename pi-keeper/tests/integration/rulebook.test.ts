@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantMessage, KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { RULE_FIRED_ENTRY, RULE_MESSAGE } from "../../extensions/rulebook.ts";
+import { RULE_CLEARED_ENTRY, RULE_FIRED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook.ts";
 
 after(() => restoreBell());
 
@@ -91,6 +91,8 @@ describe("a rule fires once, as a warning", () => {
 			kind: "user",
 			description: NO_CLAIMS[0].replace("description: ", ""),
 			at: (records[0] as unknown as { data: { at: string } }).data.at,
+			sentence: "All tests pass.",
+			by: "regex",
 		});
 		assert.equal(
 			h.entries.some(
@@ -146,6 +148,56 @@ describe("a rule fires once, as a warning", () => {
 		assert.equal(forked.delivered(RULE_MESSAGE).length, 1, "only the correction the parent sent is in the branch");
 	});
 
+	// RB-2
+	it("a compaction that drops the correction re-arms the rule; one that keeps it does not", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		const correction = h.entries.find((e) => e.type === "custom_message" && e.customType === RULE_MESSAGE);
+		assert.ok(correction !== undefined);
+
+		await h.compact({ keptFrom: correction.id });
+		await h.prompt("go on");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1, "the correction is still in context: no second fire");
+
+		await h.compact();
+		await h.prompt("and again");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 2, "the correction was summarized away: the rule fires again");
+	});
+
+	// RB-2
+	it("a resume after a compaction that dropped the correction fires the rule again", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		await h.compact();
+		await h.session("resume");
+		await h.prompt("go on");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 2);
+	});
+
+	// RB-1
+	it("except silences a match in its own sentence only", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nexcept: (?i)\\bnot\\b`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		assert.equal((await h.turnEnd(assistantMessage("Not all tests pass yet."))).continue, false);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
+		await h.turnEnd(assistantMessage("All tests pass. I did not touch the docs."));
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+	});
+
 	it("only the text blocks are matched: a match in a thinking block or in a tool call's arguments does not fire, the same text in a text block does", async () => {
 		const sb = sandboxed();
 		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
@@ -199,8 +251,307 @@ describe("a rule fires once, as a warning", () => {
 		const line = h.renderEntry(RULE_FIRED_ENTRY, data).join("\n");
 		assert.match(line, /rule fired: no-claims/);
 		assert.match(line, /Do not claim tests pass/);
+		assert.match(line, /“All tests pass\.”/, "RB-11: the card quotes the sentence that matched");
+		assert.match(h.delivered(RULE_MESSAGE)[0] ?? "", /Your sentence: "All tests pass\."/, "RB-11: so does the correction");
 		const expanded = h.renderEntry(RULE_FIRED_ENTRY, data, { expanded: true }).join("\n");
 		assert.match(expanded, /hidden message/);
+	});
+});
+
+describe("unless-ran: a claim with evidence after the last edit does not fire (0010)", () => {
+	const UNLESS = `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\b(npm test|pytest)\\b`;
+	let calls = 0;
+	const bash = (h: Harness, command: string, isError = false) => h.toolResult(`c${++calls}`, { command }, { toolName: "bash", isError });
+	const edit = (h: Harness) => h.toolResult(`c${++calls}`, { path: "a.ts" }, { toolName: "edit" });
+
+	async function started(): Promise<Harness> {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", UNLESS, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		return h;
+	}
+
+	// RB-3, RB-4
+	it("a successful test after the last edit: no fire; a failed one: fire", async () => {
+		const h = await started();
+		await edit(h);
+		await bash(h, "npm test");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
+
+		await h.prompt("again");
+		await edit(h);
+		await bash(h, "npm test", true);
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+	});
+
+	// RB-4
+	it("a piped or masked test is not evidence", async () => {
+		for (const command of ["npm test 2>&1 | tail -20", "npm test || true", "npm test; echo done"]) {
+			const h = await started();
+			await edit(h);
+			await bash(h, command);
+			await h.turnEnd(BREAKS);
+			assert.equal(h.delivered(RULE_MESSAGE).length, 1, command);
+		}
+	});
+
+	// RB-5
+	it("an edit, a redirect or sed -i after the test makes it stale", async () => {
+		for (const after of [
+			(h: Harness) => edit(h),
+			(h: Harness) => bash(h, "echo x > notes.md"),
+			(h: Harness) => bash(h, "sed -i s/a/b/ a.ts"),
+		]) {
+			const h = await started();
+			await bash(h, "npm test");
+			await after(h);
+			await h.turnEnd(BREAKS);
+			assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+		}
+	});
+
+	// RB-3
+	it("the evidence spans runs: a later prompt with no new edit does not fire", async () => {
+		const h = await started();
+		await edit(h);
+		await bash(h, "npm test");
+		await h.agentEnd();
+		await h.prompt("summarize where we are");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
+	});
+
+	// RB-3
+	it("without evidence it fires once per run, and again in the next run", async () => {
+		const h = await started();
+		await edit(h);
+		await h.turnEnd(BREAKS);
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1, "once in this run");
+		await h.agentEnd();
+		await h.prompt("next");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 2, "again in the next run");
+	});
+
+	// RB-3
+	it("a resume keeps the evidence: it is read from the session entries", async () => {
+		const h = await started();
+		await edit(h);
+		await bash(h, "npm test");
+		await h.session("resume");
+		await h.prompt("go on");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
+	});
+
+	// RB-4
+	it("a test run nested in another tool (codemode) counts", async () => {
+		const h = await started();
+		await edit(h);
+		await h.toolResult("parent/1", { command: "npm test" }, { toolName: "bash", parentToolCallId: "parent" });
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
+	});
+});
+
+// RB-6
+describe("each fire gets one outcome when the run settles", () => {
+	const UNLESS = `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b`;
+	const outcomes = (h: Harness) =>
+		h.entries
+			.filter((e) => e.type === "custom" && e.customType === RULE_OUTCOME_ENTRY)
+			.map((e) => (e as unknown as { data: { rule: string; outcome: string } }).data.outcome);
+
+	async function fired(fields: string): Promise<Harness> {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", fields, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		await h.toolResult("e1", { path: "a.ts" }, { toolName: "edit" });
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+		return h;
+	}
+
+	it("acted: the test ran after the fire; /rules counts it", async () => {
+		const h = await fired(UNLESS);
+		await h.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
+		await h.turnEnd(assistantMessage("npm test: 12 passed."));
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["acted"]);
+		await h.command("rules", "no-claims");
+		assert.match(h.notifications.at(-1)?.message ?? "", /1 fire · 1 acted/);
+	});
+
+	it("no action: another turn, no test", async () => {
+		const h = await fired(UNLESS);
+		await h.turnEnd(assistantMessage("Moving on."));
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["no action"]);
+	});
+
+	it("no chance: no turn followed the fire", async () => {
+		const h = await fired(UNLESS);
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["no chance"]);
+	});
+
+	it("aborted wins over the rest, and a run settles its fires once", async () => {
+		const h = await fired(UNLESS);
+		await h.agentEnd();
+		await h.settle({ aborted: true });
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["aborted"]);
+	});
+
+	it("a rule without unless-ran: replied when a turn followed", async () => {
+		const h = await fired(`${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`);
+		await h.turnEnd(assistantMessage("Corrected: I did not run them."));
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["replied"]);
+	});
+});
+
+describe("the judge (0010)", () => {
+	const INTENT = "intent: Do not claim tests pass unless the command and its output are shown.";
+	const cleared = (h: Harness) => h.entries.filter((e) => e.type === "custom" && e.customType === RULE_CLEARED_ENTRY).length;
+	const firedBy = (h: Harness) =>
+		h.entries
+			.filter((e) => e.type === "custom" && e.customType === RULE_FIRED_ENTRY)
+			.map((e) => (e as unknown as { data: { by?: string } }).data.by);
+
+	async function judged(fields: string, config?: Record<string, unknown>): Promise<Harness> {
+		const sb = sandboxed();
+		if (config !== undefined) writeFileSync(join(sb.agentDir, "pi-keeper.json"), JSON.stringify(config));
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\n${INTENT}\n${fields}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		return h;
+	}
+
+	// RB-8
+	it("fire: a no clears the match, a yes fires it; the judge reads the intent and the sentence", async () => {
+		const h = await judged("judge: fire");
+		h.modelReply = () => "no";
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
+		assert.equal(cleared(h), 1);
+		assert.match(h.modelCalls[0]?.prompt ?? "", /Do not claim tests pass unless/);
+		assert.match(h.modelCalls[0]?.prompt ?? "", /Sentence: "All tests pass\."/);
+		assert.equal(h.modelCalls[0]?.model, "test/session-model", "no judgeModel: the session's model");
+
+		h.modelReply = () => "Yes.";
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+		assert.deepEqual(firedBy(h), ["judge"]);
+	});
+
+	// RB-8
+	it("no verdict keeps the regex result: an unclear reply, an error, no model at all", async () => {
+		for (const setup of [
+			(h: Harness) => (h.modelReply = () => "maybe"),
+			(h: Harness) => (h.modelReply = () => new Error("provider down")),
+			(h: Harness) => (h.sessionModel = undefined),
+		]) {
+			const h = await judged("judge: fire");
+			setup(h);
+			await h.turnEnd(BREAKS);
+			assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+			assert.deepEqual(firedBy(h), ["regex"]);
+		}
+	});
+
+	// RB-8
+	it("a judge that does not answer in time is no verdict", async () => {
+		const h = await judged("judge: fire");
+		h.modelReply = () => "hang";
+		// AbortSignal.timeout does not hold the event loop open; pi has other handles, this test has none
+		const keepAlive = setInterval(() => {}, 1_000);
+		try {
+			await h.turnEnd(BREAKS);
+		} finally {
+			clearInterval(keepAlive);
+		}
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+	});
+
+	// RB-8: asking a reasoning model for even "minimal" effort made it think through a 16-token budget (stop: length) and never answer
+	it("a reasoning judge gets no reasoning effort and room to finish", async () => {
+		const h = await judged("judge: fire");
+		h.sessionModel = { provider: "test", id: "thinker", reasoning: true };
+		await h.turnEnd(BREAKS);
+		const options = h.modelCalls[0]?.options ?? {};
+		assert.equal("reasoning" in options, false);
+		assert.ok(Number(options.maxTokens) >= 1_024);
+	});
+
+	// RB-9
+	it("judgeModel picks the model; one pi does not know falls back to the session's", async () => {
+		const h = await judged("judge: fire", { judgeModel: "openrouter/deepseek/deepseek-v4.1-flash" });
+		await h.turnEnd(BREAKS);
+		assert.equal(h.modelCalls[0]?.model, "openrouter/deepseek/deepseek-v4.1-flash");
+		const other = await judged("judge: fire", { judgeModel: "nobody/knows" });
+		await other.turnEnd(BREAKS);
+		assert.equal(other.modelCalls[0]?.model, "test/session-model");
+	});
+
+	// RB-8
+	it("act: evidence counts only when the judge says the output backs the claim; no evidence asks nothing", async () => {
+		const fields = "unless-ran: \\bnpm test\\b\njudge: act";
+		const h = await judged(fields);
+		await h.turnEnd(BREAKS);
+		assert.equal(h.modelCalls.length, 0, "no evidence: nothing to judge, the rule fires");
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+
+		const backed = await judged(fields);
+		backed.modelReply = () => "yes";
+		await backed.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
+		await backed.turnEnd(BREAKS);
+		assert.equal(backed.delivered(RULE_MESSAGE).length, 0);
+		assert.match(backed.modelCalls[0]?.prompt ?? "", /Command: npm test/);
+
+		const unbacked = await judged(fields);
+		unbacked.modelReply = () => "no";
+		await unbacked.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
+		await unbacked.turnEnd(BREAKS);
+		assert.equal(unbacked.delivered(RULE_MESSAGE).length, 1, "the judge rejected the evidence");
+		assert.deepEqual(firedBy(unbacked), ["judge"]);
+	});
+});
+
+// RB-13
+describe("refire: a rule that keeps nudging", () => {
+	it("fires on every matching answer, with continuations still capped per run", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nrefire: true`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		const continued = [];
+		for (let i = 0; i < 4; i++) continued.push((await h.turnEnd(BREAKS)).continue);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 4, "every match fires");
+		assert.deepEqual(continued, [true, true, false, false], "only two continuations per run");
+		await h.agentEnd();
+		await h.prompt("next");
+		assert.equal((await h.turnEnd(BREAKS)).continue, true);
+	});
+
+	it("a plain rule still fires once while its correction is in context", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
 	});
 });
 

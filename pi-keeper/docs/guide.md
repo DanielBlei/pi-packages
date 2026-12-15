@@ -539,6 +539,45 @@ result, or say plainly that you did not run them.
   Only the last 20 000 characters of an answer are scanned.
 - the body — the correction the model receives.
 
+Optional fields ([ADR 0010](adr/0010-rulebook.md) has the rules):
+
+```markdown
+---
+description: Claims that tests or checks pass need the command and its output.
+intent: Do not claim tests or checks pass unless the command and its output are shown. A small change needs no proof.
+condition: (?i)\b(all|every|full|whole)\b[^.\n]{0,40}\b(tests?|suite|checks?)\b[^.\n]{0,30}\b(pass\w*|green)\b
+except: (?i)\b(not|never|yet|didn't|did not)\b
+unless-ran: \b(pytest|npm (run )?test|make (check|test))\b
+judge: off
+refire: false
+fires: All 26 tests pass.
+quiet: Not all tests pass yet.
+---
+Run the command that proves the claim and quote its result line, or say plainly
+that you did not run it.
+```
+
+- `except` — a regex tested on the sentence that matched, only: a match there
+  means no fire. "Not all tests pass yet." stays quiet; "All tests pass. I did
+  not touch the docs." still fires.
+- `unless-ran` — a command that proves the claim. The rule stays quiet when such
+  a command succeeded after the last edit (an `edit` or `write`, a bash redirect
+  to a file, `sed -i`), even in an earlier prompt. It must start its command and
+  decide the line's exit code: `npm test | tail`, `npm test || true` and
+  `npm test; echo done` do not count. Such a rule fires at most once per prompt.
+- `intent` — the rule's purpose in plain English, for `/new-rule` and the judge.
+- `judge` — `off` (default), `fire`, `act` or `both`. A model is asked a yes/no
+  question, only after the regex matched: `fire` asks whether the sentence breaks
+  the intent, `act` whether the command and its output back the claim. No
+  answer, a timeout (3 s / 6 s) or an unclear one keeps the regex result. The
+  model is `judgeModel` in `pi-keeper.json` (`"provider/model-id"`, any model pi
+  knows), else the session's model; what it reads goes to that model's provider.
+  A small model answers in under a second for a few thousandths of a cent.
+- `refire: true` — fire on every matching answer instead of once, to keep
+  nudging until the model stops; the two continuations per prompt still cap it.
+- `fires:` / `quiet:` — example sentences, each line repeatable. A rule that
+  breaks its own examples is skipped, naming the sentence.
+
 Where rules live:
 
 - `<agent dir>/pi-keeper/rules/*.md` — yours, loaded as written
@@ -557,11 +596,15 @@ What happens on a match (this is the whole lifecycle):
 1. At the end of the turn, one hidden message carries the correction — the
    model reads it, the transcript does not show it — and asks for one more
    request so the model can fix what it just said.
-2. A card appears in the transcript: `⚠ rule fired: no-claims — <description>`.
-3. The fire is recorded in the session, so a rule fires **once per session**:
-   a resume or a fork does not repeat it. `/rules` shows each rule's lifetime
+2. A card appears in the transcript: `⚠ rule fired: no-claims — <description>`,
+   with the sentence that matched under it; the correction quotes it too.
+3. The fire is recorded in the session. A plain rule fires again only once its
+   correction is gone from the model's context: after a compaction that dropped
+   it. A resume or a fork does not repeat it. `/rules` shows each rule's lifetime
    count (`12 fires · fired this session`): your own rules across all projects,
-   a project's rules in that project.
+   a project's rules in that project. A rule with `unless-ran` also shows how
+   often the model acted on it (`12 fires · 9 acted`): ran the command after the
+   fire, in the same prompt.
 4. Nothing is interrupted and no tool call is blocked or re-judged. That is the
    promise, and `intent.test.ts` pins it.
 
@@ -575,8 +618,10 @@ Commands and failure modes (`/rules` in the theme's colors, one rule on Enter):
   Permission rules are `/permissions`.
 - A file that cannot become a rule is skipped with one warning at session
   start; the other rules carry on. Skipped: no frontmatter (the file must start
-  with `---`), no `description:` or `condition:`, a `condition` that does not
-  compile or matches ordinary text, and an empty body. `/rules` shows the reason.
+  with `---`), no `description:` or `condition:`, a `condition`, `except` or
+  `unless-ran` that does not compile, a `condition` that matches ordinary text, a
+  `judge` without an `intent`, an example the rule breaks, and an empty body.
+  `/rules` shows the reason.
 - Nothing fires while a turn is aborted, and an empty answer matches nothing.
 - What it costs: zero tokens on a run where no rule matches. On a fire, one
   hidden message and one extra request (only when the turn made no tool call).
@@ -1211,7 +1256,9 @@ allow/ask/deny entries, read directories, session grants).
 | *Yes, allow all edits this session* | memory; subagent children see it through the relay | until a new session starts (`/new`, `/resume`, fork) or exit |
 | Project rules | `.pi/settings.local.json` (trust hashes in `<agent dir>/pi-keeper/trusted-rules.json`) | until you remove them |
 | Rulebook rules | `<agent dir>/pi-keeper/rules/*.md` (yours) and `<project>/.pi/rules/*.md` (reviewed once, hashes in the same trust store) | until you edit or delete them; read again every turn |
-| Rulebook rules fired this session | `pi-keeper-rule-fired` entries in the session | per branch; a resume keeps them fired |
+| Rulebook rules fired this session | `pi-keeper-rule-fired` entries in the session (and `pi-keeper-rule-outcome`, `pi-keeper-rule-cleared`) | per branch; a resume keeps them fired until a compaction drops the correction |
+| What ran, for `unless-ran` rules | `pi-keeper-ran` entries in the session: each bash/PowerShell line (capped at 1 000 chars), whether it succeeded and whether it edited; the end of the output only for a command a judged rule reads | per branch |
+| Acted-on fires | `acted` in `<agent dir>/pi-keeper/rule-fires.json` | until you delete the file |
 | Pending background asks, and the "listening" heartbeat | `<agent dir>/pi-keeper/asks/<hash of the session id>/` (mode `0700`) | until answered; denied and removed when the session ends (files of gone children too) or after the timeout plus a minute (at least 15 minutes) |
 | Workflow-command grants | memory | one run |
 | Plans | `~/.pi/agent/plans/` | kept |

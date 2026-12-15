@@ -13,14 +13,18 @@ import {
 	EXAMPLE_RULE_FILE,
 	correctionText,
 	firedFromBranch,
+	firedInContext,
 	loadRulebook,
+	findRuleMatches,
 	matchRules,
+	ruleSentence,
 	parseRuleFile,
 	ruleKey,
 	splitFrontmatter,
 	userRuleDir,
 	RULE_BODY_CAP,
 	RULE_FIRED_ENTRY,
+	RULE_MESSAGE,
 	RULE_SCAN_CAP,
 	RULE_TEXT_CAP,
 	type RulebookRule,
@@ -224,7 +228,119 @@ test(`matching: only the last ${RULE_SCAN_CAP} characters are scanned`, () => {
 	assert.deepEqual(matchRules(rules, violationAtTheEnd, new Set()).map(ruleKey), ["no-claims"]);
 });
 
+// --- 0.2.3 fields: except, unless-ran, intent, judge, refire, examples --------
+
+/** A rule with extra frontmatter lines, asserted to parse. */
+function ruleWith(name: string, condition: string, extra: string, body = "Fix it."): RulebookRule {
+	const parsed = parseRuleFile(`/rules/${name}.md`, "user", ruleFile(`description: ${name} rule\ncondition: ${condition}\n${extra}`, body));
+	assert.ok(!("problem" in parsed), `rule ${name} should parse: ${"problem" in parsed ? parsed.problem : ""}`);
+	return parsed;
+}
+
+const CLAIM =
+	"(?i)\\b(all|every|full|whole)\\b[^.\\n]{0,40}\\b(tests?|suite|checks?)\\b[^.\\n]{0,30}\\b(pass\\w*|green)\\b|\\b(everything works|all good|no regressions)\\b";
+const NEGATION = "(?i)\\b(not|never|yet|didn't|did not)\\b";
+
+test("frontmatter: fires and quiet repeat into lists; other keys keep the first value", () => {
+	const { fields, lists } = splitFrontmatter(
+		ruleFile("description: x\nfires: one\nfires: two\nquiet: three\ncondition: a\ncondition: b", "body"),
+	);
+	assert.deepEqual(lists.fires, ["one", "two"]);
+	assert.deepEqual(lists.quiet, ["three"]);
+	assert.equal(fields.condition, "a");
+});
+
+test("the new fields parse: intent, except, unless-ran, judge, refire, examples; the defaults are off", () => {
+	const plain = rule("plain", "x");
+	assert.equal(plain.judge, "off");
+	assert.equal(plain.refire, false);
+	assert.equal(plain.except, undefined);
+	assert.equal(plain.unlessRan, undefined);
+	const full = ruleWith(
+		"full",
+		CLAIM,
+		`intent: Claims need proof.\nexcept: ${NEGATION}\nunless-ran: \\bnpm test\\b\njudge: both\nrefire: true\nfires: All 26 tests pass.\nquiet: Not all tests pass yet.`,
+	);
+	assert.equal(full.intent, "Claims need proof.");
+	assert.equal(full.judge, "both");
+	assert.equal(full.refire, true);
+	assert.equal(full.except?.test("not"), true);
+	assert.equal(full.unlessRan?.test("npm test"), true);
+	assert.deepEqual(full.examples, { fires: ["All 26 tests pass."], quiet: ["Not all tests pass yet."] });
+});
+
+test("a bad new field is a problem that names it", () => {
+	const cases: Array<[string, RegExp]> = [
+		["except: (", /`except:` does not compile/],
+		["unless-ran: [", /`unless-ran:` does not compile/],
+		["judge: sometimes", /`judge:` must be off, fire, act or both/],
+		["judge: fire", /`judge:` needs an `intent:`/], // RB-7
+		["refire: yes", /`refire:` must be true or false/],
+		["fires: nothing like it", /does not fire on its own example: "nothing like it"/], // RB-10
+		["quiet: All tests pass.", /fires on its own quiet example: "All tests pass\."/], // RB-10
+	];
+	for (const [extra, problem] of cases) {
+		const parsed = parseRuleFile(
+			"/rules/bad.md",
+			"user",
+			ruleFile(`description: x\ncondition: (?i)\\ball tests pass\\b\n${extra}`, "body"),
+		);
+		assert.ok("problem" in parsed, extra);
+		assert.match(parsed.problem, problem, extra);
+	}
+});
+
+// RB-1, RB-11
+test("except is tested on the matched sentence only, and the match reports its sentence", () => {
+	const claims = ruleWith("claims", CLAIM, `except: ${NEGATION}`);
+	assert.equal(ruleSentence(claims, "Not all tests pass yet."), undefined);
+	assert.equal(ruleSentence(claims, "All 26 tests pass. I did not touch the docs."), "All 26 tests pass.");
+	assert.equal(ruleSentence(claims, "Done.\nEverything works now!\nNext: docs."), "Everything works now!");
+	assert.equal(
+		ruleSentence(claims, "The full suite is not green yet. All checks pass now."),
+		"All checks pass now.",
+		"a later match in another sentence still fires when the first sentence is excused",
+	);
+	const [match] = findRuleMatches([claims], "Renamed foo. All 26 tests pass.", new Set());
+	assert.equal(match?.sentence, "All 26 tests pass.");
+});
+
+// RB-1
+test("existing conditions fire exactly as before: anchors, flags and patterns across lines", () => {
+	const multi = rule("multi", "(?m)^line two");
+	assert.equal(matchRules([multi], "first\nline two", new Set()).length, 1);
+	const across = rule("across", "(?s)first.*two");
+	assert.equal(matchRules([across], "first. line two", new Set()).length, 1, "a match across sentences still fires");
+	assert.equal(findRuleMatches([across], "first. line two", new Set())[0]?.sentence, "first. line two");
+});
+
+test("the matched sentence is capped where it is quoted", () => {
+	const long = rule("long", "(?i)\\bpass\\b");
+	const sentence = ruleSentence(long, `${"word ".repeat(200)}pass.`);
+	assert.ok(sentence !== undefined && sentence.length > 300);
+	const text = correctionText([{ rule: long, sentence }]);
+	assert.match(text, /Your sentence: ".{1,300}…"/);
+});
+
+test("the same file content is parsed once: a second load reuses the rule", () => {
+	const sb = sandbox();
+	try {
+		writeRule(userDir(sb.agentDir), "no-claims.md", "description: x\ncondition: (?i)\\ball tests pass\\b\nfires: All tests pass.", "body");
+		const first = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: () => undefined });
+		const second = loadRulebook({ cwd: sb.cwd, agentDir: sb.agentDir, trustedHash: () => undefined });
+		assert.equal(first.rules[0], second.rules[0]);
+	} finally {
+		sb.cleanup();
+	}
+});
+
 // --- the correction -----------------------------------------------------------
+
+// RB-11
+test("the correction quotes the sentence that matched", () => {
+	const text = correctionText([{ rule: rule("no-claims", "x", "Quote the output."), sentence: "All 26 tests pass." }]);
+	assert.match(text, /Your sentence: "All 26 tests pass\."/);
+});
 
 test("the correction names the rule, its description and its body, and says what to do next", () => {
 	const text = correctionText([rule("no-claims", "x", "Run the tests, then quote the output.")]);
@@ -270,6 +386,28 @@ test("fired rules are read back from the session entries: the branch is the trut
 	];
 	assert.deepEqual([...firedFromBranch(branch)].sort(), ["no-assume", "no-claims"]);
 	assert.deepEqual([...firedFromBranch([])], []);
+});
+
+// RB-2: a rule is armed again once compaction dropped its correction from the context
+test("firedInContext: a correction before the latest compaction no longer counts, one in the kept tail does", () => {
+	const fire = (id: string, rule: string) => [
+		{ id, type: "custom_message", customType: RULE_MESSAGE, content: "x", details: { rules: [rule] } },
+		{ id: `${id}r`, type: "custom", customType: RULE_FIRED_ENTRY, data: { rule } },
+	];
+	const dropped = [...fire("a", "no-claims"), { id: "c1", type: "compaction", firstKeptEntryId: null }];
+	assert.deepEqual([...firedInContext(dropped)], [], "nothing kept: the rule is armed again");
+	assert.deepEqual([...firedFromBranch(dropped)], ["no-claims"], "it still fired this session");
+
+	const kept = [{ id: "u1", type: "message" }, ...fire("b", "no-claims"), { id: "c2", type: "compaction", firstKeptEntryId: "b" }];
+	assert.deepEqual([...firedInContext(kept)], ["no-claims"], "kept tail: the correction is still in context");
+
+	const after = [...fire("a", "no-claims"), { id: "c1", type: "compaction", firstKeptEntryId: null }, ...fire("d", "no-assume")];
+	assert.deepEqual([...firedInContext(after)], ["no-assume"]);
+
+	const unknownKept = [...fire("a", "no-claims"), { id: "c1", type: "compaction", firstKeptEntryId: "not-on-branch" }];
+	assert.deepEqual([...firedInContext(unknownKept)], [], "a kept id not on the branch keeps only what follows the compaction");
+
+	assert.deepEqual([...firedInContext(fire("a", "no-claims"))], ["no-claims"], "no compaction: everything is in context");
 });
 
 test("a rule body with $&, $1 and $` reaches the correction text literally", () => {

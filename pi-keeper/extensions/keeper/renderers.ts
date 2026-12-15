@@ -77,6 +77,7 @@ export function registerRenderers({ pi, callsState }: RenderersDeps) {
 			if (data === undefined || typeof data.rule !== "string") return undefined;
 			const why = typeof data.description === "string" && data.description !== "" ? theme.fg("dim", ` — ${data.description}`) : "";
 			const lines = [`${theme.fg("warning", "⚠ rule fired: ")}${data.rule}${why}`];
+			if (typeof data.sentence === "string" && data.sentence !== "") lines.push(theme.fg("dim", `  “${data.sentence}”`));
 			if (options.expanded)
 				lines.push(
 					theme.fg(

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.3 - Unreleased
+
+The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/adr/0010-rulebook.md)).
+
+### Added
+
+- Rule fields, all optional:
+  - `except:` is a regex tested on the matched sentence only.
+  - `unless-ran:` names a command that proves the claim. The rule stays quiet when that command succeeded after the last edit, even in an earlier prompt. The command must start the line and decide its exit code, so `npm test | tail` and `npm test || true` do not count.
+  - `intent:` is the rule's purpose in plain English.
+  - `judge: off|fire|act|both` asks a model one yes/no question after a match. With no answer, the regex result stands.
+  - `refire: true` fires on every match instead of once.
+  - `fires:` / `quiet:` are example sentences, checked when the rule loads; a rule that breaks them is skipped.
+- `judgeModel` in `pi-keeper.json` (`"provider/model-id"`, any model pi knows) picks the judge's model. Without it, the judge uses the session's model.
+- The correction and the card quote the sentence that matched.
+- Each fire gets an outcome when the run settles (`pi-keeper-rule-outcome`): `acted`, `no action`, `replied`, `no chance` or `aborted`. `/rules` shows `12 fires · 9 acted` for `unless-ran` rules.
+- `pi-keeper-ran` session entries record each bash, PowerShell, edit and write call (capped command, success, whether it edited), so the evidence survives a resume.
+- `/new-rule` writes `intent`, `except` and examples, and `from-last` takes the offending sentence from the previous answer.
+
+### Changed
+
+- A rule fires again once a compaction dropped its correction from the model's context. Before, it stayed fired for the whole session after the correction was gone.
+- A rule file's parse is cached by content, so its examples are checked once per change, not every turn.
+- `rulebook-check` reads each rule's own `fires:`/`quiet:` lines. `rulebook-fires` uses the runtime's matcher, `except` included.
+
+Existing rules match exactly as before: `condition` still runs on the whole tail of the answer.
+
 ## 0.2.2 - 2026-12-09
 
 ### Added

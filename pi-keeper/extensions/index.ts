@@ -174,6 +174,9 @@ export default function keeperExtension(
 	};
 	const rulebookState: RulebookState = {
 		fired: new Set<string>(),
+		inContext: new Set<string>(),
+		runFired: new Set<string>(),
+		pending: [],
 		reviewKey: undefined,
 		ignoredKey: undefined,
 		warnedKey: undefined,

@@ -63,6 +63,12 @@ export interface SettingsState {
 export interface RulebookState {
 	/** Rules fired this session, by name: the session entries are the truth, this is the fast copy (the rulebook itself is read once per turn and per prompt, see syncRulebook). */
 	fired: Set<string>;
+	/** Rules whose correction is still in the model's context (RB-2): these do not fire again. A compaction that drops a correction re-arms its rule. */
+	inContext: Set<string>;
+	/** `unless-ran` rules fired in this run (RB-3): at most one fire per run. Reset by a user prompt. */
+	runFired: Set<string>;
+	/** Fires of this run waiting for their outcome (RB-6): settled at `agent_settled`. */
+	pending: Array<{ rule: string; kind: "user" | "project"; unlessRan?: RegExp; ranAt: number; turnsAfter: number; by: "regex" | "judge" }>;
 	/** Project rule files the user loaded or ignored this session (one key for the set), and whose problems were shown. */
 	reviewKey: string | undefined;
 	ignoredKey: string | undefined;

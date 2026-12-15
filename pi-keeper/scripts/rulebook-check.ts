@@ -16,7 +16,7 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { loadRulebook, matchRules, type RulebookRule } from "../extensions/rulebook.ts";
+import { loadRulebook, ruleSentence, type RulebookRule } from "../extensions/rulebook.ts";
 
 interface Samples {
 	/** Sentences the rule must fire on. */
@@ -130,21 +130,25 @@ function report(rule: RulebookRule, sentence: string, expectFire: boolean, verdi
 	if (!ok || verbose) console.log(line);
 }
 
-for (const [name, samples] of Object.entries(SAMPLES)) {
-	const rule = byName.get(name);
-	if (rule === undefined) {
-		console.log(`${name}: not installed (samples skipped)`);
-		continue;
-	}
-	console.log(`${name}  (${rule.description})`);
-	console.log(`  condition: ${rule.condition}`);
-	for (const sentence of samples.fires) report(rule, sentence, true, matchRules([rule], sentence, new Set()).length > 0);
-	for (const sentence of samples.quiet) report(rule, sentence, false, matchRules([rule], sentence, new Set()).length > 0);
+for (const name of Object.keys(SAMPLES)) if (!byName.has(name)) console.log(`${name}: not installed (samples skipped)`);
+
+// A rule's own `fires:`/`quiet:` lines come first (a rule that breaks them is already
+// listed as skipped above); the samples here still run for the rules that have them.
+for (const rule of book.rules) {
+	const fires = [...rule.examples.fires, ...(SAMPLES[rule.name]?.fires ?? [])];
+	const quiet = [...rule.examples.quiet, ...(SAMPLES[rule.name]?.quiet ?? [])];
+	if (fires.length + quiet.length === 0) continue;
+	console.log(`${rule.name}  (${rule.description})`);
+	console.log(`  condition: ${rule.condition}${rule.except === undefined ? "" : `\n  except: ${rule.except.source}`}`);
+	for (const sentence of fires) report(rule, sentence, true, ruleSentence(rule, sentence) !== undefined);
+	for (const sentence of quiet) report(rule, sentence, false, ruleSentence(rule, sentence) !== undefined);
 	console.log("");
 }
 
-const untested = book.rules.filter((rule) => SAMPLES[rule.name] === undefined).map((rule) => rule.name);
-if (untested.length > 0) console.log(`no samples (add them to scripts/rulebook-check.ts): ${untested.join(", ")}`);
+const untested = book.rules
+	.filter((rule) => SAMPLES[rule.name] === undefined && rule.examples.fires.length + rule.examples.quiet.length === 0)
+	.map((rule) => rule.name);
+if (untested.length > 0) console.log(`no samples (add fires: and quiet: lines to the rule file): ${untested.join(", ")}`);
 
 console.log(`${checked - failures}/${checked} samples behave as intended${failures === 0 ? "" : `, ${failures} wrong`}`);
 process.exit(failures === 0 ? 0 : 1);

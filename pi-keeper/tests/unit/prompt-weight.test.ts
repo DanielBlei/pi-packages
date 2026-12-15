@@ -72,6 +72,9 @@ test("the rulebook correction stays within its budget when a rule fires", () => 
 		pattern: /all tests pass/i,
 		body,
 		hash: "",
+		judge: "off",
+		refire: false,
+		examples: { fires: [], quiet: [] },
 	});
 	const text = correctionText([rule("x".repeat(RULE_BODY_CAP))]);
 	assert.ok(

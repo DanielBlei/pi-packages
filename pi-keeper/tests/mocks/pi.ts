@@ -298,6 +298,14 @@ export interface Harness {
 	/** `ctx.isIdle()`. */
 	idle: boolean;
 	readonly notifications: Array<{ message: string; type: string | undefined }>;
+	/** The session's model (`ctx.model`); undefined: none selected. */
+	sessionModel: { provider: string; id: string; reasoning?: boolean } | undefined;
+	/** Models the fake registry knows, besides the session's. */
+	knownModels: Array<{ provider: string; id: string; reasoning?: boolean }>;
+	/** What a model answers a `streamSimple` request: a reply, "hang" (waits for the abort signal), or an Error. */
+	modelReply: (prompt: string, model: { provider: string; id: string }) => string | Error;
+	/** Every `streamSimple` request: the model as `provider/id`, the prompt, and the options. */
+	readonly modelCalls: Array<{ model: string; prompt: string; options: Record<string, unknown> }>;
 	readonly statuses: Array<string | undefined>;
 	/** The newest text set under a status key (`undefined` = cleared or never set). */
 	statusOf(key: string): string | undefined;
@@ -355,13 +363,19 @@ export interface Harness {
 	modeBlocks(): string[];
 	/** The user-rules messages (`pi-keeper-rules`), in order. */
 	rulesBlocks(): string[];
-	/** Appends a compaction entry (dropping what came before, like pi's worst case) and fires `session_compact`. */
-	compact(options?: { reason?: "manual" | "threshold" | "overflow"; willRetry?: boolean }): Promise<void>;
+	/** Appends a compaction entry and fires `session_compact`. Keeps nothing before it (pi's worst case) unless `keptFrom` names the first kept entry id. */
+	compact(options?: { reason?: "manual" | "threshold" | "overflow"; willRetry?: boolean; keptFrom?: string }): Promise<void>;
 	/** Fires `tool_call`. */
 	tool(toolName: string, input: Record<string, unknown>, options?: { id?: string }): Promise<ToolOutcome>;
 	/** The `tool_result` pi sends once call `id` has run. */
-	toolResult(id: string, input?: Record<string, unknown>): Promise<void>;
+	toolResult(
+		id: string,
+		input?: Record<string, unknown>,
+		options?: { toolName?: string; isError?: boolean; parentToolCallId?: string },
+	): Promise<void>;
 	agentEnd(): Promise<void>;
+	/** Fires `agent_settled`: the run is over, with no retry or continuation left. */
+	settle(options?: { aborted?: boolean }): Promise<void>;
 	/**
 	 * Fires `turn_end` with this assistant message (see `assistantMessage`), applies the
 	 * custom / custom_message drafts the handlers return the way pi does, and reports
@@ -462,6 +476,10 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		branch: undefined as SessionEntry[] | undefined,
 		idle: true,
 		notifications: [] as Harness["notifications"],
+		sessionModel: { provider: "test", id: "session-model" } as Harness["sessionModel"],
+		knownModels: [{ provider: "openrouter", id: "deepseek/deepseek-v4.1-flash" }] as Harness["knownModels"],
+		modelReply: (() => "yes") as Harness["modelReply"],
+		modelCalls: [] as Harness["modelCalls"],
 		statuses: [] as Array<string | undefined>,
 		statusByKey: new Map<string, string | undefined>(),
 		widgetByKey: new Map<string, string[] | undefined>(),
@@ -688,6 +706,36 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			isIdle: () => harness.idle,
 			isProjectTrusted: () => true,
 			getSystemPrompt: () => harness.systemPrompt,
+			get model() {
+				return harness.sessionModel;
+			},
+			modelRegistry: {
+				getAll: () => [...harness.knownModels, ...(harness.sessionModel === undefined ? [] : [harness.sessionModel])],
+				find: (provider: string, id: string) =>
+					[...harness.knownModels, harness.sessionModel].find((model) => model?.provider === provider && model.id === id),
+				hasConfiguredAuth: () => true,
+				streamSimple(
+					model: { provider: string; id: string },
+					context: { messages: Array<{ content: Array<{ type: string; text?: string }> }> },
+					requestOptions: Record<string, unknown> & { signal?: AbortSignal },
+				) {
+					const prompt = context.messages.flatMap((message) => message.content.map((block) => block.text ?? "")).join("");
+					harness.modelCalls.push({ model: `${model.provider}/${model.id}`, prompt, options: requestOptions });
+					return {
+						result: async () => {
+							const reply = harness.modelReply(prompt, model);
+							if (reply instanceof Error) throw reply;
+							if (reply === "hang")
+								return await new Promise((resolve) => {
+									const stop = () => resolve({ role: "assistant", content: [], stopReason: "aborted" });
+									if (requestOptions.signal?.aborted) stop();
+									requestOptions.signal?.addEventListener("abort", stop, { once: true });
+								});
+							return { role: "assistant", content: [{ type: "text", text: reply }], stopReason: "stop" };
+						},
+					};
+				},
+			},
 		}) as unknown as ExtensionContext;
 
 	// -- fake ExtensionAPI -------------------------------------------------------
@@ -823,6 +871,18 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 
 	const api: Harness = {
 		...harness,
+		get sessionModel() {
+			return harness.sessionModel;
+		},
+		set sessionModel(value) {
+			harness.sessionModel = value;
+		},
+		get modelReply() {
+			return harness.modelReply;
+		},
+		set modelReply(value) {
+			harness.modelReply = value;
+		},
 		get systemPrompt() {
 			return harness.systemPrompt;
 		},
@@ -893,6 +953,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			let systemPrompt = "BASE";
 			if (opts.streaming === undefined) {
 				const results = await fire("before_agent_start", {
+					messageType: "user",
 					prompt: text,
 					get systemPrompt() {
 						return composeBase(sections, toolSnippets);
@@ -924,11 +985,21 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			toolRecords.push({ id, name: toolName, input: { ...input }, blocked: outcome.blocked, at: new Date().toISOString() });
 			return outcome;
 		},
-		async toolResult(id, input = {}) {
-			await fire("tool_result", { toolCallId: id, input, content: [], isError: false });
+		async toolResult(id, input = {}, options = {}) {
+			await fire("tool_result", {
+				toolCallId: id,
+				input,
+				content: [],
+				isError: options.isError ?? false,
+				...(options.toolName === undefined ? {} : { toolName: options.toolName }),
+				...(options.parentToolCallId === undefined ? {} : { parentToolCallId: options.parentToolCallId }),
+			});
 		},
 		async agentEnd() {
 			await fire("agent_end", { messages: [] });
+		},
+		async settle(settleOptions = {}) {
+			await fire("agent_settled", { aborted: settleOptions.aborted ?? false });
 		},
 		async turnEnd(message, opts = {}) {
 			const proposal: Array<Record<string, unknown>> = [];
@@ -1004,7 +1075,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				timestamp: new Date().toISOString(),
 				summary: "summary",
 				// null keeps nothing before it: the worst case for a delivered message
-				firstKeptEntryId: null,
+				firstKeptEntryId: compactOptions.keptFrom ?? null,
 			};
 			entries.push(entry);
 			await fire("session_compact", {

@@ -55,3 +55,9 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 - **A tilde inside quotes is treated like an unquoted one:** `cat "~root"` asks (fails closed).
 
 - **Heredoc bodies can add an extra ask:** in a command that also redirects.
+
+- **Rulebook evidence and judge ([ADR 0010](adr/0010-rulebook.md)):**
+  - A bash write other than an output redirect or `sed -i` (`cp`, `mv`, a script, `perl -i`) is not counted as an edit, so a test run before it still counts as evidence for an `unless-ran` rule. Edits a subagent makes are not seen either.
+  - Evidence needs the test command to decide the line's exit code: `set -o pipefail; npm test | tail` is correct but not counted, so the rule fires.
+  - The judge sends the matched sentence, the text around it and, for `act`, a command's output to the judge model's provider. Command output can steer the `act` judge into a "yes" that silences a fire.
+  - A slow (catastrophic) regex is not caught at load: JavaScript cannot interrupt one, and the 20 000-character scan cap only bounds its input.

@@ -88,6 +88,7 @@ test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no 
 			projectReadApprovals: true,
 			ccExtensionsPrompt: true,
 			modeInstructions: "message",
+			judgeModel: undefined,
 			modeFlashSecs: 0,
 			modeStatus: true,
 			modeWorkingRow: false,
@@ -350,4 +351,17 @@ test("a mistyped or unreadable setting does not turn auto subagents back on", ()
 	assert.equal(parseConfig("{}").subagentsFollowAuto, true);
 	assert.equal(parseConfig('{"subagentsFollowAuto": "false"}').subagentsFollowAuto, false);
 	assert.equal(parseConfig("{ nope").subagentsFollowAuto, false);
+});
+
+// docs/adr/0010-rulebook.md, RB-9
+test("judgeModel: a model name, or unset for the session's model; anything else warns", () => {
+	assert.equal(parseConfig("{}").judgeModel, undefined);
+	assert.equal(parseConfig('{"judgeModel": null}').judgeModel, undefined);
+	assert.equal(
+		parseConfig('{"judgeModel": " openrouter/deepseek/deepseek-v4.1-flash "}').judgeModel,
+		"openrouter/deepseek/deepseek-v4.1-flash",
+	);
+	const bad = parseConfig('{"judgeModel": 7}');
+	assert.equal(bad.judgeModel, undefined);
+	assert.ok(bad.warnings.some((warning) => /judgeModel/.test(warning)));
 });

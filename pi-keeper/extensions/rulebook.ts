@@ -36,6 +36,14 @@ export const RULE_MESSAGE = "pi-keeper-rule";
  */
 export const RULE_FIRED_ENTRY = "pi-keeper-rule-fired";
 
+/** `customType` of a fire's outcome, appended when the run settles (docs/adr/0010, RB-6). */
+export const RULE_OUTCOME_ENTRY = "pi-keeper-rule-outcome";
+
+/** `customType` of a match the judge cleared (RB-8): `{ rule, sentence }`. Nothing reached the model. */
+export const RULE_CLEARED_ENTRY = "pi-keeper-rule-cleared";
+
+export type RuleOutcome = "acted" | "no action" | "replied" | "no chance" | "aborted";
+
 /** Where a project keeps its rulebook: `<project>/.pi/rules/*.md`. */
 export const RULE_DIR = join(".pi", "rules");
 
@@ -79,6 +87,26 @@ export interface RulebookRule {
 	/** The correction text: what the model is told when the rule fires. */
 	readonly body: string;
 	readonly hash: string;
+	/** The rule's purpose in plain English (RB-7); what a judge is asked about. */
+	readonly intent?: string;
+	/** Tested on the matched sentence only: a match there means no fire (RB-1). */
+	readonly except?: RegExp;
+	/** A command that proves the claim: evidence after the last edit means no fire (RB-3, RB-4). */
+	readonly unlessRan?: RegExp;
+	readonly judge: RuleJudge;
+	/** Fire on every matching answer, with no once-per-session or once-per-run state (RB-13). */
+	readonly refire: boolean;
+	/** Example sentences, checked when the file is parsed (RB-10). */
+	readonly examples: { readonly fires: readonly string[]; readonly quiet: readonly string[] };
+}
+
+export type RuleJudge = "off" | "fire" | "act" | "both";
+const JUDGES: readonly RuleJudge[] = ["off", "fire", "act", "both"];
+
+/** A rule that matched, with the sentence that matched it (RB-1, RB-11). */
+export interface RuleMatch {
+	readonly rule: RulebookRule;
+	readonly sentence: string;
 }
 
 /** A file that could not become a rule, and why (reported once, then skipped). */
@@ -99,29 +127,43 @@ export interface LoadedRulebook {
 /** Rule files are Markdown; a directory holds nothing else we read. */
 export const RULE_FILE = /\.md$/i;
 
+/** Frontmatter keys that may repeat; each repeat adds one value to `lists`. */
+const LIST_KEYS = new Set(["fires", "quiet"]);
+
 /**
  * Split `---` frontmatter from the body. Flat `key: value` lines only, with
  * surrounding single or double quotes stripped; a repeat of a key keeps the
- * first. Everything after the closing `---` is the body (trimmed).
+ * first, except the example keys (`fires`, `quiet`), which collect into `lists`.
+ * Everything after the closing `---` is the body (trimmed).
  *
  * Hand-written so this module needs no YAML and no pi import. A value may
  * contain `:` (a regex often does): the split is at the first one.
  */
-export function splitFrontmatter(text: string): { readonly fields: Record<string, string>; readonly body: string } {
+export function splitFrontmatter(text: string): {
+	readonly fields: Record<string, string>;
+	readonly lists: Record<string, string[]>;
+	readonly body: string;
+} {
 	const normalized = text.replace(/\r\n/g, "\n").replace(/^\uFEFF/, "");
-	if (!normalized.startsWith("---\n")) return { fields: {}, body: normalized.trim() };
+	if (!normalized.startsWith("---\n")) return { fields: {}, lists: {}, body: normalized.trim() };
 	const end = normalized.indexOf("\n---", 3);
-	if (end === -1) return { fields: {}, body: normalized.trim() };
+	if (end === -1) return { fields: {}, lists: {}, body: normalized.trim() };
 	const fields: Record<string, string> = {};
+	const lists: Record<string, string[]> = {};
 	for (const line of normalized.slice(4, end).split("\n")) {
 		if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
 		const at = line.indexOf(":");
 		if (at <= 0) continue;
 		const key = line.slice(0, at).trim().toLowerCase();
+		if (LIST_KEYS.has(key)) {
+			const value = unquote(line.slice(at + 1).trim());
+			if (value !== "") (lists[key] ??= []).push(value);
+			continue;
+		}
 		if (key === "" || key in fields) continue;
 		fields[key] = unquote(line.slice(at + 1).trim());
 	}
-	return { fields, body: normalized.slice(end + 4).trim() };
+	return { fields, lists, body: normalized.slice(end + 4).trim() };
 }
 
 function unquote(value: string): string {
@@ -161,7 +203,7 @@ const NEUTRAL_TEXTS = ["", " ", "qqq vvv."];
  */
 export function parseRuleFile(file: string, kind: "user" | "project", text: string): RulebookRule | RulebookProblem {
 	const name = basename(file).replace(RULE_FILE, "");
-	const { fields, body } = splitFrontmatter(text);
+	const { fields, lists, body } = splitFrontmatter(text);
 	if (!text.replace(/^\uFEFF/, "").startsWith("---")) {
 		const literal = text.includes("\\n") && !text.includes("\n---");
 		return {
@@ -179,7 +221,62 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	if (NEUTRAL_TEXTS.some((sample) => pattern.test(sample)))
 		return { file, problem: `the condition matches ordinary text, so it would fire on every answer: ${condition}` };
 	if (body === "") return { file, problem: "the body is empty, so there is no correction to send" };
-	return { name, kind, file, description, condition, pattern, body, hash: sha256(text) };
+
+	const optionalPattern = (key: string): RegExp | string | undefined => {
+		const source = fields[key] ?? "";
+		if (source === "") return undefined;
+		return compileCondition(source) ?? `\`${key}:\` does not compile as a regex: ${source}`;
+	};
+	const except = optionalPattern("except");
+	if (typeof except === "string") return { file, problem: except };
+	const unlessRan = optionalPattern("unless-ran");
+	if (typeof unlessRan === "string") return { file, problem: unlessRan };
+	const intent = fields.intent === undefined || fields.intent === "" ? undefined : fields.intent;
+	const judge = (fields.judge ?? "off").toLowerCase() as RuleJudge;
+	if (!JUDGES.includes(judge)) return { file, problem: `\`judge:\` must be off, fire, act or both, not ${fields.judge}` };
+	if (judge !== "off" && intent === undefined) return { file, problem: "`judge:` needs an `intent:` to ask the judge about" };
+	const refireText = (fields.refire ?? "false").toLowerCase();
+	if (refireText !== "true" && refireText !== "false") return { file, problem: `\`refire:\` must be true or false, not ${fields.refire}` };
+
+	const parsed: RulebookRule = {
+		name,
+		kind,
+		file,
+		description,
+		condition,
+		pattern,
+		body,
+		hash: sha256(text),
+		...(intent === undefined ? {} : { intent }),
+		...(except === undefined ? {} : { except }),
+		...(unlessRan === undefined ? {} : { unlessRan }),
+		judge,
+		refire: refireText === "true",
+		examples: { fires: lists.fires ?? [], quiet: lists.quiet ?? [] },
+	};
+	for (const sentence of parsed.examples.fires)
+		if (ruleSentence(parsed, sentence) === undefined) return { file, problem: `the rule does not fire on its own example: "${sentence}"` };
+	for (const sentence of parsed.examples.quiet)
+		if (ruleSentence(parsed, sentence) !== undefined) return { file, problem: `the rule fires on its own quiet example: "${sentence}"` };
+	return parsed;
+}
+
+/**
+ * Parsed files by (path, kind, content): rules are re-read every turn, and checking
+ * a rule's examples is the only part of a load that costs more than reading it.
+ * Problems are cached too, so a broken file is not re-checked every turn.
+ */
+const parseCache = new Map<string, RulebookRule | RulebookProblem>();
+const PARSE_CACHE_CAP = 500;
+
+function parseCached(file: string, kind: "user" | "project", text: string): RulebookRule | RulebookProblem {
+	const key = `${kind}\0${file}\0${sha256(text)}`;
+	const hit = parseCache.get(key);
+	if (hit !== undefined) return hit;
+	const parsed = parseRuleFile(file, kind, text);
+	if (parseCache.size >= PARSE_CACHE_CAP) parseCache.clear();
+	parseCache.set(key, parsed);
+	return parsed;
 }
 
 const isProblem = (parsed: RulebookRule | RulebookProblem): parsed is RulebookProblem => "problem" in parsed;
@@ -234,7 +331,7 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 				return;
 			}
 		}
-		const parsed = parseRuleFile(file, kind, text);
+		const parsed = parseCached(file, kind, text);
 		if (isProblem(parsed)) {
 			problems.push(parsed);
 			return;
@@ -255,16 +352,73 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 /** The identity a fire is recorded against (rule name, once per session). */
 export const ruleKey = (rule: RulebookRule): string => rule.name;
 
+/** A sentence ends at `.`, `!` or `?` followed by whitespace or the end, and at every line break. */
+const isTerminator = (text: string, at: number): boolean =>
+	(text[at] === "." || text[at] === "!" || text[at] === "?") && (at + 1 >= text.length || /\s/.test(text[at + 1]));
+
+/** The sentence around `[start, end)`, grown to its sentence boundaries on both sides. */
+function sentenceAround(text: string, start: number, end: number): string {
+	let from = start;
+	while (from > 0 && text[from - 1] !== "\n" && !isTerminator(text, from - 1)) from--;
+	let to = end;
+	if (!(to > start && isTerminator(text, to - 1)))
+		while (to < text.length && text[to] !== "\n") {
+			if (isTerminator(text, to)) {
+				to++;
+				break;
+			}
+			to++;
+		}
+	return text.slice(from, to).trim();
+}
+
 /**
- * The rules this text breaks: not fired yet, and one `test()` on the tail of the
- * text. Pure. `fired` holds `ruleKey`s already delivered this session, which is
- * what makes a rule fire once.
+ * The sentence of `text` this rule fires on, or `undefined` (RB-1). `condition`
+ * runs on the whole text exactly as before; each match is grown to its sentence,
+ * and the first sentence `except` does not match wins. No scan cap: the caller
+ * passes the tail it means.
  */
-export function matchRules(rules: readonly RulebookRule[], text: string, fired: ReadonlySet<string>): RulebookRule[] {
+export function ruleSentence(rule: RulebookRule, text: string): string | undefined {
+	if (text === "" || !rule.pattern.test(text)) return undefined;
+	if (rule.except === undefined) {
+		const match = rule.pattern.exec(text);
+		return match === null ? undefined : sentenceAround(text, match.index, match.index + match[0].length);
+	}
+	const all = new RegExp(rule.pattern.source, `${rule.pattern.flags}g`);
+	for (const match of text.matchAll(all)) {
+		const sentence = sentenceAround(text, match.index, match.index + match[0].length);
+		if (!rule.except.test(sentence)) return sentence;
+	}
+	return undefined;
+}
+
+/**
+ * The rules this text breaks, each with its sentence: not in `fired`, matched on
+ * the tail of the text. Pure. `fired` holds the `ruleKey`s that must not fire again
+ * (for a plain rule, those whose correction is still in context).
+ */
+export function findRuleMatches(rules: readonly RulebookRule[], text: string, fired: ReadonlySet<string>): RuleMatch[] {
 	if (text === "") return [];
 	const tail = text.length > RULE_SCAN_CAP ? text.slice(-RULE_SCAN_CAP) : text;
-	return rules.filter((rule) => !fired.has(ruleKey(rule)) && rule.pattern.test(tail));
+	const matches: RuleMatch[] = [];
+	for (const rule of rules) {
+		if (fired.has(ruleKey(rule))) continue;
+		const sentence = ruleSentence(rule, tail);
+		if (sentence !== undefined) matches.push({ rule, sentence });
+	}
+	return matches;
 }
+
+/** The rules of `findRuleMatches`, without their sentences. */
+export function matchRules(rules: readonly RulebookRule[], text: string, fired: ReadonlySet<string>): RulebookRule[] {
+	return findRuleMatches(rules, text, fired).map((match) => match.rule);
+}
+
+/** Longest quoted sentence in a correction or on the card (RB-11). */
+export const RULE_SENTENCE_CAP = 300;
+
+export const quoteSentence = (sentence: string): string =>
+	sentence.length > RULE_SENTENCE_CAP ? `${sentence.slice(0, RULE_SENTENCE_CAP)}…` : sentence;
 
 /**
  * The one hidden message for a batch of fired rules: ONE header, then a block per
@@ -274,19 +428,21 @@ export function matchRules(rules: readonly RulebookRule[], text: string, fired: 
  * `RULE_WARNING` is empty only if prompts/rule-warning.md went missing; one line
  * instead of nothing, like the contract's fallback.
  */
-export function correctionText(rules: readonly RulebookRule[]): string {
+export function correctionText(fired: readonly (RulebookRule | RuleMatch)[]): string {
+	const matches = fired.map((item): { rule: RulebookRule; sentence?: string } => ("rule" in item ? item : { rule: item }));
 	const template =
 		RULE_WARNING === ""
 			? "A rulebook rule matched your last message. Fix a real violation in your next message.\n\n{{rules}}"
 			: RULE_WARNING;
-	const blocks = rules.map((rule) => {
+	const blocks = matches.map(({ rule, sentence }) => {
 		const body = rule.body.length > RULE_BODY_CAP ? `${rule.body.slice(0, RULE_BODY_CAP)}\n…(rule text truncated)` : rule.body;
-		return [`## Rule: ${rule.name}`, "", rule.description, "", body].join("\n");
+		const quoted = sentence === undefined ? [] : [`Your sentence: "${quoteSentence(sentence)}"`, ""];
+		return [`## Rule: ${rule.name}`, "", rule.description, "", ...quoted, body].join("\n");
 	});
 	// a function replacement: `$&`, `$1` and `` $` `` in a rule body stay literal
 	const text = template.replace("{{rules}}", () => blocks.join("\n\n"));
 	return text.length > RULE_TEXT_CAP
-		? `${text.slice(0, RULE_TEXT_CAP)}\n…(${rules.length} rules fired; the rest is in /rules <name>)`
+		? `${text.slice(0, RULE_TEXT_CAP)}\n…(${matches.length} rules fired; the rest is in /rules <name>)`
 		: text;
 }
 
@@ -298,6 +454,10 @@ export interface RuleFireRecord {
 	readonly description: string;
 	/** ISO time, so a resumed session still shows when it happened. */
 	readonly at: string;
+	/** The sentence that matched, capped (RB-11). Absent on records from before 0.2.3. */
+	readonly sentence?: string;
+	/** What decided the fire: the regex (and evidence) alone, or the judge's verdict (RB-8). */
+	readonly by?: "regex" | "judge";
 }
 
 /**
@@ -316,6 +476,34 @@ export function firedFromBranch(branch: readonly { type?: string; customType?: s
 	return fired;
 }
 
+type BranchEntry = { id?: string; type?: string; customType?: string; data?: unknown; details?: unknown; firstKeptEntryId?: string | null };
+
+/**
+ * The rules whose correction the model can still see (RB-2). Only entries from the
+ * latest compaction's first kept entry on are in context; with no kept id on the
+ * branch, only what follows the compaction. A correction message names its rules in
+ * `details.rules`; a fired record next to it counts too, for entries without details.
+ */
+export function firedInContext(branch: readonly BranchEntry[]): Set<string> {
+	let from = 0;
+	for (let i = branch.length - 1; i >= 0; i--) {
+		if (branch[i].type !== "compaction") continue;
+		const kept = branch[i].firstKeptEntryId;
+		const at = kept == null ? -1 : branch.findIndex((entry) => entry.id === kept);
+		from = at >= 0 && at < i ? at : i + 1;
+		break;
+	}
+	const fired = new Set<string>();
+	for (const entry of branch.slice(from)) {
+		if (entry.type === "custom_message" && entry.customType === RULE_MESSAGE) {
+			const rules = (entry.details as { rules?: unknown } | undefined)?.rules;
+			if (Array.isArray(rules)) for (const rule of rules) if (typeof rule === "string" && rule !== "") fired.add(rule);
+		}
+	}
+	for (const rule of firedFromBranch(branch.slice(from))) fired.add(rule);
+	return fired;
+}
+
 /** The user's rulebook directory for this agent dir (docs/guide.md names it). */
 export const userRuleDir = (agentDir: string): string => resolve(join(agentDir, "pi-keeper", USER_RULE_DIR));
 
@@ -326,6 +514,14 @@ export const EXAMPLE_RULE_CONDITION = "\\bEXAMPLE_RULE_PLACEHOLDER_NEVER_MATCHES
 export const EXAMPLE_RULE = `---
 description: Example only, never fires. Copy it to write your own rule.
 condition: ${EXAMPLE_RULE_CONDITION}
+# Optional (remove the # to use one):
+# intent: What the rule is for, in plain English, with its exceptions.
+# except: (?i)\\b(not|never)\\b
+# unless-ran: \\b(npm test|pytest)\\b
+# judge: off
+# refire: false
+# fires: A sentence that must fire.
+# quiet: A sentence that must stay quiet.
 ---
 This is a dummy rule. Its condition matches a placeholder word, so it never fires.
 Delete it or edit it.
@@ -340,7 +536,12 @@ How to write a rule:
    A leading (?i) makes it case-insensitive. For example: (?i)\\bshould work\\b
 3. This text, below the frontmatter, is the correction the model receives when the
    condition matches. Say what to do instead.
-4. A rule fires once per session. Rules are re-read every turn: no restart needed.
+4. A rule fires once while its correction is in the model's context (again after a
+   compaction drops it). Rules are re-read every turn: no restart needed.
+5. The optional fields: except (a regex tested on the matched sentence; a match
+   means no fire), unless-ran (a command that proves the claim: no fire when it
+   succeeded after the last edit), intent and judge (a model confirms the match),
+   refire (fire on every match), fires and quiet (example sentences, checked on load).
 
 Shortcut: type /new-rule <what must not happen> and the model writes the file for you.
 `;

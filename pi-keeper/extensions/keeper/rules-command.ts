@@ -1,11 +1,11 @@
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
 import { ensureUserRuleDir, userRuleDir } from "../rulebook.ts";
-import { fireText, rulesPanel, rulesText } from "../rules-view.ts";
-import { ruleFireCounts } from "../rule-fires.ts";
+import { fireText, ruleFieldLines, rulesPanel, rulesText } from "../rules-view.ts";
+import { ruleActedCounts, ruleFireCounts } from "../rule-fires.ts";
 import { sanitizeForTerminal } from "../preview.ts";
 import type { RulebookState, PublicationState } from "./state.ts";
-import type { LoadedRulebook } from "../rulebook.ts";
+import type { LoadedRulebook, RulebookRule } from "../rulebook.ts";
 
 export interface RulesCommandDeps {
 	pi: ExtensionAPI;
@@ -34,7 +34,14 @@ export function registerRulesCommand({ pi, childMode, rulebookState, publication
 			const wanted = args.trim().toLowerCase();
 			const stored = ruleFireCounts(getAgentDir(), ctx.cwd);
 			const lifetime = new Map(book.rules.map((r) => [r.name, (r.kind === "user" ? stored.user : stored.project)[r.name] ?? 0]));
-			const fires = (name: string): string => fireText(lifetime.get(name) ?? 0, rulebookState.fired.has(name));
+			const storedActed = ruleActedCounts(getAgentDir(), ctx.cwd);
+			const acted = new Map(book.rules.map((r) => [r.name, (r.kind === "user" ? storedActed.user : storedActed.project)[r.name] ?? 0]));
+			const fires = (rule: RulebookRule): string =>
+				fireText(
+					lifetime.get(rule.name) ?? 0,
+					rulebookState.fired.has(rule.name),
+					rule.unlessRan === undefined ? undefined : acted.get(rule.name),
+				);
 			if (wanted !== "") {
 				const rule = book.rules.find((r) => r.name.toLowerCase() === wanted);
 				if (rule === undefined) {
@@ -52,9 +59,10 @@ export function registerRulesCommand({ pi, childMode, rulebookState, publication
 				ctx.ui.notify(
 					sanitizeForTerminal(
 						[
-							`${rule.name} (${rule.kind}) — ${fires(rule.name)}`,
+							`${rule.name} (${rule.kind}) — ${fires(rule)}`,
 							rule.description,
 							`condition: ${rule.condition}`,
+							...ruleFieldLines(rule),
 							`file: ${rule.file}`,
 							"",
 							rule.body,
@@ -74,7 +82,7 @@ export function registerRulesCommand({ pi, childMode, rulebookState, publication
 				return;
 			}
 			// a TUI gets the coloured view (rules-view.ts); anything else the plain listing
-			const view = { rules: book.rules, untrusted: book.untrusted, problems: book.problems, fired: rulebookState.fired, lifetime };
+			const view = { rules: book.rules, untrusted: book.untrusted, problems: book.problems, fired: rulebookState.fired, lifetime, acted };
 			if (ctx.mode === "tui") {
 				await rulesPanel(ctx, view);
 				return;

@@ -43,3 +43,6 @@ export const CONTRACT = loadPrompt("contract.md");
  * only on a fire — so it costs nothing on a run where no rule matches.
  */
 export const RULE_WARNING = loadPrompt("rule-warning.md");
+/** The rulebook judge (docs/adr/0010, RB-8): whether a sentence breaks a rule, and whether what ran backs a claim. */
+export const JUDGE_FIRE = loadPrompt("judge-fire.md");
+export const JUDGE_ACT = loadPrompt("judge-act.md");

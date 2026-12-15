@@ -1,0 +1,135 @@
+/**
+ * Evidence for `unless-ran` rules (docs/adr/0010-rulebook.md, RB-3 to RB-5): what
+ * ran in this session, read back from the branch, and whether a command that
+ * proves a claim succeeded after the last edit. Pi-free, like rulebook.ts.
+ *
+ * Every judgement here fails toward firing: a command line that cannot be read
+ * with confidence is no evidence and, if it may write, an edit.
+ */
+
+import { launchedCommand, lexLine } from "./bash/lexer.ts";
+
+/** `customType` of one tool call that ran: `{ command?, ok, edit }`, appended at `tool_result`. */
+export const RAN_ENTRY = "pi-keeper-ran";
+
+/** Longest command kept in a ran record. A test command is short; a longer line is cut, never dropped. */
+export const RAN_COMMAND_CAP = 1_000;
+
+export interface RanRecord {
+	/** The bash or PowerShell line that ran; absent for file tools. */
+	readonly command?: string;
+	/** Not `isError`: for bash, a zero exit code. */
+	readonly ok: boolean;
+	/** The call changed files (RB-5). */
+	readonly edit: boolean;
+	/** The end of the output, kept only for a command a judged rule may read (RB-8). */
+	readonly output?: string;
+}
+
+type Token = { word: string } | { op: string } | { redirect: string };
+
+/** Redirect targets that write no file. */
+const NO_FILE = /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/;
+
+/** An output redirect to a file, read loosely: used only when the lexer gives up (a heredoc, a substitution). */
+const LOOSE_REDIRECT = /(?:^|[^<>&\d])\d?>>?\|?[ \t]*(?!&|\/dev\/(?:null|stdout|stderr)\b)['"]?[^\s;&|<>'"]/;
+
+const SED_IN_PLACE = /(?:^|[\s;&|(])sed\b[^\n;&|]*\s(?:-[a-zA-Z]*i|--in-place)/;
+
+/** RB-5: a bash line edits when it redirects output to a file or runs `sed -i`. Other writes (`cp`, a script) are not counted. */
+export function bashEdits(command: string): boolean {
+	if (SED_IN_PLACE.test(command)) return true;
+	const tokens = lexLine(command) as Token[] | null;
+	if (tokens === null) return LOOSE_REDIRECT.test(command.replace(/'[^']*'/g, "''"));
+	return tokens.some((token) => "redirect" in token && !NO_FILE.test(token.redirect));
+}
+
+/** The simple commands of a line, the operators joining each to the next, and the operator that ends the line. */
+function chain(tokens: readonly Token[]): { commands: string[][]; joins: string[]; trailing: string } {
+	const commands: string[][] = [];
+	const joins: string[] = [];
+	let words: string[] = [];
+	let pending = "";
+	for (const token of tokens) {
+		if ("word" in token) {
+			if (words.length === 0 && commands.length > 0) joins.push(pending);
+			words.push(token.word);
+			pending = "";
+		} else if ("op" in token) {
+			if (words.length > 0) commands.push(words);
+			words = [];
+			pending = token.op;
+		}
+	}
+	if (words.length > 0) {
+		commands.push(words);
+		pending = "";
+	}
+	return { commands, joins, trailing: pending };
+}
+
+/**
+ * RB-4: true when `pattern` names the command that decides this line's exit code.
+ * The match must start the command (after wrappers such as `rtk`, `env`, `timeout`),
+ * every command before it must be joined by `&&` or `;`, every one after it by
+ * `&&`, and the line must not end in `&`. So `npm test | tail`, `npm test || true`,
+ * `npm test; echo done` and `echo npm test` are not evidence.
+ */
+export function provesClaim(command: string, pattern: RegExp): boolean {
+	const tokens = lexLine(command) as Token[] | null;
+	if (tokens === null) return false;
+	const { commands, joins, trailing } = chain(tokens);
+	if (trailing !== "" && trailing !== ";") return false;
+	const single = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""));
+	return commands.some((words, i) => {
+		const match = single.exec(launchedCommand(words).join(" "));
+		if (match === null || match.index !== 0) return false;
+		return joins.slice(0, i).every((op) => op === "&&" || op === ";") && joins.slice(i).every((op) => op === "&&");
+	});
+}
+
+/** RB-3: a successful command that proves the claim, after the last edit. */
+export function evidenceSince(records: readonly RanRecord[], pattern: RegExp): boolean {
+	return evidenceRecord(records, pattern) !== undefined;
+}
+
+/** The record `evidenceSince` found, for a judge that reads what ran. */
+export function evidenceRecord(records: readonly RanRecord[], pattern: RegExp): RanRecord | undefined {
+	let lastEdit = -1;
+	for (let i = 0; i < records.length; i++) if (records[i].edit) lastEdit = i;
+	for (let i = records.length - 1; i > lastEdit; i--) {
+		const record = records[i];
+		if (record.ok && record.command !== undefined && provesClaim(record.command, pattern)) return record;
+	}
+	return undefined;
+}
+
+/** The ran records of a branch, in order. Payloads of the wrong shape are skipped. */
+export function ranFromBranch(branch: readonly { type?: string; customType?: string; data?: unknown }[]): RanRecord[] {
+	const records: RanRecord[] = [];
+	for (const entry of branch) {
+		if (entry.type !== "custom" || entry.customType !== RAN_ENTRY) continue;
+		const data = entry.data as Partial<RanRecord> | undefined;
+		if (data === undefined || typeof data.ok !== "boolean" || typeof data.edit !== "boolean") continue;
+		if (data.command !== undefined && typeof data.command !== "string") continue;
+		records.push({
+			...(typeof data.command === "string" ? { command: data.command } : {}),
+			ok: data.ok,
+			edit: data.edit,
+			...(typeof data.output === "string" ? { output: data.output } : {}),
+		});
+	}
+	return records;
+}
+
+/** Tools whose calls are recorded: the shells, whose lines may prove a claim or edit, and the file tools, which edit. */
+export const SHELL_TOOLS = new Set(["bash", "powershell"]);
+export const EDIT_TOOLS = new Set(["edit", "write"]);
+
+/** The record for one finished call, or `undefined` for a tool that neither edits nor can prove anything. */
+export function ranRecord(toolName: string, input: Record<string, unknown>, isError: boolean): RanRecord | undefined {
+	if (EDIT_TOOLS.has(toolName)) return { ok: !isError, edit: !isError };
+	if (!SHELL_TOOLS.has(toolName) || typeof input.command !== "string") return undefined;
+	const command = input.command.length > RAN_COMMAND_CAP ? input.command.slice(0, RAN_COMMAND_CAP) : input.command;
+	return { command, ok: !isError, edit: bashEdits(input.command) };
+}
