@@ -26,7 +26,7 @@ export interface RulesTheme {
 
 /** One line of the list, before colours. */
 export type RulesRow =
-	| { readonly kind: "rule"; readonly rule: RulebookRule; readonly fired: boolean; readonly count: number }
+	| { readonly kind: "rule"; readonly rule: RulebookRule; readonly fired: boolean; readonly count: number; readonly acted?: number }
 	/** A project rule file waiting for its one-time review. */
 	| { readonly kind: "untrusted"; readonly file: string }
 	/** A rule file that could not be read at all. */
@@ -40,23 +40,49 @@ export interface RulesViewInput {
 	readonly fired: ReadonlySet<string>;
 	/** Lifetime fires by rule name: a user rule's across all projects, a project rule's in this project. */
 	readonly lifetime?: ReadonlyMap<string, number>;
+	/** Lifetime acted-on fires of `unless-ran` rules, by rule name (RB-6). */
+	readonly acted?: ReadonlyMap<string, number>;
 }
 
 /** The rows to show: every rule, then the files that did not become one. */
-export function rulesRows({ rules, untrusted, problems, fired, lifetime }: RulesViewInput): RulesRow[] {
+export function rulesRows({ rules, untrusted, problems, fired, lifetime, acted }: RulesViewInput): RulesRow[] {
 	return [
-		...rules.map((rule): RulesRow => ({ kind: "rule", rule, fired: fired.has(rule.name), count: lifetime?.get(rule.name) ?? 0 })),
+		...rules.map(
+			(rule): RulesRow => ({
+				kind: "rule",
+				rule,
+				fired: fired.has(rule.name),
+				count: lifetime?.get(rule.name) ?? 0,
+				...(rule.unlessRan === undefined ? {} : { acted: acted?.get(rule.name) ?? 0 }),
+			}),
+		),
 		...untrusted.map((entry): RulesRow => ({ kind: "untrusted", file: entry.file })),
 		...problems.map((entry): RulesRow => ({ kind: "problem", file: entry.file, problem: entry.problem })),
 	];
 }
 
 const SEP = " · ";
-/** "12 fires · fired this session", "12 fires", "not fired yet". A fire this session counts even if the store could not be written. */
-export function fireText(count: number, fired: boolean): string {
+/**
+ * "12 fires · 9 acted · fired this session", "12 fires", "not fired yet". A fire this session counts even if the
+ * store could not be written. `acted` is given for `unless-ran` rules only (RB-6).
+ */
+export function fireText(count: number, fired: boolean, acted?: number): string {
 	const total = Math.max(count, fired ? 1 : 0);
 	if (total === 0) return "not fired yet";
-	return `${total} ${total === 1 ? "fire" : "fires"}${fired ? " · fired this session" : ""}`;
+	return `${total} ${total === 1 ? "fire" : "fires"}${acted === undefined ? "" : ` · ${acted} acted`}${fired ? " · fired this session" : ""}`;
+}
+
+/** The 0.2.3 fields of a rule, one `name: value` line each, for the detail views. */
+export function ruleFieldLines(rule: RulebookRule): string[] {
+	const lines: string[] = [];
+	if (rule.intent !== undefined) lines.push(`intent: ${rule.intent}`);
+	if (rule.except !== undefined) lines.push(`except: ${rule.except.source}`);
+	if (rule.unlessRan !== undefined) lines.push(`unless-ran: ${rule.unlessRan.source}`);
+	if (rule.judge !== "off") lines.push(`judge: ${rule.judge}`);
+	if (rule.refire) lines.push("refire: true");
+	const examples = rule.examples.fires.length + rule.examples.quiet.length;
+	if (examples > 0) lines.push(`examples: ${rule.examples.fires.length} fire, ${rule.examples.quiet.length} quiet`);
+	return lines;
 }
 const baseName = (file: string): string => file.split("/").pop() ?? file;
 
@@ -106,7 +132,7 @@ export function renderRulesList(theme: RulesTheme, rows: readonly RulesRow[], se
 		}
 		const name = theme.bold(theme.fg(index === selected ? "accent" : "mdLink", sanitizeForTerminal(row.rule.name)));
 		const source = row.rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project");
-		const fires = theme.fg(row.fired || row.count > 0 ? "success" : "muted", fireText(row.count, row.fired));
+		const fires = theme.fg(row.fired || row.count > 0 ? "success" : "muted", fireText(row.count, row.fired, row.acted));
 		out.push(
 			...wrapLine(
 				`${cursor}${name}${sep}${source}${sep}${fires}${sep}${theme.fg("text", sanitizeForTerminal(row.rule.description))}`,
@@ -119,16 +145,24 @@ export function renderRulesList(theme: RulesTheme, rows: readonly RulesRow[], se
 }
 
 /** One rule in full: where it lives, what makes it fire, and what it says. */
-export function renderRuleDetail(theme: RulesTheme, rule: RulebookRule, fired: boolean, width: number, count = 0): string[] {
+export function renderRuleDetail(
+	theme: RulesTheme,
+	rule: RulebookRule,
+	fired: boolean,
+	width: number,
+	count = 0,
+	acted?: number,
+): string[] {
 	const lines: string[] = [
 		...wrapLine(
-			`${theme.bold(theme.fg("accent", sanitizeForTerminal(rule.name)))}${theme.fg("dim", SEP)}${rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project")}${theme.fg("dim", SEP)}${theme.fg(fired || count > 0 ? "success" : "muted", fireText(count, fired))}`,
+			`${theme.bold(theme.fg("accent", sanitizeForTerminal(rule.name)))}${theme.fg("dim", SEP)}${rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project")}${theme.fg("dim", SEP)}${theme.fg(fired || count > 0 ? "success" : "muted", fireText(count, fired, rule.unlessRan === undefined ? undefined : (acted ?? 0)))}`,
 			width,
 		),
 		...wrapLine(theme.fg("text", sanitizeForTerminal(rule.description)), width),
 		"",
 		...wrapLine(theme.fg("dim", "condition"), width),
 		...wrapLine(theme.fg("mdCode", sanitizeForTerminal(rule.condition)), width, "  "),
+		...ruleFieldLines(rule).flatMap((line) => wrapLine(theme.fg("dim", sanitizeForTerminal(line)), width, "  ")),
 		...wrapLine(theme.fg("dim", "file"), width),
 		...wrapLine(theme.fg("dim", sanitizeForTerminal(rule.file)), width, "  "),
 		"",
@@ -160,7 +194,7 @@ export function rulesText(input: RulesViewInput): string {
 	for (const row of rulesRows(input)) {
 		if (row.kind === "untrusted") lines.push(`  ${baseName(row.file)} · project · needs review (asked on the next prompt)`);
 		else if (row.kind === "problem") lines.push(`  ${baseName(row.file)} · skipped: ${row.problem}`);
-		else lines.push(`  ${row.rule.name} · ${row.rule.kind} · ${fireText(row.count, row.fired)} · ${row.rule.description}`);
+		else lines.push(`  ${row.rule.name} · ${row.rule.kind} · ${fireText(row.count, row.fired, row.acted)} · ${row.rule.description}`);
 	}
 	lines.push(
 		"A fired rule sends one hidden correction and shows a card. Sources: ~/.pi/agent/pi-keeper/rules/ and .pi/rules/. /rules <name> shows one.",
@@ -192,7 +226,7 @@ export async function rulesPanel(ctx: ExtensionContext, input: RulesViewInput): 
 					if (detail !== undefined) {
 						const fired = input.fired.has(detail.name);
 						return [
-							...renderRuleDetail(theme, detail, fired, width, input.lifetime?.get(detail.name) ?? 0),
+							...renderRuleDetail(theme, detail, fired, width, input.lifetime?.get(detail.name) ?? 0, input.acted?.get(detail.name)),
 							"",
 							...wrapLine(theme.fg("dim", "  Esc back · Esc again closes"), width),
 						];

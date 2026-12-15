@@ -17,7 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { loadRulebook } from "../extensions/rulebook.ts";
+import { loadRulebook, ruleSentence } from "../extensions/rulebook.ts";
 
 const args = process.argv.slice(2);
 const dirArg = args.indexOf("--dir");
@@ -61,13 +61,14 @@ for (const project of readdirSync(sessionsDir, { withFileTypes: true })) {
 		const text = assistantText(file);
 		if (text === "") continue;
 		for (const rule of book.rules) {
-			const match = rule.pattern.exec(text);
-			if (match === null) continue;
+			const sentence = ruleSentence(rule, text); // the runtime's matcher: condition, then except on the sentence
+			if (sentence === undefined) continue;
+			const index = text.indexOf(sentence);
 			const stat = stats.get(rule.name);
 			if (stat === undefined) continue;
 			stat.turns++;
 			stat.sessions.add(file);
-			if (EVIDENCE.test(text.slice(Math.max(0, match.index - WINDOW), match.index + WINDOW))) stat.backed++;
+			if (EVIDENCE.test(text.slice(Math.max(0, index - WINDOW), index + sentence.length + WINDOW))) stat.backed++;
 		}
 	}
 }

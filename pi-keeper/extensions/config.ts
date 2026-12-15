@@ -39,6 +39,10 @@
  * "prompt" is the old behaviour of appending them to the system prompt, for
  * small local models that follow prompt rules better. Written by
  * hand only — `/keeper` has no entry for it yet.
+ * `judgeModel` (default: the session's model) is the model a rulebook rule with
+ * `judge:` asks, as `provider/model-id` or a bare id (docs/adr/0010-rulebook.md).
+ * Only this file can name it, never a rule file: what the judge reads goes to that
+ * model's provider. Written by hand only.
  * `modeStatus` (default true) shows the mode in the footer status line; false hides it.
  * `modeWorkingRow` (default false) shows it in the working row too (`» auto · Working`,
  * plan and auto mode only). Both are set by the `/keeper` panel or by hand.
@@ -156,6 +160,8 @@ export interface KeeperConfig {
 	ccExtensionsPrompt: boolean;
 	/** Where the mode rules go: a message in the conversation, or (old behaviour) the system prompt. */
 	modeInstructions: "message" | "prompt";
+	/** The rulebook judge's model, `provider/id` or a bare id (docs/adr/0010, RB-9); undefined: the session's model. */
+	judgeModel: string | undefined;
 	/** Seconds the mode line shows above the prompt after a switch; 0 = off. Default 0 (off): it is intrusive. */
 	modeFlashSecs: number;
 	/** The mode in the footer status line. Default true; false hides it. */
@@ -279,6 +285,11 @@ export function parseConfig(text: string): KeeperConfig {
 	if (rawInstructions === "prompt") modeInstructions = "prompt";
 	else if (rawInstructions !== undefined && rawInstructions !== "message")
 		warnings.push('modeInstructions must be "message" or "prompt"; using "message"');
+	let judgeModel: string | undefined;
+	const rawJudge = (value as { judgeModel?: unknown }).judgeModel;
+	if (typeof rawJudge === "string" && rawJudge.trim() !== "") judgeModel = rawJudge.trim();
+	else if (rawJudge !== undefined && rawJudge !== null && rawJudge !== "")
+		warnings.push('judgeModel must be a model like "provider/model-id"; using the session\'s model');
 	const modeFlashSecs = parseFlashSecs((value as { modeFlashSecs?: unknown }).modeFlashSecs, warnings);
 	let backgroundAskPopup: BackgroundAskPopup = "always";
 	const rawPopup = (value as { backgroundAskPopup?: unknown }).backgroundAskPopup;
@@ -306,6 +317,7 @@ export function parseConfig(text: string): KeeperConfig {
 		projectReadApprovals,
 		ccExtensionsPrompt,
 		modeInstructions,
+		judgeModel,
 		modeFlashSecs,
 		modeStatus,
 		modeWorkingRow,
@@ -329,6 +341,7 @@ function fallback(warnings: string[]): KeeperConfig {
 		projectReadApprovals: warnings.length === 0,
 		ccExtensionsPrompt: true,
 		modeInstructions: "message",
+		judgeModel: undefined,
 		modeFlashSecs: DEFAULT_MODE_FLASH_SECS,
 		modeStatus: true,
 		modeWorkingRow: false,

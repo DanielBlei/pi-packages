@@ -16,10 +16,15 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSy
 import { dirname, join } from "node:path";
 import { findProjectRoot, sha256 } from "./project-rules/files.ts";
 
-export interface RuleFires {
-	version: 1;
+interface Counts {
 	user: Record<string, number>;
 	projects: Record<string, Record<string, number>>;
+}
+
+export interface RuleFires extends Counts {
+	version: 1;
+	/** Fires of `unless-ran` rules the model acted on (docs/adr/0010, RB-6); absent in files from before 0.2.3. */
+	acted: Counts;
 }
 
 export type RuleKind = "user" | "project";
@@ -38,39 +43,69 @@ function cleanCounts(value: unknown): Record<string, number> {
 }
 
 /** The store; anything missing, unreadable or malformed reads as empty. Never throws. */
+const cleanScope = (value: unknown): Counts => {
+	const out: Counts = { user: {}, projects: {} };
+	if (!isObject(value)) return out;
+	out.user = cleanCounts(value.user);
+	if (isObject(value.projects)) for (const [key, counts] of Object.entries(value.projects)) out.projects[key] = cleanCounts(counts);
+	return out;
+};
+
+const emptyStore = (): RuleFires => ({ version: 1, user: {}, projects: {}, acted: { user: {}, projects: {} } });
+
 export function readRuleFires(agentDir: string): RuleFires {
-	const out: RuleFires = { version: 1, user: {}, projects: {} };
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(ruleFiresFile(agentDir), "utf8"));
-		if (!isObject(parsed)) return out;
-		out.user = cleanCounts(parsed.user);
-		if (isObject(parsed.projects)) for (const [key, counts] of Object.entries(parsed.projects)) out.projects[key] = cleanCounts(counts);
+		if (!isObject(parsed)) return emptyStore();
+		return { version: 1, ...cleanScope(parsed), acted: cleanScope(parsed.acted) };
 	} catch {
-		return { version: 1, user: {}, projects: {} };
+		return emptyStore();
 	}
-	return out;
 }
 
 /** The lifetime counts that apply here: the user rules' (global) and this project's. */
 export function ruleFireCounts(agentDir: string, cwd: string): { user: Record<string, number>; project: Record<string, number> } {
+	return countsHere(agentDir, cwd, (store) => store);
+}
+
+/** The lifetime `acted` counts that apply here (RB-6). */
+export function ruleActedCounts(agentDir: string, cwd: string): { user: Record<string, number>; project: Record<string, number> } {
+	return countsHere(agentDir, cwd, (store) => store.acted);
+}
+
+function countsHere(
+	agentDir: string,
+	cwd: string,
+	scope: (store: RuleFires) => Counts,
+): { user: Record<string, number>; project: Record<string, number> } {
 	try {
-		const store = readRuleFires(agentDir);
-		return { user: store.user, project: store.projects[sha256(findProjectRoot(cwd))] ?? {} };
+		const counts = scope(readRuleFires(agentDir));
+		return { user: counts.user, project: counts.projects[sha256(findProjectRoot(cwd))] ?? {} };
 	} catch {
 		return { user: {}, project: {} };
 	}
 }
 
+/** Count one acted-on fire; returns the new count, or undefined when it could not be saved. Never throws. */
+export function recordRuleActed(agentDir: string, cwd: string, kind: RuleKind, name: string): number | undefined {
+	return bump(agentDir, cwd, kind, name, (store) => store.acted);
+}
+
 /** Count one fire; returns the new count, or undefined when it could not be saved. Never throws. */
 export function recordRuleFire(agentDir: string, cwd: string, kind: RuleKind, name: string): number | undefined {
+	return bump(agentDir, cwd, kind, name, (store) => store);
+}
+
+function bump(agentDir: string, cwd: string, kind: RuleKind, name: string, scope: (store: RuleFires) => Counts): number | undefined {
 	const file = ruleFiresFile(agentDir);
 	const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 	try {
 		const store = readRuleFires(agentDir);
-		let counts = store.user;
+		const target = scope(store);
+		let counts = target.user;
 		if (kind === "project") {
 			const key = sha256(findProjectRoot(cwd));
-			counts = store.projects[key] ?? (store.projects[key] = {});
+			counts = target.projects[key] ?? (target.projects[key] = {});
 		}
 		const next = (Object.hasOwn(counts, name) ? counts[name] : 0) + 1;
 		counts[name] = next;

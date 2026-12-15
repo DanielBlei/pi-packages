@@ -8,7 +8,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readRuleFires, recordRuleFire, ruleFireCounts, ruleFiresFile } from "../../extensions/rule-fires.ts";
+import {
+	readRuleFires,
+	recordRuleActed,
+	recordRuleFire,
+	ruleActedCounts,
+	ruleFireCounts,
+	ruleFiresFile,
+} from "../../extensions/rule-fires.ts";
 
 function dirs(): { agent: string; projA: string; projB: string; done: () => void } {
 	const base = mkdtempSync(join(tmpdir(), "rule-fires-"));
@@ -20,7 +27,11 @@ function dirs(): { agent: string; projA: string; projB: string; done: () => void
 test("a user rule is counted globally, a project rule per project", () => {
 	const { agent, projA, projB, done } = dirs();
 	try {
-		assert.deepEqual(readRuleFires(agent), { version: 1, user: {}, projects: {} }, "no file reads as empty");
+		assert.deepEqual(
+			readRuleFires(agent),
+			{ version: 1, user: {}, projects: {}, acted: { user: {}, projects: {} } },
+			"no file reads as empty",
+		);
 		assert.equal(recordRuleFire(agent, projA, "user", "no-claims"), 1);
 		assert.equal(recordRuleFire(agent, projB, "user", "no-claims"), 2, "the user rule counts across projects");
 		assert.equal(recordRuleFire(agent, projA, "project", "no-scope"), 1);
@@ -89,6 +100,23 @@ test("the directory is 0700, the file 0600, and no temp file stays behind", () =
 		assert.equal(statSync(join(agent, "pi-keeper")).mode & 0o777, 0o700);
 		assert.equal(statSync(ruleFiresFile(agent)).mode & 0o777, 0o600);
 		assert.deepEqual(readdirSync(join(agent, "pi-keeper")), ["rule-fires.json"], "atomic: written to a temp file and renamed");
+	} finally {
+		done();
+	}
+});
+
+// RB-6
+test("acted counts live next to the fires: an old file without them reads as zero, and a fire keeps them", () => {
+	const { agent, projA, done } = dirs();
+	try {
+		mkdirSync(join(agent, "pi-keeper"), { recursive: true });
+		writeFileSync(ruleFiresFile(agent), JSON.stringify({ version: 1, user: { r: 10 }, projects: {} }));
+		assert.deepEqual(ruleActedCounts(agent, projA), { user: {}, project: {} }, "a file from before 0.2.3");
+		assert.equal(recordRuleActed(agent, projA, "user", "r"), 1);
+		assert.equal(recordRuleActed(agent, projA, "project", "p"), 1);
+		assert.equal(recordRuleFire(agent, projA, "user", "r"), 11);
+		assert.deepEqual(ruleActedCounts(agent, projA), { user: { r: 1 }, project: { p: 1 } }, "the fire did not drop the acted counts");
+		assert.deepEqual(ruleFireCounts(agent, projA), { user: { r: 11 }, project: {} });
 	} finally {
 		done();
 	}

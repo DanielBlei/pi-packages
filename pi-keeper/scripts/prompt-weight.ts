@@ -50,6 +50,9 @@ const rule = (body: string): RulebookRule => ({
 	pattern: /\ball tests pass\b/i,
 	body,
 	hash: "",
+	judge: "off",
+	refire: false,
+	examples: { fires: [], quiet: [] },
 });
 
 console.log("Prompt weight of pi-keeper (characters, and a chars/4 estimate: the same rule pi uses)");

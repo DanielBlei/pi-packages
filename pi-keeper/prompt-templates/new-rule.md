@@ -1,10 +1,10 @@
 ---
 description: Write a pi-keeper rulebook rule from a description of what the model must not say or do
-argument-hint: "<what must not happen> [project]"
+argument-hint: "<what must not happen> [project] [from-last]"
 ---
 Create a pi-keeper rulebook rule for this: $@
 
-A rule is one Markdown file. It fires once per session when the model's finished answer matches its regex, and the body is the correction the model then receives.
+A rule is one Markdown file. It fires when the model's finished answer matches its regex, and the body is the correction the model then receives.
 
 Where to save it:
 - Default: `~/.pi/agent/pi-keeper/rules/<short-kebab-name>.md` (all projects).
@@ -15,16 +15,27 @@ Format (the file name, without `.md`, is the rule name):
 ```markdown
 ---
 description: One line on what must not happen. Shown by /rules and on the card.
+intent: What the rule is for, in plain English, with its exceptions.
 condition: (?i)\bshould work\b
+except: (?i)\b(not|never)\b
+fires: It should work now.
+fires: This should work fine.
+quiet: It should not work without the flag.
+quiet: Run it to see whether it works.
 ---
 Do not say the change "should work". Run it and quote the result, or say plainly
 that you did not run it.
 ```
 
 How to write it well:
-1. `condition` is one JavaScript regex, matched against the end of the answer's text blocks (not thinking, not tool arguments). A leading `(?i)` makes it case-insensitive. Use `\b` at both ends.
-2. Aim at the claim, not the topic: narrow enough that an innocent sentence does not match. Use a lookbehind or lookahead to exclude negations such as "not" or "never".
-3. The body says what to do instead, in one or two short sentences. A forgiving body ("if you did run it, quote the line") is better than a stern one.
-4. Before you save it, test the regex with `node -e` against one sentence that must match and two that must not. Show me the results.
+1. Write `intent` first: what the rule is for and when it does not apply ("a small change needs no proof").
+2. `condition` is one JavaScript regex, matched against the end of the answer's text blocks (not thinking, not tool arguments). A leading `(?i)` makes it case-insensitive. Use `\b` at both ends. Aim at the claim, not the topic.
+3. Put negations and other exceptions in `except`, a regex tested only on the sentence that matched, instead of lookbehinds in `condition`.
+4. If a command proves the claim (a test run proves "tests pass"), add `unless-ran:` with a regex for that command, matched from the start of the command: the rule then stays quiet when it succeeded after the last edit.
+5. Add at least two `fires:` lines (sentences that must fire) and two `quiet:` lines (sentences that must not). pi-keeper checks them every time it loads the rule and skips a rule that breaks them.
+6. If my request says "from-last", take the sentence from your previous answer that this rule is about and make it the first `fires:` line, word for word.
+7. The body says what to do instead, in one or two short sentences. A forgiving body ("if you did run it, quote the line") is better than a stern one.
+8. Leave out `judge:` and `refire:` unless I ask for them (`judge: fire|act|both` asks a model to confirm, and needs `intent`; `refire: true` fires on every match instead of once).
+9. Before you save it, test `condition` and `except` with `node -e` against the `fires:` and `quiet:` sentences. Show me the results.
 
 Then write the file, tell me its full path, and say that `/rules` lists it. Do not edit other files.

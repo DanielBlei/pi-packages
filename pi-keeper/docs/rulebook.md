@@ -18,11 +18,37 @@ text catalogue; this file is the operator's view.
 | Trust gate for project files | `project-rules/` (`trustedHash`, `recordTrust`) + `reviewRules` in `keeper/rulebook-review.ts` | one review per changed file set |
 | Tools | `scripts/rulebook-check.ts`, `scripts/rulebook-fires.ts` | intent check and corpus estimate |
 
-Limits that are design, not bugs: a rule fires **once per session**; matching is
-the assistant's **text blocks only** (no thinking, no tool arguments); only the
-last `RULE_SCAN_CAP` (20 000) characters of an answer are scanned; `continue` is
-skipped when the turn made tool calls; **subagent children are not policed**; the
-card needs a TUI.
+Limits that are design, not bugs: a plain rule fires **once while its correction
+is in context** (a compaction that drops it re-arms the rule); an `unless-ran` rule
+fires **at most once per prompt**; matching is the assistant's **text blocks only**
+(no thinking, no tool arguments); only the last `RULE_SCAN_CAP` (20 000)
+characters of an answer are scanned; `continue` is skipped when the turn made tool
+calls, and at most two fires per prompt ask for one; **subagent children are not
+policed**; the card needs a TUI. The rules behind all of this are
+[ADR 0010](adr/0010-rulebook.md).
+
+| Piece (0.2.3) | File | Job |
+|---|---|---|
+| Sentence matching, `except`, the parse cache | `findRuleMatches` / `ruleSentence` in `extensions/rulebook.ts` | `condition` on the tail, each match grown to its sentence, `except` on that sentence; one parse per file content |
+| Re-arm after compaction | `firedInContext` in `extensions/rulebook.ts` | the rules whose correction is at or after the latest compaction's first kept entry |
+| Evidence and edits | `extensions/rulebook-evidence.ts`, recorded at `tool_result` as `pi-keeper-ran` | `provesClaim` (the match starts the command and decides the exit code), `bashEdits`, `evidenceSince` |
+| Outcomes | `agent_settled` in `extensions/keeper/session-events.ts` | one `pi-keeper-rule-outcome` per fire: `acted`, `no action`, `replied`, `no chance`, `aborted`; `acted` counted in `rule-fires.json` |
+| The judge | `extensions/rulebook-verdict.ts`, `prompts/judge-fire.md`, `prompts/judge-act.md` | one yes/no request after a match; `judgeModel` in `pi-keeper.json`, else the session's model |
+
+## Debugging the 0.2.3 fields
+
+| Symptom | Check |
+|---|---|
+| An `unless-ran` rule fires although the tests ran | Grep the session's `pi-keeper-ran` entries: the test must come after the last `"edit":true`, have `"ok":true`, and its pattern must match from the start of one command that decides the exit code (`npm test \| tail` does not). |
+| An `unless-ran` rule never fires | A matching command succeeded after the last edit, maybe in an earlier prompt: that is by design. A bash write other than a redirect or `sed -i` (`cp`, a script) is not an edit. |
+| `except` does not silence a sentence | It is tested on the matched sentence only; a sentence ends at `.`/`!`/`?` before whitespace and at a line break, so "e.g. " splits one. |
+| The judge seems to do nothing | Look for `pi-keeper-rule-cleared` (the judge said no) and `"by":"judge"` on the fired record. `"by":"regex"` after a judged rule means no verdict: no model, a timeout, an error or an unclear reply. |
+| A plain rule fired twice in one session | A compaction dropped its correction (RB-2). That is the point; `refire: true` is the opt-in for firing on every match. |
+
+```bash
+grep -h '"customType":"pi-keeper-ran"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
+grep -h '"customType":"pi-keeper-rule-outcome"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
+```
 
 ## Fire counts
 

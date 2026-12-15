@@ -12,17 +12,25 @@ import { BASH_SHELL_FACT, childTail, contractSection } from "../prompt-blocks.ts
 import { patternString } from "../rules/why.ts";
 import { parseAllowedTools } from "../project-rules/parse.ts";
 import {
-	matchRules,
+	findRuleMatches,
+	quoteSentence,
 	RULE_MESSAGE,
 	correctionText,
 	ruleKey,
 	type RuleFireRecord,
 	RULE_FIRED_ENTRY,
+	RULE_OUTCOME_ENTRY,
+	RULE_CLEARED_ENTRY,
+	type RulebookRule,
+	type RuleOutcome,
 	RULES_PER_RUN_CAP,
 	firedFromBranch,
+	firedInContext,
 	ensureUserRuleDir,
 } from "../rulebook.ts";
-import { recordRuleFire } from "../rule-fires.ts";
+import { recordRuleActed, recordRuleFire } from "../rule-fires.ts";
+import { RAN_ENTRY, evidenceRecord, provesClaim, ranFromBranch, ranRecord } from "../rulebook-evidence.ts";
+import { JUDGE_OUTPUT_CHARS, aroundSentence, resolveJudgeModel, verdictAct, verdictFire } from "../rulebook-verdict.ts";
 import { canAskParent } from "../remote-relay.ts";
 import { setPreviewTextColor } from "../dialog.ts";
 import { loadConfig, CONFIG_FILE } from "../config.ts";
@@ -84,6 +92,9 @@ export interface SessionEventsDeps {
 	offerCcExtensionsFix: (ctx: ExtensionContext) => Promise<void>;
 }
 
+type RuleBranch = Parameters<typeof firedInContext>[0];
+const branchOf = (ctx: ExtensionContext): RuleBranch => ctx.sessionManager.getBranch() as unknown as RuleBranch;
+
 export function registerSessionEvents({
 	crossSession,
 	PROMPT_VERSION,
@@ -127,6 +138,8 @@ export function registerSessionEvents({
 		// A new user prompt starts a new run: earlier rejections no longer apply
 		runState.rejectedThisRun = false;
 		rulebookState.runFires = 0;
+		// RB-3: a run is one user prompt; a turn an extension triggers continues it
+		if ((event as { messageType?: string }).messageType !== "custom") rulebookState.runFired.clear();
 		// A project rulebook file needs the same one-time review as its permission rules
 		await reviewRules(ctx);
 		// The bash-shell fact must land before the capture below: that line renders the prompt
@@ -177,6 +190,7 @@ export function registerSessionEvents({
 	// we steer the text back so the retry sees it; an idle compaction is caught by the branch
 	// check on the next prompt.
 	pi.on("session_compact", async (_event, ctx) => {
+		rulebookState.inContext = firedInContext(branchOf(ctx)); // RB-2: a dropped correction re-arms its rule
 		// prompt placement: the text is in the system prompt, which a compaction keeps
 		if (childMode === undefined && settingsState.config.modeInstructions === "prompt") return;
 		const delivery = currentDelivery(ctx);
@@ -247,12 +261,61 @@ export function registerSessionEvents({
 	// nothing is interrupted (warn only). It terminates: a rule fires once per session, so it asks for at most one
 	// continuation, and none when the turn had tool results (the run goes on anyway) or past RULES_PER_RUN_CAP.
 	pi.on("turn_end", async (event, ctx) => {
-		if (childMode !== undefined || event.outcome !== "completed") return;
+		if (childMode !== undefined) return;
+		for (const fire of rulebookState.pending) fire.turnsAfter++;
+		if (event.outcome !== "completed") return;
 		const text = assistantText(event.message);
 		if (text === "") return;
 		const book = syncRulebook(ctx);
-		const fired = matchRules(book.rules, text, rulebookState.fired);
-		if (fired.length === 0) return;
+		// a plain rule waits while its correction is in context (RB-2), an unless-ran rule fires once per run (RB-3),
+		// a refire rule has no state at all (RB-13)
+		const blocked = new Set(
+			book.rules
+				.filter(
+					(rule) => !rule.refire && (rule.unlessRan === undefined ? rulebookState.inContext : rulebookState.runFired).has(ruleKey(rule)),
+				)
+				.map(ruleKey),
+		);
+		const matched = findRuleMatches(book.rules, text, blocked);
+		if (matched.length === 0) return;
+		const ran = ranFromBranch(branchOf(ctx));
+		// the judge is asked only here, after a match, and only by a rule that names it (RB-8)
+		let judgeModel: ReturnType<typeof resolveJudgeModel> | null = null;
+		const model = () => (judgeModel ??= resolveJudgeModel(ctx, settingsState.config.judgeModel));
+		const fired: Array<{ rule: RulebookRule; sentence: string; by: "regex" | "judge" }> = [];
+		const cleared: SessionBoundaryDraft[] = [];
+		for (const { rule, sentence } of matched) {
+			let by: "regex" | "judge" = "regex";
+			const evidence = rule.unlessRan === undefined ? undefined : evidenceRecord(ran, rule.unlessRan);
+			if (evidence !== undefined) {
+				if (rule.judge !== "act" && rule.judge !== "both") continue;
+				const backed = await verdictAct(ctx, model(), {
+					intent: rule.intent ?? rule.description,
+					claim: sentence,
+					command: evidence.command ?? "",
+					output: evidence.output ?? "(not recorded)",
+				});
+				if (backed !== false) continue;
+				by = "judge";
+			} else if (rule.judge === "fire" || rule.judge === "both") {
+				const breaks = await verdictFire(ctx, model(), {
+					intent: rule.intent ?? rule.description,
+					sentence,
+					context: aroundSentence(text, sentence),
+				});
+				if (breaks === false) {
+					cleared.push({
+						type: "custom",
+						customType: RULE_CLEARED_ENTRY,
+						data: { rule: ruleKey(rule), sentence: quoteSentence(sentence) },
+					});
+					continue;
+				}
+				if (breaks === true) by = "judge";
+			}
+			fired.push({ rule, sentence, by });
+		}
+		if (fired.length === 0) return cleared.length === 0 ? undefined : { entries: [...event.entries, ...cleared] };
 		const at = new Date().toISOString();
 		const entries: SessionBoundaryDraft[] = [
 			...event.entries,
@@ -261,19 +324,86 @@ export function registerSessionEvents({
 				customType: RULE_MESSAGE,
 				content: correctionText(fired),
 				display: false,
-				details: { rules: fired.map(ruleKey) },
+				details: { rules: fired.map(({ rule }) => ruleKey(rule)) },
 			},
+			...cleared,
 		];
-		for (const rule of fired) {
+		for (const { rule, sentence, by } of fired) {
 			// marking before the return keeps a retry of this turn from firing it twice
 			rulebookState.fired.add(ruleKey(rule));
+			rulebookState.inContext.add(ruleKey(rule));
+			if (rule.unlessRan !== undefined) rulebookState.runFired.add(ruleKey(rule));
+			rulebookState.pending.push({
+				rule: ruleKey(rule),
+				kind: rule.kind,
+				...(rule.unlessRan === undefined ? {} : { unlessRan: rule.unlessRan }),
+				ranAt: ran.length,
+				turnsAfter: 0,
+				by,
+			});
 			recordRuleFire(getAgentDir(), ctx.cwd, rule.kind, ruleKey(rule)); // the lifetime count; a failed save never fails the fire
-			const data: RuleFireRecord = { rule: ruleKey(rule), kind: rule.kind, description: rule.description, at };
+			const data: RuleFireRecord = {
+				rule: ruleKey(rule),
+				kind: rule.kind,
+				description: rule.description,
+				at,
+				sentence: quoteSentence(sentence),
+				by,
+			};
 			entries.push({ type: "custom", customType: RULE_FIRED_ENTRY, data });
 		}
 		const cont = event.toolResults.length === 0 && rulebookState.runFires < RULES_PER_RUN_CAP;
 		if (cont) rulebookState.runFires++;
 		return { entries, continue: cont };
+	});
+
+	// RB-3 to RB-5: what ran, for `unless-ran` rules. Recorded in the session, so evidence survives a resume;
+	// a nested call (codemode) has its own tool_result. Children are not policed, so they record nothing.
+	pi.on("tool_result", (event, ctx) => {
+		if (childMode !== undefined) return undefined;
+		let record = ranRecord(event.toolName, event.input, event.isError);
+		if (record === undefined) return undefined;
+		// keep the output's end only for a command a rule's act judge may read (RB-8); everything else stays small
+		const command = record.command;
+		if (command !== undefined && record.ok) {
+			const judged = syncRulebook(ctx).rules.some(
+				(rule) => rule.unlessRan !== undefined && (rule.judge === "act" || rule.judge === "both") && provesClaim(command, rule.unlessRan),
+			);
+			if (judged) {
+				const output = event.content
+					.flatMap((block) => (block.type === "text" ? [block.text] : []))
+					.join("\n")
+					.slice(-JUDGE_OUTPUT_CHARS);
+				record = { ...record, output };
+			}
+		}
+		pi.appendEntry(RAN_ENTRY, record);
+		return undefined;
+	});
+
+	// RB-6: one outcome per fire, once the run is over (after any retry, compaction or queued continuation)
+	pi.on("agent_settled", (event, ctx) => {
+		if (childMode !== undefined || rulebookState.pending.length === 0) return;
+		const pending = rulebookState.pending.splice(0);
+		const ran = ranFromBranch(branchOf(ctx));
+		for (const fire of pending) {
+			const acted =
+				fire.unlessRan !== undefined &&
+				ran
+					.slice(fire.ranAt)
+					.some((record) => record.ok && record.command !== undefined && provesClaim(record.command, fire.unlessRan as RegExp));
+			const outcome: RuleOutcome = event.aborted
+				? "aborted"
+				: acted
+					? "acted"
+					: fire.turnsAfter === 0
+						? "no chance"
+						: fire.unlessRan === undefined
+							? "replied"
+							: "no action";
+			pi.appendEntry(RULE_OUTCOME_ENTRY, { rule: fire.rule, kind: fire.kind, outcome, by: fire.by });
+			if (outcome === "acted") recordRuleActed(getAgentDir(), ctx.cwd, fire.kind, fire.rule);
+		}
 	});
 
 	// A parent's level change reaches its children at their next run (subagent-thinking: follow):
@@ -289,7 +419,10 @@ export function registerSessionEvents({
 		runState.commandGrant = undefined;
 		modeState.note = ""; // a re-entry or plan-file note belongs to the session that switched
 		// rules already fired on this branch stay fired: a resume or a fork must not repeat a correction
-		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
+		rulebookState.fired = firedFromBranch(branchOf(ctx));
+		rulebookState.inContext = firedInContext(branchOf(ctx));
+		rulebookState.runFired.clear();
+		rulebookState.pending = [];
 		rulebookState.runFires = 0;
 		rulebookState.reviewKey = undefined;
 		rulebookState.ignoredKey = undefined;
@@ -352,7 +485,8 @@ export function registerSessionEvents({
 	pi.on("session_tree", async (_event, ctx) => {
 		modeState.note = ""; // a note from the branch we just left must not reach the next mode block
 		// the fired records of the branch we switched to, not the one we left
-		rulebookState.fired = firedFromBranch(ctx.sessionManager.getBranch() as Array<{ type?: string; customType?: string; data?: unknown }>);
+		rulebookState.fired = firedFromBranch(branchOf(ctx));
+		rulebookState.inContext = firedInContext(branchOf(ctx));
 		restoreState(ctx);
 		// the branch we switched to decides the scratch dir: its record when it has one, else the live dir stays
 		if (childMode === undefined) {

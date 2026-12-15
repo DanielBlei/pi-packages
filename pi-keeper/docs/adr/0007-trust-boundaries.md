@@ -64,6 +64,8 @@ bypasses is worthless.
 
 A project rule file (`.pi/rules/*.md`) is the same threat as a project `allow` rule, aimed at the model, so it gets the same review gate: an unreviewed file is not even parsed into a rule. Code: `extensions/rulebook.ts`.
 
+A rule's optional judge ([0010](0010-rulebook.md)) sends the matched sentence, the text around it and, for `act`, the command and the tail of its output to the provider of the judge's model. That can be a different provider from the session's, so the model is named only in the user's own `pi-keeper.json`, never in a rule file. Command output is untrusted: it can try to steer the `act` judge into answering "yes", which counts as evidence and silences the fire. A judge that fails or replies unclearly never silences a rule. A steered "yes" can: that is accepted, because a rule only warns and never blocks.
+
 ## Approved means unchanged; the rtk exception
 
 After you approve a bash, PowerShell or file-tool call, its input is locked: a later rewrite by another extension makes the call fail rather than run something you did not see. The one trusted exception is this package's own `rtk rewrite`, because rtk is a semantics-preserving optimizer (`extensions/rtk-rewrite.ts`).
