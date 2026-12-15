@@ -23,6 +23,26 @@ export function canAttempt(counts: FailureCounts): boolean {
 	return counts.attempts < MAX_DETERMINISTIC_FAILURES && counts.transientFailures < MAX_TRANSIENT_FAILURES
 }
 
+/**
+ * pi expands `/skill:name args` into `<skill ...>SKILL.md</skill>\n\nargs`
+ * before extensions see the prompt. The skill body is the skill author's text,
+ * not the user's, so a title comes from the args alone.
+ */
+const SKILL_BLOCK = /^<skill name="[^"]*" location="[^"]*">[\s\S]*?<\/skill>\s*/
+
+/**
+ * What the user actually said: the prompt without an expanded skill block.
+ * Empty for a bare `/skill:name`, which has nothing to title yet.
+ */
+export function userWords(prompt: string): string {
+	return prompt.trim().replace(SKILL_BLOCK, "").trim()
+}
+
+/** Name of the skill a prompt was expanded from, if it starts with one. */
+export function skillName(prompt: string): string | undefined {
+	return /^<skill name="([^"]*)"/.exec(prompt.trim())?.[1] || undefined
+}
+
 /** Long first prompts keep their beginning and end; the middle is dropped. */
 const HEAD_CHARS = 600
 const TAIL_CHARS = 2400

@@ -22,6 +22,7 @@ On the first prompt of an unnamed session, it asks a model for a 3–8 word titl
 - The title call is a separate side-channel request. It adds nothing to the session, so the conversation's prompt cache is untouched, and it never blocks the agent loop (capped at 20 s).
 - A name you set (`/name`, `--name`, `/topic <title>`) always wins, and a late reply never names the wrong session.
 - Failures are silent: network errors, timeouts, 429 and 5xx retry on your next message (up to 5 per session); an empty title or a 4xx stops after 2 attempts. `/topic` is not limited.
+- A session started by a bare `/skill:name` gets a provisional title from the skill name (never from the skill's text); your first prompt with words of its own replaces it. `/topic` skips skill-only messages the same way.
 - Titles are clipped by terminal cell width, so CJK text fits.
 
 ## Commands

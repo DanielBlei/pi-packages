@@ -31,7 +31,7 @@ import {
 	saveConfig,
 	type TopicConfig,
 } from "./config.ts"
-import { assistantText, buildTopicRequest, canAttempt, generateAndApply } from "./title.ts"
+import { assistantText, buildTopicRequest, canAttempt, generateAndApply, skillName, userWords } from "./title.ts"
 
 /** Upper bound on one title request; it must never outlive a session by much. */
 const REQUEST_TIMEOUT_MS = 20_000
@@ -47,6 +47,8 @@ interface SessionState {
 	attempts: number
 	/** Transient failures: network, timeout, 429, 5xx. */
 	transientFailures: number
+	/** Title we set from a bare `/skill:name`; the first real prompt may replace it. */
+	provisional?: string
 }
 
 export default function sessionTopic(pi: ExtensionAPI): void {
@@ -71,13 +73,19 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 		if (typeof outgoing !== "string") return
 		if (!config.enabled) return
 
-		const prompt = outgoing.trim()
+		// A bare `/skill:name` carries no user words: title it from the skill name
+		// for now, and let the first prompt with words replace that.
+		const words = userWords(outgoing)
+		const skill = skillName(outgoing)
+		const prompt = words || (skill ? `Run the "${skill}" skill` : "")
 		if (!prompt) return
-		if (pi.getSessionName()?.trim()) return
 
 		const sessionId = ctx.sessionManager.getSessionId()
 		const state = states.get(sessionId) ?? { pending: false, attempts: 0, transientFailures: 0 }
 		states.set(sessionId, state)
+		const current = pi.getSessionName()?.trim()
+		const replaceProvisional = Boolean(current && words && current === state.provisional)
+		if (current && !replaceProvisional) return
 		if (state.pending || !canAttempt(state)) return
 
 		const model = resolveModel(ctx, config.model)
@@ -86,7 +94,7 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 		state.pending = true
 		// The handler must return synchronously: pi awaits it before the run
 		// starts, and the title must not delay the user's work.
-		void nameSession(pi, ctx, sessionId, prompt, model, state, config).catch((error) =>
+		void nameSession(pi, ctx, sessionId, prompt, model, state, config, { bare: !words, replace: replaceProvisional }).catch((error) =>
 			debug(config, `failed: ${describe(error)}`),
 		)
 	})
@@ -103,7 +111,7 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 
 			const prompt = firstUserText(ctx)
 			if (!prompt) {
-				ctx.ui.notify("No user message in this session yet", "warning")
+				ctx.ui.notify("No user message with text yet (a bare skill start does not count)", "warning")
 				return
 			}
 			const model = resolveModel(ctx, config.model)
@@ -194,6 +202,7 @@ async function nameSession(
 	model: Model<Api>,
 	state: SessionState,
 	config: TopicConfig,
+	mode: { bare: boolean; replace: boolean },
 ): Promise<void> {
 	try {
 		const outcome = await generateAndApply(prompt, {
@@ -203,7 +212,9 @@ async function nameSession(
 			setSessionName: (name) => pi.setSessionName(name),
 			completeQuestion: (text) => completeTitle(ctx, model, text, config),
 			maxWidth: config.maxCells,
+			force: mode.replace,
 		})
+		if (outcome === "applied") state.provisional = mode.bare ? pi.getSessionName() : undefined
 		if (outcome === "empty") state.attempts++
 		debug(config, `auto outcome=${outcome} name=${JSON.stringify(pi.getSessionName())} session=${sessionId}`)
 	} catch (error) {
@@ -282,14 +293,14 @@ function resolveModel(ctx: ExtensionContext, override: string | null): Model<Api
 	return (bare.find((model) => ctx.modelRegistry.hasConfiguredAuth(model)) ?? bare[0]) as Model<Api> | undefined
 }
 
-/** First user message text on the active branch, for `/topic`. */
+/** First user message with words of the user's own on the active branch, for `/topic`. */
 function firstUserText(ctx: ExtensionContext): string | undefined {
 	for (const entry of ctx.sessionManager.getBranch()) {
 		if (entry.type !== "message") continue
 		const message = entry.message as { role?: string; content?: unknown }
 		if (message.role !== "user") continue
-		const text = messageText(message.content)
-		if (text?.trim()) return text
+		const text = userWords(messageText(message.content))
+		if (text) return text
 	}
 	return undefined
 }

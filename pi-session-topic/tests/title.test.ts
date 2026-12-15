@@ -7,6 +7,8 @@ import {
 	displayWidth,
 	generateAndApply,
 	normalizeTitle,
+	skillName,
+	userWords,
 	type ApplyDeps,
 } from "../extensions/title.ts"
 
@@ -200,4 +202,21 @@ test("normalizeTitle: clipping never separates a combining mark from its base", 
 	const accented = "é"
 	const title = normalizeTitle(accented.repeat(30), 9)
 	assert.equal(title, accented.repeat(4))
+})
+
+test("userWords: a bare expanded skill has no user words", () => {
+	const bare = '<skill name="review" location="/s/review/SKILL.md">\nReferences are relative to /s/review.\n\nDo a review.\n</skill>'
+	assert.equal(userWords(bare), "")
+})
+
+test("userWords: keeps the args after an expanded skill and plain prompts untouched", () => {
+	const block = '<skill name="review" location="/s/review/SKILL.md">\nBody\n</skill>'
+	assert.equal(userWords(`${block}\n\nreview the auth change`), "review the auth change")
+	assert.equal(userWords("  fix the CI pipeline "), "fix the CI pipeline")
+	assert.equal(userWords("mention <skill> tags in docs"), "mention <skill> tags in docs")
+})
+
+test("skillName: reads the skill of an expanded prompt, nothing for plain text", () => {
+	assert.equal(skillName('<skill name="review" location="/s">\nBody\n</skill>'), "review")
+	assert.equal(skillName("fix the CI pipeline"), undefined)
 })
