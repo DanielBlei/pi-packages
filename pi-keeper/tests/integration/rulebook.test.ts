@@ -403,6 +403,14 @@ describe("each fire gets one outcome when the run settles", () => {
 		assert.match(h.dialogs.at(-1)?.title ?? "", /Rule no-claims \(user\) · 1 fire · 1 acted/);
 	});
 
+	it("a cut command is not proof: what its 4 000 characters hide could be a || true (RB-4)", async () => {
+		const h = await fired(UNLESS);
+		await h.toolResult("t1", { command: `npm test${" ".repeat(4_100)}` }, { toolName: "bash" });
+		await h.turnEnd(assistantMessage("npm test: 12 passed."));
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["no action"], "a truncated command never proves the claim");
+	});
+
 	it("no action: another turn, no test", async () => {
 		const h = await fired(UNLESS);
 		await h.turnEnd(assistantMessage("Moving on."));
@@ -472,18 +480,34 @@ describe("the evidence judge (0010)", () => {
 		await unbacked.turnEnd(BREAKS);
 		assert.equal(unbacked.delivered(RULE_MESSAGE).length, 1);
 		assert.deepEqual(firedBy(unbacked), ["judge"]);
+		// the persisted entry names the rule's kind, so the report counts it with its fires
+		const judgedEntry = unbacked.entries
+			.filter((e) => e.type === "custom" && (e as unknown as { customType?: string }).customType === "pi-keeper-rule-judged")
+			.map((e) => (e as unknown as { data: { rule: string; kind: string } }).data)
+			.at(0);
+		assert.equal(judgedEntry?.kind, "user");
 	});
 
 	// RB-8: the judge is told what is being proved, in plain words; the regexes stay out
 	it("the judge reads the rule, the claim, the command and the end of its output", async () => {
 		const h = await judged(`intent: Only a full test run proves all tests pass.\n${UNLESS}`);
-		await tested(h);
+		// output longer than the kept tail: the judge sees the end, not the start
+		await h.toolResult(
+			"t1",
+			{ command: "npm test" },
+			{
+				toolName: "bash",
+				content: [{ type: "text", text: `START-9-tests-ran${"x".repeat(2_500)}END-9-passed` }],
+			},
+		);
 		await h.turnEnd(BREAKS);
 		const prompt = h.modelCalls[0]?.prompt ?? "";
 		assert.match(prompt, /Rule: Do not claim tests pass when they did not run\. Only a full test run proves all tests pass\./);
 		assert.match(prompt, /Claim: "All tests pass\."/);
 		assert.match(prompt, /these commands succeeded after the assistant's last edit/);
 		assert.match(prompt, /1\. `npm test`/);
+		assert.match(prompt, /END-9-passed/, "the judge reads the output's end");
+		assert.doesNotMatch(prompt, /START-9-tests-ran/, "not its start, once past the cap");
 		assert.doesNotMatch(prompt, /\\b|\(\?i\)/, "no regex in the prompt");
 	});
 

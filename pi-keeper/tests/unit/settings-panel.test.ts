@@ -309,3 +309,24 @@ test("a read-only row never changes; a text tab shows its lines and Esc closes t
 	panel.component.handleInput(KEYS.enter);
 	assert.equal(panel.finishes(), 1, "a result with close: true closes the panel");
 });
+
+test("a text tab keeps a line that contains 'to cancel': only the settings list's own hint is dropped", async () => {
+	const panel = await open({
+		sections: [
+			{
+				id: "rule",
+				label: "Rule",
+				items: [{ id: "enabled", label: "Enabled", values: ["true", "false"] }],
+				// a correction can say anything; the hint search must not eat it
+				text: () => ["Press Escape to cancel the operation.", "The rule's second line."],
+			},
+		],
+		values: { enabled: "true" },
+	});
+	panel.component.handleInput(KEYS.tab);
+	const lines = panel.component.render(80).map(strip).join("\n");
+	assert.match(lines, /Press Escape to cancel the operation\./);
+	assert.match(lines, /The rule's second line\./);
+	panel.component.handleInput(KEYS.escape);
+	await panel.done;
+});

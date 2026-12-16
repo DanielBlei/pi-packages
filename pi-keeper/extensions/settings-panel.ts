@@ -322,8 +322,11 @@ export async function settingsPanel(
 				const body = text === undefined ? (lists[active]?.render(w) ?? []) : text(w, theme);
 				// drop SettingsList's own hint line: the footer below is the single source,
 				// and its selected row's description stays (it is the help text).
-				// "Esc to cancel" or "escape/ctrl+c to cancel", depending on the pi-tui version
-				const hint = body.findIndex((line) => /\bto cancel\b/i.test(line));
+				// "Esc to cancel" or "escape/ctrl+c to cancel", depending on the pi-tui version.
+				// Only SettingsList output has the hint: a text tab (the rule as written, a
+				// stats figure, a quoted sentence) may well contain "to cancel", and the
+				// search must not eat that line and everything after it.
+				const hint = text === undefined ? body.findIndex((line) => /\bto cancel\b/i.test(line)) : -1;
 				const rows = hint >= 0 ? body.slice(0, hint) : [...body];
 				while (rows.length > 0 && rows[rows.length - 1] === "") rows.pop();
 				const footer =

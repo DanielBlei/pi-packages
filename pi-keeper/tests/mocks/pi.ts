@@ -373,7 +373,7 @@ export interface Harness {
 	toolResult(
 		id: string,
 		input?: Record<string, unknown>,
-		options?: { toolName?: string; isError?: boolean; parentToolCallId?: string },
+		options?: { toolName?: string; isError?: boolean; parentToolCallId?: string; content?: Array<{ type: "text"; text: string }> },
 	): Promise<{ content: unknown[] } | undefined>;
 	agentEnd(): Promise<void>;
 	/** Fires `agent_settled`: the run is over, with no retry or continuation left. */
@@ -998,7 +998,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			const results = await fire("tool_result", {
 				toolCallId: id,
 				input,
-				content: [],
+				content: options.content ?? [],
 				isError: options.isError ?? false,
 				...(options.toolName === undefined ? {} : { toolName: options.toolName }),
 				...(options.parentToolCallId === undefined ? {} : { parentToolCallId: options.parentToolCallId }),

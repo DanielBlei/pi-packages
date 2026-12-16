@@ -308,7 +308,7 @@ export function registerSessionEvents({
 				judged.push({
 					type: "custom",
 					customType: RULE_JUDGED_ENTRY,
-					data: { rule: ruleKey(rule), model: result.model, answer: result.answer, ms: result.ms, proofs: proofs.length },
+					data: { rule: ruleKey(rule), kind: rule.kind, model: result.model, answer: result.answer, ms: result.ms, proofs: proofs.length },
 				});
 				stats.push({ kind: rule.kind, name: ruleKey(rule), update: { type: "judged", answer: result.answer, ms: result.ms } });
 				judgeAnswers.set(ruleKey(rule), result.answer);
@@ -388,9 +388,10 @@ export function registerSessionEvents({
 		if (childMode !== undefined) return undefined;
 		let record = ranRecord(event.toolName, event.input, event.isError);
 		if (record === undefined) return undefined;
-		// keep the output's end only for a command a rule's act judge may read (RB-8); everything else stays small
+		// keep the output's end only for a command a rule's act judge may read (RB-8); everything else stays small.
+		// A cut command proves nothing (RB-4), so its output is not kept either
 		const command = record.command;
-		if (command !== undefined && record.ok) {
+		if (command !== undefined && record.ok && record.cut !== true) {
 			const judged = syncRulebook(ctx).rules.some(
 				(rule) => rule.unlessRan !== undefined && rule.judge === "evidence" && provesClaim(command, rule.unlessRan),
 			);
@@ -417,7 +418,11 @@ export function registerSessionEvents({
 				fire.unlessRan !== undefined &&
 				ran
 					.slice(fire.ranAt)
-					.some((record) => record.ok && record.command !== undefined && provesClaim(record.command, fire.unlessRan as RegExp));
+					// a cut command proves nothing: what was cut off could hide a `|| true` (RB-4)
+					.some(
+						(record) =>
+							record.ok && record.command !== undefined && record.cut !== true && provesClaim(record.command, fire.unlessRan as RegExp),
+					);
 			const outcome: RuleOutcome = event.aborted
 				? "aborted"
 				: acted
@@ -427,7 +432,8 @@ export function registerSessionEvents({
 						: fire.unlessRan === undefined
 							? "replied"
 							: "no action";
-			pi.appendEntry(RULE_OUTCOME_ENTRY, { rule: fire.rule, kind: fire.kind, outcome, by: fire.by });
+			// the fire's id, so the report can match the outcome to its fire (RB-22)
+			pi.appendEntry(RULE_OUTCOME_ENTRY, { rule: fire.rule, kind: fire.kind, outcome, by: fire.by, id: fire.id });
 			if (outcome === "acted") recordRuleActed(getAgentDir(), ctx.cwd, fire.kind, fire.rule);
 			stats.push({ kind: fire.kind, name: fire.rule, update: { type: "outcome", id: fire.id, outcome } });
 		}

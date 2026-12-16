@@ -8,7 +8,7 @@
  * `npm run rulebook-report -- --dir <sessions dir> --rule <name> --json`.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_OUTCOME_ENTRY } from "../extensions/rulebook.ts";
@@ -23,6 +23,17 @@ const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agen
 const sessionsDir = option("--dir") ?? join(agentDir, "sessions");
 const only = option("--rule");
 const asJson = args.includes("--json");
+
+// an explicit --dir that cannot be read is an error, not a silent empty report; a
+// readable empty directory still reports zero sessions
+if (args.includes("--dir")) {
+	try {
+		if (!statSync(sessionsDir).isDirectory()) throw new Error("not a directory");
+	} catch (error) {
+		console.error(`rulebook-report: cannot read ${sessionsDir}: ${error instanceof Error ? error.message : String(error)}`);
+		process.exit(1);
+	}
+}
 
 /** By `<kind>:<rule>`: a project rule's name is shared across projects here. */
 const byRule = new Map<string, RuleStats>();
@@ -51,6 +62,21 @@ function sessionFiles(dir: string): string[] {
 	return out;
 }
 
+/** One rule event read from a session line, before the events are ordered by their time. */
+interface RuleEvent {
+	readonly at: string;
+	readonly customType: string;
+	readonly kind: string;
+	readonly rule: string;
+	readonly data: Record<string, unknown>;
+	/** The model that was answering, for a fire that names none (pre-0.2.3 records). */
+	readonly model?: string;
+}
+
+const events: RuleEvent[] = [];
+/** Entry identities seen, so a fork's copied entries are not counted twice. */
+const seen = new Set<string>();
+
 for (const file of sessionFiles(sessionsDir).sort()) {
 	files++;
 	let text: string;
@@ -60,51 +86,78 @@ for (const file of sessionFiles(sessionsDir).sort()) {
 		continue;
 	}
 	let model: string | undefined;
-	let at = "";
 	for (const line of text.split("\n")) {
-		if (line.includes('"assistant"')) {
-			try {
-				const message = (JSON.parse(line) as { message?: { role?: string; provider?: string; model?: string } }).message;
-				if (message?.role === "assistant" && message.provider !== undefined && message.model !== undefined)
-					model = `${message.provider}/${message.model}`;
-			} catch {
-				/* not a message */
-			}
-			continue;
-		}
-		if (!line.includes('"pi-keeper-rule-')) continue;
-		let entry: { customType?: string; timestamp?: string; data?: Record<string, unknown> };
+		if (!line.includes('"pi-keeper-rule-') && !line.includes('"assistant"')) continue;
+		let parsed: {
+			message?: { role?: string; provider?: string; model?: string };
+			customType?: string;
+			id?: string;
+			timestamp?: string;
+			data?: Record<string, unknown>;
+		};
 		try {
-			entry = JSON.parse(line) as typeof entry;
+			parsed = JSON.parse(line) as typeof parsed;
 		} catch {
 			continue;
 		}
-		const data = entry.data;
-		if (data === undefined || typeof data.rule !== "string" || (only !== undefined && data.rule !== only)) continue;
-		const kind = typeof data.kind === "string" ? data.kind : "user";
-		at = typeof data.at === "string" ? data.at : (entry.timestamp ?? at);
-		const key = `${kind}:${data.rule}`;
-		if (entry.customType === RULE_FIRED_ENTRY) {
-			const fireModel = typeof data.model === "string" ? data.model : model;
-			byRule.set(
-				key,
-				applyUpdate(statsOf(kind, data.rule, at), {
-					type: "fire",
-					fire: {
-						id: `${file}#${at}`,
-						at,
-						sentence: typeof data.sentence === "string" ? data.sentence : "(not recorded before 0.2.3)",
-						by: typeof data.by === "string" ? data.by : "regex",
-						...(fireModel === undefined ? {} : { model: fireModel }),
-					},
-				}),
-			);
-		} else if (entry.customType === RULE_JUDGED_ENTRY && typeof data.answer === "string") {
-			const ms = typeof data.ms === "number" ? data.ms : 0;
-			byRule.set(key, applyUpdate(statsOf(kind, data.rule, at), { type: "judged", answer: data.answer, ms }));
-		} else if (entry.customType === RULE_OUTCOME_ENTRY && typeof data.outcome === "string") {
-			byRule.set(key, applyUpdate(statsOf(kind, data.rule, at), { type: "outcome", id: "", outcome: data.outcome }));
+		// `null` parses fine and reaches the field reads: skip it like a failed parse
+		if (parsed === null || typeof parsed !== "object") continue;
+		if (parsed.message?.role === "assistant") {
+			if (parsed.message.provider !== undefined && parsed.message.model !== undefined)
+				model = `${parsed.message.provider}/${parsed.message.model}`;
+			continue;
 		}
+		const data = parsed.data;
+		if (data === undefined || data === null || typeof data.rule !== "string" || (only !== undefined && data.rule !== only)) continue;
+		// a fork's copied entries keep their id: count each identity once, whichever file carries it
+		const identity = `${typeof parsed.id === "string" && parsed.id !== "" ? parsed.id : file}@${parsed.timestamp ?? ""}`;
+		if (seen.has(identity)) continue;
+		seen.add(identity);
+		events.push({
+			at: typeof data.at === "string" ? data.at : (parsed.timestamp ?? ""),
+			customType: parsed.customType ?? "",
+			kind: typeof data.kind === "string" ? data.kind : "user",
+			rule: data.rule,
+			data,
+			...(model === undefined ? {} : { model }),
+		});
+	}
+}
+
+// path order is not time order across project folders: order by the event's own
+// time, so `since` is the first event and the recent fires are the newest ten
+events.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+for (const event of events) {
+	const key = `${event.kind}:${event.rule}`;
+	if (event.customType === RULE_FIRED_ENTRY) {
+		const fireModel = typeof event.data.model === "string" ? event.data.model : event.model;
+		byRule.set(
+			key,
+			applyUpdate(statsOf(event.kind, event.rule, event.at), {
+				type: "fire",
+				fire: {
+					// the same id the live statistics and the outcome entry use
+					id: `${event.at}#${event.rule}`,
+					at: event.at,
+					sentence: typeof event.data.sentence === "string" ? event.data.sentence : "(not recorded before 0.2.3)",
+					by: typeof event.data.by === "string" ? event.data.by : "regex",
+					...(fireModel === undefined ? {} : { model: fireModel }),
+				},
+			}),
+		);
+	} else if (event.customType === RULE_JUDGED_ENTRY && typeof event.data.answer === "string") {
+		const ms = typeof event.data.ms === "number" ? event.data.ms : 0;
+		byRule.set(key, applyUpdate(statsOf(event.kind, event.rule, event.at), { type: "judged", answer: event.data.answer, ms }));
+	} else if (event.customType === RULE_OUTCOME_ENTRY && typeof event.data.outcome === "string") {
+		const stats = statsOf(event.kind, event.rule, event.at);
+		// an outcome entry written with its fire's id matches that fire; one written
+		// before the id was kept names no fire and matches the newest unsettled one
+		const settled =
+			typeof event.data.id === "string" && event.data.id !== ""
+				? event.data.id
+				: (stats.recent.find((fire) => fire.outcome === undefined)?.id ?? "");
+		byRule.set(key, applyUpdate(stats, { type: "outcome", id: settled, outcome: event.data.outcome }));
 	}
 }
 

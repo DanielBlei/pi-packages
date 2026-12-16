@@ -125,7 +125,7 @@ function rules(value: unknown): Record<string, RuleStats> {
 	if (isObject(value))
 		for (const [name, entry] of Object.entries(value)) {
 			const parsed = stats(entry);
-			if (parsed !== undefined) out[name] = parsed;
+			if (parsed !== undefined) setOwn(out, name, parsed);
 		}
 	return out;
 }
@@ -155,6 +155,16 @@ export function readRuleStats(agentDir: string, cwd: string, kind: "user" | "pro
 
 const bump = (map: Record<string, number>, key: string, by = 1): void => {
 	map[key] = (Object.hasOwn(map, key) ? map[key] : 0) + by;
+};
+
+/**
+ * `name` as the dictionary's own property: a rule can be called `__proto__.md`,
+ * and assigning that name to a plain object changes its prototype instead of
+ * adding an entry, so the statistics would never save. `JSON.stringify` and
+ * `Object.entries` read these as they read any own property.
+ */
+const setOwn = (target: Record<string, RuleStats>, name: string, value: RuleStats): void => {
+	Object.defineProperty(target, name, { value, enumerable: true, writable: true, configurable: true });
 };
 
 /** Apply one update to a rule's statistics. Pure; exported for the tests and the report. */
@@ -199,7 +209,7 @@ export function updateRuleStats(
 				scope = store.projects[projectKey] ?? (store.projects[projectKey] = {});
 			}
 			const current = Object.hasOwn(scope, name) ? scope[name] : emptyStats(now);
-			scope[name] = applyUpdate(current, update);
+			setOwn(scope, name, applyUpdate(current, update));
 		}
 		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 		try {

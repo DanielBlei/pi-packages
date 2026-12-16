@@ -17,6 +17,7 @@ import {
 	ruleStatsFile,
 } from "../../extensions/rulebook/stats.ts";
 import { probeLines, probeRule, readAnswers, ruleFileKind, textAfter } from "../../extensions/rulebook/probe.ts";
+import { boundedProbe } from "../../extensions/rulebook/probe-events.ts";
 
 const fire = (n: number, by = "regex", model = "acme/tiny") => ({
 	type: "fire" as const,
@@ -108,15 +109,37 @@ test("the regex check: a new rule, a rule turned off, and a text that would not 
 	assert.match(probeLines("claims", probeRule("/r/c.md", "user", undefined, RULE("x+y"), [])).join("\n"), /no recent answers/);
 });
 
-test("rule files are .md files directly in the user or project rules folder; an edit's new text applies each edit once", () => {
+test("rule files are .md files directly in the user or project rules folder; an edit's new text matches what the edit tool writes", () => {
 	assert.equal(ruleFileKind("/a/rules/x.md", "/a/rules", "/p/.pi/rules"), "user");
 	assert.equal(ruleFileKind("/p/.pi/rules/x.md", "/a/rules", "/p/.pi/rules"), "project");
 	assert.equal(ruleFileKind("/a/rules/sub/x.md", "/a/rules", "/p/.pi/rules"), undefined, "not in a subfolder");
 	assert.equal(ruleFileKind("/a/rules/x.txt", "/a/rules", "/p/.pi/rules"), undefined);
 	assert.equal(ruleFileKind("/a/rules-other/x.md", "/a/rules", "/p/.pi/rules"), undefined);
 	assert.equal(textAfter("write", { content: "new" }, "old", undefined), "new");
-	assert.equal(textAfter("edit", {}, "a b a", [{ oldText: "a", newText: "c" }]), "c b a");
+	assert.equal(textAfter("edit", {}, "a b a", [{ oldText: "a", newText: "c" }]), undefined, "oldText not unique: the tool fails the call");
 	assert.equal(textAfter("edit", {}, "a", [{ oldText: "z", newText: "c" }]), undefined, "an edit that cannot apply");
+	// every oldText is located in the original text, not in an earlier edit's result
+	const rule = ["---", "description: d", "condition: \\bpassed\\b", "---", "If it failed, quote the error."].join("\n");
+	assert.equal(
+		textAfter("edit", {}, rule, [
+			{ oldText: "condition: \\bpassed\\b", newText: "condition: \\bfailed\\b" },
+			{ oldText: "failed", newText: "broke" },
+		]),
+		["---", "description: d", "condition: \\bfailed\\b", "---", "If it broke, quote the error."].join("\n"),
+		"the second edit's oldText is located in the original text, not in the first edit's result",
+	);
+	// the edit tool normalizes smart quotes one character to one character, so they match
+	const curly = "description: Don’t claim success.";
+	assert.equal(textAfter("edit", {}, curly, [{ oldText: "Don't claim", newText: "Never claim" }]), "description: Never claim success.");
+	assert.equal(textAfter("edit", {}, "plain ' here", [{ oldText: "plain ’ here", newText: "x" }]), "x", "the other direction");
+	// overlapping matches fail the call as well
+	assert.equal(
+		textAfter("edit", {}, "a b c", [
+			{ oldText: "a b", newText: "x" },
+			{ oldText: "b c", newText: "y" },
+		]),
+		undefined,
+	);
 });
 
 test("recent answers: the assistant text of the newest session files, across project folders", () => {
@@ -128,5 +151,40 @@ test("recent answers: the assistant text of the newest session files, across pro
 		assert.deepEqual(readAnswers(dir), ["All tests pass."]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// RB-25: the comparison runs in a child with a deadline, so a proposed regex
+// that backtracks catastrophically cannot block the dialog that approves it
+test("boundedProbe: a normal rule returns the same result as probeRule; a catastrophic one is killed by its deadline", () => {
+	const answers = ["All tests pass.", "Not all tests pass yet."];
+	const same = boundedProbe("/r/claims.md", "user", RULE("(?i)\\ball tests pass\\b"), RULE("(?i)\\ball tests\\b"), answers, 10_000);
+	assert.deepEqual(
+		"result" in same ? same.result : undefined,
+		probeRule("/r/claims.md", "user", RULE("(?i)\\ball tests pass\\b"), RULE("(?i)\\ball tests\\b"), answers),
+	);
+	// (a+)+$ passes the neutral-text checks and backtracks out of any deadline on this answer
+	const started = Date.now();
+	const killed = boundedProbe("/r/claims.md", "user", undefined, RULE("(a+)+$"), ["a".repeat(48) + "!"], 300);
+	assert.deepEqual(killed, { skipped: "timeout" }, "the child is killed at its deadline");
+	assert.ok(Date.now() - started < 5_000, "the parent is not held for long");
+});
+
+// RB-22: a rule can be called __proto__.md; its statistics must be its own entry
+test("a rule named __proto__ keeps statistics like any other rule", () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "pk-proto-"));
+	try {
+		const at = "2026-12-16T10:00:00Z";
+		assert.equal(
+			updateRuleStats(agentDir, agentDir, [{ kind: "user", name: "__proto__", update: { type: "judged", answer: "no", ms: 3 } }], at),
+			true,
+		);
+		const stats = readRuleStats(agentDir, agentDir, "user", "__proto__");
+		assert.ok(stats !== undefined, "the statistics round-trip through JSON");
+		assert.equal(stats?.judge.no, 1);
+		assert.equal(updateRuleStats(agentDir, agentDir, [{ kind: "user", name: "__proto__", update: fire(1) }], at), true);
+		assert.equal(readRuleStats(agentDir, agentDir, "user", "__proto__")?.fires, 1);
+	} finally {
+		rmSync(agentDir, { recursive: true, force: true });
 	}
 });
