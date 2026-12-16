@@ -18,7 +18,7 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
 - `judgeModel` in `pi-keeper.json` (`"provider/model-id"`, any model pi knows) picks the judge's model. Without it, the judge uses the session's model.
 - The correction and the card quote the sentence that matched.
 - Each fire gets an outcome when the run settles (`pi-keeper-rule-outcome`): `acted`, `no action`, `replied`, `no chance` or `aborted`. `/rules` shows `12 fires · 9 acted` for `unless-ran` rules.
-- `pi-keeper-ran` session entries record each bash, PowerShell, edit and write call (capped command, success, whether it edited), so the evidence survives a resume.
+- `pi-keeper-ran` session entries record each bash, PowerShell, edit, write and subagent call (the command up to 4 000 characters, success, whether it edited), so the evidence survives a resume. A longer command is never evidence: what was cut off could hide its exit code. A subagent call counts as an edit, since the child may have changed files.
 - `/new-rule` writes `intent`, `except` and examples, and `from-last` takes the offending sentence from the previous answer.
 
 ### Changed

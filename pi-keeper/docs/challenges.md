@@ -57,7 +57,8 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 - **Heredoc bodies can add an extra ask:** in a command that also redirects.
 
 - **Rulebook evidence and judge ([ADR 0010](adr/0010-rulebook.md)):**
-  - A bash write other than an output redirect or `sed -i` (`cp`, `mv`, a script, `perl -i`) is not counted as an edit, so a test run before it still counts as evidence for an `unless-ran` rule. Edits a subagent makes are not seen either.
+  - A bash write other than an output redirect or `sed -i` (`cp`, `mv`, a script, `perl -i`) is not counted as an edit, so a test run before it still counts as evidence for an `unless-ran` rule.
+  - A subagent call counts as an edit whatever the child did, so a read-only scout also makes an earlier test stale (one extra correction). A background subagent that edits after the parent's next test is not seen at all.
   - Evidence needs the test command to decide the line's exit code: `set -o pipefail; npm test | tail` is correct but not counted, so the rule fires.
   - The evidence judge sends the claim, the command and the end of its output to the judge model's provider. Command output can steer it into a "yes" that silences a fire.
   - A judge that cannot answer fires the rule (`"by":"no verdict"`), for now: if that turns out noisy (a slow or flaky judge model), review whether the evidence should stand instead.
