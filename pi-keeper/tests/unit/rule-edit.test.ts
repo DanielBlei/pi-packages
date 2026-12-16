@@ -152,3 +152,21 @@ test("enabled: false keeps a rule listed but never matched, and it still shadows
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("editRuleFile refuses a rules folder reached through a link, even when the file itself is plain", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pk-rule-link-"));
+	try {
+		const outside = join(dir, "outside");
+		mkdirSync(outside);
+		writeFileSync(join(outside, "claims.md"), RULE);
+		const project = join(dir, "repo", ".pi");
+		mkdirSync(project, { recursive: true });
+		symlinkSync(outside, join(project, "rules"));
+		const file = join(project, "rules", "claims.md");
+		const result = editRuleFile(parsed(RULE, file), join(project, "rules"), "refire", "true");
+		assert.ok(!result.ok && /is a link/.test(result.problem));
+		assert.equal(readFileSync(join(outside, "claims.md"), "utf8"), RULE);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

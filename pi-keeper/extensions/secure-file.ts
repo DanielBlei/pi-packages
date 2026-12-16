@@ -61,7 +61,13 @@ export function writeFileAtomic(file: string, text: string, mode = 0o600): void 
 			// set exactly, past the umask: a rewritten file keeps the mode it had
 			if (mode !== 0o600) fchmodSync(fd, mode);
 			countWork("fs");
-			writeSync(fd, text);
+			// a short write (a full disk, a file size limit) returns a smaller count without throwing: write the rest or fail
+			const bytes = Buffer.from(text, "utf8");
+			for (let done = 0; done < bytes.length; ) {
+				const wrote = writeSync(fd, bytes, done, bytes.length - done);
+				if (wrote <= 0) throw new Error(`could not write ${file}: no bytes written`);
+				done += wrote;
+			}
 		} finally {
 			countWork("fs");
 			closeSync(fd);

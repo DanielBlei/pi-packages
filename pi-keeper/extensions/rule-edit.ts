@@ -97,6 +97,10 @@ export function editRuleFile(rule: RulebookRule, rulesDir: string, key: RuleEdit
 	try {
 		const stat = lstatSync(rule.file);
 		if (!stat.isFile()) return { ok: false, problem: "the rule file is a link or not a plain file, so /rules leaves it alone" };
+		// the folders between the project root (or the agent folder) and the file: `rules` and `.pi` (or `pi-keeper`).
+		// A link there would send the write outside, while both real paths below still agree.
+		for (const dir of [rulesDir, dirname(rulesDir)])
+			if (lstatSync(dir).isSymbolicLink()) return { ok: false, problem: `${dir} is a link, so /rules leaves the rules in it alone` };
 		if (realpathSync(dirname(rule.file)) !== realpathSync(rulesDir))
 			return { ok: false, problem: "the rule file is not in its rules folder, so /rules leaves it alone" };
 		mode = stat.mode & 0o777;
