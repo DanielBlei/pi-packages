@@ -576,7 +576,10 @@ that you did not run it.
   `pytest tests/test_one.py` passing against "all tests pass". It reads the
   rule's description and intent, the claim, and the last three commands that
   passed the evidence check since the last edit (a suite run in parts proves a
-  claim together), each with the end of its output; never the regexes. **yes**:
+  claim together), each with the end of its output; never the regexes. The
+  output is kept only when the command ran while a judged rule could read it,
+  so a test run from before `judge: evidence` was enabled is offered without
+  its output — rerun it and the judge sees the tail. **yes**:
   no fire. **no**: the rule fires. **No answer** (10 s timeout, error, no model,
   an unclear reply): the rule fires too, marked `"by":"no verdict"`. Every call
   is logged as a `pi-keeper-rule-judged` entry (answer, model, milliseconds), so a
@@ -644,7 +647,8 @@ Commands and failure modes (`/rules` in the theme's colors, one rule's settings 
     no verdict), outcomes and the acted share, judge answers with average and
     longest time, the models that were answering, and the last ten fires with
     their sentence and outcome. `npm run rulebook-report` prints the same for
-    the whole session history.
+    the whole session history; run it from a `pi-keeper` checkout (the npm
+    package ships no scripts).
   - Esc goes back to the list, Esc again closes. `/rules <name>` opens one rule
     directly.
   - **+ New rule…** at the end of the list asks what must not happen and sends
@@ -657,8 +661,10 @@ Commands and failure modes (`/rules` in the theme's colors, one rule's settings 
   how many stop, how many fire as before, with a few quoted sentences. In
   default mode that is in the edit's approval dialog, before anything is
   written; the model reads it in the edit's result; you get a card. A text
-  that would not load says why. A rule file written through bash is not
-  checked.
+  that would not load says why. The comparison runs in a child process with a
+  five-second deadline, so a pathological regex cannot hold the dialog: a check
+  that misses it says so instead of showing lines. A rule file written through
+  bash is not checked.
   Without a TUI (print, RPC) `/rules` notifies the same facts as text, and
   `/rules <name>` prints one rule. Permission rules are `/permissions`.
 - A file that cannot become a rule is skipped with one warning at session

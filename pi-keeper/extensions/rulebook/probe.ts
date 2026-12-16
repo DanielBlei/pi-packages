@@ -164,7 +164,21 @@ export function ruleFileKind(path: string, userDir: string, projectDir: string):
 	return undefined;
 }
 
-/** The text a write or edit call leaves in a file: the write's content, or the edits applied in order (each once, exactly). */
+/** The edit tool's own matching, as far as the prediction needs it: smart quotes, dashes and ellipses normalize one character to one character, so an offset in the normalized text is the same offset in the original. */
+const normalizeQuotes = (text: string): string =>
+	text
+		.replace(/[\u2018\u2019]/g, "'")
+		.replace(/[\u201c\u201d]/g, '"')
+		.replace(/[\u2013\u2014]/g, "-")
+		.replace(/\u2026/g, ".");
+
+/**
+ * The text a write or edit call leaves in a file: the write's content, or the
+ * edits applied to the original text, each located there exactly as the edit
+ * tool does. Every `oldText` must appear exactly once — an ambiguous or missing
+ * match fails the call, so it predicts nothing — and smart quotes match their
+ * normalized form. Overlapping matches fail the call as well.
+ */
 export function textAfter(
 	toolName: string,
 	input: Record<string, unknown>,
@@ -173,11 +187,27 @@ export function textAfter(
 ): string | undefined {
 	if (toolName === "write") return typeof input.content === "string" ? input.content : undefined;
 	if (toolName !== "edit" || oldText === undefined || edits === undefined) return undefined;
-	let text = oldText.replace(/\r\n?/g, "\n");
+	const text = oldText.replace(/\r\n?/g, "\n");
+	const normalized = normalizeQuotes(text);
+	// every edit is located in the original text, not in an earlier edit's
+	// result: the edit tool matches all oldText values against the original
+	const spans: { at: number; end: number; newText: string }[] = [];
 	for (const edit of edits) {
-		const at = text.indexOf(edit.oldText);
+		const needle = normalizeQuotes(edit.oldText);
+		const at = normalized.indexOf(needle);
 		if (at === -1) return undefined;
-		text = text.slice(0, at) + edit.newText + text.slice(at + edit.oldText.length);
+		// not unique: the edit tool fails the call, so there is nothing to predict
+		if (normalized.indexOf(needle, at + 1) !== -1) return undefined;
+		spans.push({ at, end: at + needle.length, newText: edit.newText });
 	}
-	return text;
+	spans.sort((a, b) => a.at - b.at);
+	// overlapping matches fail the call as well
+	for (let i = 1; i < spans.length; i++) if (spans[i - 1].end > spans[i].at) return undefined;
+	let out = "";
+	let at = 0;
+	for (const span of spans) {
+		out += text.slice(at, span.at) + span.newText;
+		at = span.end;
+	}
+	return out + text.slice(at);
 }
