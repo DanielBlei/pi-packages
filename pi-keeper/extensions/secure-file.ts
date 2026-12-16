@@ -49,9 +49,11 @@ export function isPidAlive(pid: number): boolean {
  * Write `text` to `file` atomically, mode 0600 unless `mode` says otherwise: a
  * fresh random-named tmp file opened O_EXCL|O_NOFOLLOW (a planted file or
  * symlink at the name fails), then rename. The tmp is removed if anything
- * fails. Throws on failure.
+ * fails. Throws on failure. `verify`, when given, runs after the tmp is
+ * written and before the rename, with the tmp's path: it throws to stop the
+ * rename (a folder that changed under the write, say).
  */
-export function writeFileAtomic(file: string, text: string, mode = 0o600): void {
+export function writeFileAtomic(file: string, text: string, mode = 0o600, verify?: (tmp: string) => void): void {
 	const tmp = `${file}.${randomBytes(8).toString("hex")}.tmp`;
 	countWork("write");
 	try {
@@ -72,6 +74,7 @@ export function writeFileAtomic(file: string, text: string, mode = 0o600): void 
 			countWork("fs");
 			closeSync(fd);
 		}
+		verify?.(tmp);
 		countWork("fs");
 		renameSync(tmp, file);
 	} catch (error) {

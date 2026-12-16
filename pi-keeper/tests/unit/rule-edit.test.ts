@@ -4,10 +4,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { editRuleFile, setRuleField, valueProblem } from "../../extensions/rule-edit.ts";
+import { writeFileAtomic } from "../../extensions/secure-file.ts";
 import { sha256 } from "../../extensions/project-rules/files.ts";
 import { loadRulebook, parseRuleFile, findRuleMatches, type RulebookRule } from "../../extensions/rulebook.ts";
 
@@ -166,6 +167,33 @@ test("editRuleFile refuses a rules folder reached through a link, even when the 
 		const result = editRuleFile(parsed(RULE, file), join(project, "rules"), "refire", "true");
 		assert.ok(!result.ok && /is a link/.test(result.problem));
 		assert.equal(readFileSync(join(outside, "claims.md"), "utf8"), RULE);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("editRuleFile refuses a .pi folder that is a link; a check before the rename that fails leaves the old file and no temp file", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pk-rule-pi-link-"));
+	try {
+		const outside = join(dir, "outside");
+		mkdirSync(join(outside, "rules"), { recursive: true });
+		writeFileSync(join(outside, "rules", "claims.md"), RULE);
+		mkdirSync(join(dir, "repo"));
+		symlinkSync(outside, join(dir, "repo", ".pi"));
+		const rules = join(dir, "repo", ".pi", "rules");
+		const result = editRuleFile(parsed(RULE, join(rules, "claims.md")), rules, "refire", "true");
+		assert.ok(!result.ok && /\.pi is a link or not a folder/.test(result.problem));
+
+		const target = join(outside, "rules", "claims.md");
+		assert.throws(
+			() =>
+				writeFileAtomic(target, "new", 0o644, () => {
+					throw new Error("the folder changed");
+				}),
+			/the folder changed/,
+		);
+		assert.equal(readFileSync(target, "utf8"), RULE);
+		assert.deepEqual(readdirSync(join(outside, "rules")), ["claims.md"]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

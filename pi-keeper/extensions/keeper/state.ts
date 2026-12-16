@@ -69,7 +69,16 @@ export interface RulebookState {
 	/** `unless-ran` rules fired in this run (RB-3): at most one fire per run. Reset by a user prompt. */
 	runFired: Set<string>;
 	/** Fires of this run waiting for their outcome (RB-6): settled at `agent_settled`. */
-	pending: Array<{ rule: string; kind: "user" | "project"; unlessRan?: RegExp; ranAt: number; turnsAfter: number; by: FireCause }>;
+	pending: Array<{
+		rule: string;
+		kind: "user" | "project";
+		unlessRan?: RegExp;
+		ranAt: number;
+		turnsAfter: number;
+		by: FireCause;
+		/** Matches the outcome to the fire in the statistics (RB-22). */
+		id: string;
+	}>;
 	/** Project rule files the user loaded or ignored this session (one key for the set), and whose problems were shown. */
 	reviewKey: string | undefined;
 	ignoredKey: string | undefined;

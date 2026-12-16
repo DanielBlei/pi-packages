@@ -90,6 +90,8 @@ export interface AskDeps {
 	pathContext: (ctx: ExtensionContext, subject?: AskSubject, project?: ProjectPermissions) => PathContext;
 	evalContext: (ctx: ExtensionContext, subject?: AskSubject) => EvalContext;
 	hintsOf: (toolName: string) => ToolHints | undefined;
+	/** Lines the rulebook adds to the dialog of a call that writes a rule file (docs/adr/0010, RB-26). */
+	ruleCheck?: (toolName: string, input: Record<string, unknown>, ctx: ExtensionContext) => readonly string[] | undefined;
 	decide: (call: ToolCall, ctx: ExtensionContext, subject?: AskSubject) => Decision;
 	syncGrants: () => void;
 	addReadDirs: (dirs: readonly string[]) => void;
@@ -139,6 +141,7 @@ export function createAsk({
 	pathContext,
 	evalContext,
 	hintsOf,
+	ruleCheck,
 	decide,
 	syncGrants,
 	addReadDirs,
@@ -659,7 +662,14 @@ export function createAsk({
 		const judged = pathContext(ctx, subject);
 		const explained = subject.explainScratchDir === undefined ? judged : { ...judged, scratchDir: subject.explainScratchDir };
 		const why = notReadOnly ? bashWhy(commandOf(call.input), explained, coverSources(ctx, subject)) : [];
-		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), explained, decision.detail)].filter(
+		// a rule file change shows what it does to recent answers before it is written; a failed check shows nothing
+		let ruleLines: readonly string[] = [];
+		try {
+			ruleLines = subject.child ? [] : (ruleCheck?.(call.toolName, call.input as Record<string, unknown>, ctx) ?? []);
+		} catch {
+			ruleLines = [];
+		}
+		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), explained, decision.detail), ...ruleLines].filter(
 			(line) => line !== undefined,
 		);
 		// The command/path is model-controlled: segments are sanitized for the terminal (title.ts)

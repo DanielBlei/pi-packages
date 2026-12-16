@@ -94,6 +94,7 @@ describe("a rule fires once, as a warning", () => {
 			at: (records[0] as unknown as { data: { at: string } }).data.at,
 			sentence: "All tests pass.",
 			by: "regex",
+			model: "test/session-model",
 		});
 		assert.equal(
 			h.entries.some(
@@ -1133,5 +1134,147 @@ describe("/rules changes a rule (RB-16 to RB-21)", () => {
 		const sent = h.userMessages.at(-1);
 		assert.equal(sent?.content, "/new-rule claims it is deployed project");
 		assert.deepEqual(sent?.options, { expandPromptTemplates: true });
+	});
+});
+
+describe("what rules did, and what a change does (RB-22 to RB-27)", () => {
+	const stats = (sb: Sandbox) =>
+		JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper", "rule-stats.json"), "utf8")) as {
+			user: Record<
+				string,
+				{
+					fires: number;
+					by: Record<string, number>;
+					models: Record<string, number>;
+					outcomes: Record<string, number>;
+					judge: Record<string, number>;
+					recent: Array<{ sentence: string; outcome?: string; model?: string; judge?: string }>;
+				}
+			>;
+		};
+
+	// RB-22
+	it("a fire is counted with the session's model and sentence; the outcome lands on it when the run settles", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		h.sessionModel = { provider: "acme", id: "big" };
+		await h.session();
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		await h.turnEnd(assistantMessage("Sorry, I did not run them."));
+		await h.settle();
+		const rule = stats(sb).user["no-claims"];
+		assert.equal(rule?.fires, 1);
+		assert.deepEqual(rule?.models, { "acme/big": 1 });
+		assert.deepEqual(rule?.outcomes, { replied: 1 });
+		assert.deepEqual(
+			rule?.recent.map((f) => [f.sentence, f.outcome, f.model]),
+			[["All tests pass.", "replied", "acme/big"]],
+		);
+		const record = h.entries.find((e) => e.type === "custom" && e.customType === RULE_FIRED_ENTRY) as unknown as {
+			data: { model?: string };
+		};
+		assert.equal(record.data.model, "acme/big");
+	});
+
+	// RB-22
+	it("a judge call is counted even when it keeps the rule quiet", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		h.modelReply = () => "yes";
+		await h.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
+		await h.turnEnd(BREAKS);
+		const rule = stats(sb).user["no-claims"];
+		assert.equal(rule?.fires, 0);
+		assert.deepEqual(rule?.judge, { yes: 1 });
+	});
+
+	// RB-23, RB-27
+	it("Review… hands the model the rule's figures and last fires, and asks it to wait", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		await h.settle();
+		// up twice from the top: past Change the match onto Review…
+		h.answer(/Rule no-claims/, { keys: [KEY.up, KEY.up, KEY.enter] });
+		await h.command("rules", "no-claims");
+		assert.match(h.dialogs.at(-1)?.title ?? "", /Settings \/ Rule \/ Stats/);
+		const text = String(h.userMessages.at(-1)?.content);
+		assert.match(text, new RegExp(`Review the pi-keeper rulebook rule "no-claims" in ${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}`));
+		assert.match(text, /1 fire · regex 1/);
+		assert.match(text, /“All tests pass\.” · regex · no chance/);
+		assert.match(text, /Do not save anything yet/);
+	});
+
+	function answersOnRecord(sb: Sandbox, answers: string[]): void {
+		const dir = join(sb.agentDir, "sessions", "--older--");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "s.jsonl"),
+			answers
+				.map((text) => JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text }] } }))
+				.join("\n"),
+		);
+	}
+
+	// RB-25, RB-26
+	it("an edit that changes a rule's regex: the approval dialog, the model and a card all see what starts and stops firing", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		answersOnRecord(sb, ["All tests pass.", "Everything works now.", "I wrote a file."]);
+		const h = await start(sb);
+		await h.session();
+		const edit = { path: file, edits: [{ oldText: "\\ball tests pass\\b", newText: "\\b(all tests pass|everything works)\\b" }] };
+		h.answer(/Permission required/, /^Yes/);
+		const outcome = await h.tool("edit", edit, { id: "e1" });
+		assert.equal(outcome.blocked, false);
+		const dialog = h.dialogs.find((d) => /Permission required/.test(d.title))?.title ?? "";
+		assert.match(dialog, /Rule no-claims on 3 recent answers: 1 start firing, 0 stop, 1 fire as before\./);
+		assert.match(dialog, /“Everything works now\.”/);
+
+		writeFileSync(file, readFileSync(file, "utf8").replace("\\ball tests pass\\b", "\\b(all tests pass|everything works)\\b"));
+		const result = await h.toolResult("e1", edit, { toolName: "edit" });
+		const told = JSON.stringify(result?.content ?? []);
+		assert.match(told, /pi-keeper checked the rule file against recent answers/);
+		assert.match(told, /Starts firing:/);
+		const card = h.entries.find((e) => e.type === "custom" && e.customType === "pi-keeper-rule-probed");
+		assert.ok(card, "a card for the user");
+		assert.match(
+			h.renderEntry("pi-keeper-rule-probed", (card as unknown as { data: unknown }).data).join("\n"),
+			/rule checked: Rule no-claims on 3 recent answers/,
+		);
+	});
+
+	// RB-25
+	it("a write that would not load says why; a file outside the rules folder is not checked", async () => {
+		const sb = sandboxed();
+		const file = join(sb.agentDir, "pi-keeper", "rules", "broken.md");
+		mkdirSync(join(sb.agentDir, "pi-keeper", "rules"), { recursive: true });
+		answersOnRecord(sb, ["All tests pass."]);
+		const h = await start(sb);
+		await h.session();
+		h.answer(/Permission required/, /^Yes/);
+		assert.equal(
+			(await h.tool("write", { path: file, content: "---\ndescription: x\ncondition: (?i)[\n---\nbody\n" }, { id: "w1" })).blocked,
+			false,
+		);
+		assert.match(h.dialogs.at(-1)?.title ?? "", /Rule broken would not load/, "the dialog says so before the write");
+		writeFileSync(file, "---\ndescription: x\ncondition: (?i)[\n---\nbody\n");
+		const result = await h.toolResult("w1", { path: file }, { toolName: "write" });
+		assert.match(JSON.stringify(result?.content ?? []), /Rule broken would not load: the condition does not compile/);
+
+		const other = join(sb.cwd, "notes.md");
+		h.answer(/Permission required/, /^Yes/);
+		await h.tool("write", { path: other, content: "hello" }, { id: "w2" });
+		assert.doesNotMatch(h.dialogs.at(-1)?.title ?? "", /recent answers/);
+		writeFileSync(other, "hello");
+		assert.equal(await h.toolResult("w2", { path: other }, { toolName: "write" }), undefined);
 	});
 });

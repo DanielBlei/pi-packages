@@ -18,12 +18,15 @@ import { recordTrust } from "../project-rules/trust.ts";
 import { editRuleFile, ruleFieldValue, type RuleEditKey } from "../rule-edit.ts";
 import { RULE_EDITED_ENTRY, ruleDirOf, type RulebookRule } from "../rulebook.ts";
 import { fenced } from "../rulebook-verdict.ts";
-import { fireText, renderRuleDetail, type RulesTheme } from "../rules-view.ts";
+import { fireText, renderRuleDetail, wrapLine, type RulesTheme } from "../rules-view.ts";
+import { readRuleStats, statsLines, type RuleStats } from "../rulebook/stats.ts";
+import { reviewPrompt } from "../rulebook/review.ts";
 import { settingsPanel, type PanelResult, type PanelSection } from "../settings-panel.ts";
 
 /** Row ids: a rule field, the judge model, or the hand-over to the model. */
 const JUDGE_MODEL = "judge-model";
 const CHANGE_MATCH = "change-match";
+const REVIEW = "review";
 const DEFAULT_MODEL = "default";
 /** Typed in the intent row to clear it: an empty input only backs out. */
 const CLEAR = "none";
@@ -34,6 +37,8 @@ export interface RuleFacts {
 	readonly count: number;
 	/** Lifetime acted count, for an `unless-ran` rule. */
 	readonly acted?: number;
+	/** What the rule did (RB-22), for the Stats tab and Review…. */
+	readonly stats?: RuleStats;
 }
 
 /** The judge model a rule uses now, as the panel shows it. */
@@ -49,6 +54,7 @@ export function ruleValue(rule: RulebookRule, id: string, config: Pick<KeeperCon
 	if (id === "intent") return rule.intent === undefined ? "(none)" : sanitizeForTerminal(rule.intent);
 	if (id === JUDGE_MODEL) return sanitizeForTerminal(judgeModelText(rule, config));
 	if (id === CHANGE_MATCH) return "ask the model";
+	if (id === REVIEW) return "from its last fires";
 	return "";
 }
 
@@ -115,6 +121,13 @@ export function ruleSections(rule: () => RulebookRule, facts: RuleFacts, models:
 				description: `What the rule is for; the judge reads it. Type ${CLEAR} to clear it.`,
 			},
 			{
+				id: REVIEW,
+				label: "Review…",
+				values: ["from its last fires"],
+				description:
+					"The model reads this rule's statistics and last fires, proposes changes to the match with reasons, and waits for your answer.",
+			},
+			{
 				id: CHANGE_MATCH,
 				label: "Change the match…",
 				placeholder: "what is wrong, e.g. it fires on 'not working yet'",
@@ -131,7 +144,16 @@ export function ruleSections(rule: () => RulebookRule, facts: RuleFacts, models:
 			return renderRuleDetail(theme as unknown as RulesTheme, now, facts.fired, width, facts.count, facts.acted);
 		},
 	};
-	return [settings, text];
+	const stats: PanelSection = {
+		id: "stats",
+		label: "Stats",
+		items: [],
+		text: (width, theme) =>
+			statsLines(facts.stats, { unlessRan: rule().unlessRan !== undefined }).flatMap((line) =>
+				line === "" ? [""] : wrapLine(theme.fg("text", sanitizeForTerminal(line)), width, "    "),
+			),
+	};
+	return [settings, text, stats];
 }
 
 /** What a change does outside the panel, so `applyRuleChange` is testable. */
@@ -144,6 +166,8 @@ export interface RuleChangeEffects {
 	readonly approved: Map<string, string>;
 	log(data: { rule: string; file: string; key: string; from: string; to: string }): void;
 	send(text: string, templates: boolean): string;
+	/** The rule's statistics, read when Review… is chosen. */
+	stats?(): RuleStats | undefined;
 	recordTrust(file: string, hash: string): void;
 }
 
@@ -154,7 +178,7 @@ export function changeMatchPrompt(rule: RulebookRule, words: string): string {
 		fenced(words),
 		"",
 		"Edit only that file. Change its condition, except or unless-ran as needed, and add the sentence it got wrong as a fires: or quiet: example. Keep the other frontmatter lines and the body.",
-		"Before you save it, test condition and except with node -e against every fires: and quiet: line, and show me the results.",
+		"pi-keeper checks the fires: and quiet: lines when the file loads, and when you save it, it tells you which recent answers start or stop firing. Show me that result; if it is not what I asked for, fix the rule.",
 		...(rule.kind === "project" ? ["pi-keeper will ask me to review the changed project file once."] : []),
 	].join("\n");
 }
@@ -169,6 +193,7 @@ export function applyRuleChange(
 	value: string,
 	effects: RuleChangeEffects,
 ): PanelResult & { readonly next?: RulebookRule } {
+	if (id === REVIEW) return { message: effects.send(reviewPrompt(rule, effects.stats?.()), false), close: true };
 	if (id === CHANGE_MATCH) {
 		const notice = effects.send(changeMatchPrompt(rule, value), false);
 		return { message: notice, close: true };
@@ -245,6 +270,7 @@ export async function openRulePanel(
 		approved: deps.rulebookState.approved,
 		log: (data) => deps.pi.appendEntry(RULE_EDITED_ENTRY, data),
 		send: (text, templates) => sendToModel(deps.pi, ctx, text, templates),
+		stats: () => readRuleStats(agentDir, ctx.cwd, rule.kind, rule.name),
 		recordTrust: (file, hash) => recordTrust(agentDir, file, hash),
 	};
 	const models = (): SelectItem[] => modelChoices(ctx.modelRegistry.getAvailable(), rule, deps.settingsState.config);
@@ -270,7 +296,7 @@ export async function openRulePanel(
 						...(result.close ? { close: true } : {}),
 					};
 				},
-				hints: "  Enter/Space change · Tab/Shift+Tab Settings / Rule · Esc back",
+				hints: "  Enter/Space change · Tab/Shift+Tab Settings / Rule / Stats · Esc back",
 			},
 		),
 	);

@@ -482,6 +482,8 @@ export interface RuleFireRecord {
 	readonly sentence?: string;
 	/** What decided the fire (RB-8). Absent on records from before 0.2.3. */
 	readonly by?: FireCause;
+	/** The session's model when it fired, `provider/id` (RB-22). Absent before 0.2.3 and without a model. */
+	readonly model?: string;
 }
 
 /**

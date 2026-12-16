@@ -6,6 +6,7 @@ import { ruleActedCounts, ruleFireCounts } from "../rule-fires.ts";
 import { sanitizeForTerminal } from "../preview.ts";
 import type { KeeperConfig } from "../config.ts";
 import { openRulePanel, sendToModel } from "./rule-panel.ts";
+import { readRuleStats } from "../rulebook/stats.ts";
 import type { RulebookState, PublicationState } from "./state.ts";
 import type { LoadedRulebook, RulebookRule } from "../rulebook.ts";
 
@@ -62,6 +63,7 @@ export function registerRulesCommand({ pi, childMode, rulebookState, settingsSta
 				return { book, all, lifetime, acted };
 			};
 			const facts = (state: ReturnType<typeof read>, rule: RulebookRule) => ({
+				stats: readRuleStats(getAgentDir(), ctx.cwd, rule.kind, rule.name),
 				fired: rulebookState.fired.has(rule.name),
 				count: state.lifetime.get(rule.name) ?? 0,
 				...(rule.unlessRan === undefined ? {} : { acted: state.acted.get(rule.name) ?? 0 }),

@@ -71,6 +71,7 @@ import { registerRulesCommand } from "./keeper/rules-command.ts";
 import { registerPermissionsCommand } from "./keeper/permissions-command.ts";
 import { registerKeeperCommand } from "./keeper/keeper-command.ts";
 import { registerShortcuts } from "./keeper/shortcuts.ts";
+import { dialogCheck, registerRuleProbe } from "./rulebook/probe-events.ts";
 import { registerSessionEvents } from "./keeper/session-events.ts";
 import { registerCallEvents } from "./keeper/call-events.ts";
 
@@ -376,6 +377,7 @@ export default function keeperExtension(
 		pathContext: (...args) => pathContext(...args),
 		evalContext: (...args) => evalContext(...args),
 		hintsOf: (...args) => hintsOf(...args),
+		ruleCheck: (toolName, input, ctx) => dialogCheck(toolName, input, ctx, getAgentDir()),
 		decide: (...args) => decide(...args),
 		syncGrants: (...args) => syncGrants(...args),
 		addReadDirs: (...args) => addReadDirs(...args),
@@ -481,6 +483,8 @@ export default function keeperExtension(
 		runModeShortcut: (...args) => runModeShortcut(...args),
 		switchMode: (...args) => switchMode(...args),
 	});
+
+	registerRuleProbe({ pi, childMode, agentDir: getAgentDir });
 
 	registerRulesCommand({ pi, childMode, rulebookState, settingsState, publicationState, syncRulebook: (...args) => syncRulebook(...args) });
 

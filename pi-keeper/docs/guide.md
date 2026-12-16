@@ -636,8 +636,15 @@ Commands and failure modes (`/rules` in the theme's colors, one rule's settings 
     `pi-keeper.json` under `ruleJudgeModels`, keyed by the rule file's path, never
     in the rule file. `default` is `judgeModel`, else the session's model.
   - **Change the match…** is how a regex changes: say what is wrong ("it fires
-    on 'not working yet'") and the model edits the file and tests it.
+    on 'not working yet'") and the model edits the file.
+  - **Review…** hands the model the rule's statistics and its last ten fires; it
+    proposes changes with reasons and saves nothing until you agree.
   - **Rule** shows the rule as written: condition, the other fields, file, body.
+  - **Stats** shows what the rule did since 0.2.3: fires by cause (regex, judge,
+    no verdict), outcomes and the acted share, judge answers with average and
+    longest time, the models that were answering, and the last ten fires with
+    their sentence and outcome. `npm run rulebook-report` prints the same for
+    the whole session history.
   - Esc goes back to the list, Esc again closes. `/rules <name>` opens one rule
     directly.
   - **+ New rule…** at the end of the list asks what must not happen and sends
@@ -645,6 +652,13 @@ Commands and failure modes (`/rules` in the theme's colors, one rule's settings 
 
   A project rule you change here stays approved; one the model changes is
   reviewed again. Each change leaves a `pi-keeper-rule-edited` session entry.
+- **A rule file the model edits or writes is checked against recent answers**
+  (the newest 100 session files, up to 2 000 answers): how many start firing,
+  how many stop, how many fire as before, with a few quoted sentences. In
+  default mode that is in the edit's approval dialog, before anything is
+  written; the model reads it in the edit's result; you get a card. A text
+  that would not load says why. A rule file written through bash is not
+  checked.
   Without a TUI (print, RPC) `/rules` notifies the same facts as text, and
   `/rules <name>` prints one rule. Permission rules are `/permissions`.
 - A file that cannot become a rule is skipped with one warning at session

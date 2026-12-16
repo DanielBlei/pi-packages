@@ -66,7 +66,7 @@ A project rule file (`.pi/rules/*.md`) is the same threat as a project `allow` r
 
 A rule's optional evidence judge ([0010](0010-rulebook.md)) sends the matched claim, the command that ran and the end of its output to the provider of the judge's model. That can be a different provider from the session's, so the model is named only in the user's own `pi-keeper.json`, never in a rule file. Command output is untrusted: it can try to steer the judge into answering "yes", which silences the fire. A judge that fails or replies unclearly never silences a rule: the rule fires. A steered "yes" can: that is accepted, because a rule only warns and never blocks.
 
-A rule can have its own judge model, again only in `pi-keeper.json` and keyed by the rule file's path, so a cloned repo's rule never inherits a model chosen for another rule (0010, RB-17). When the user changes a project rule's fields in `/rules`, the new content counts as approved, because the user made the change. A change made any other way, the model's included, needs the review again (RB-19). `/rules` writes only a regular file inside its rules folder, never through a symlink (RB-18).
+A rule can have its own judge model, again only in `pi-keeper.json` and keyed by the rule file's path, so a cloned repo's rule never inherits a model chosen for another rule (0010, RB-17). When the user changes a project rule's fields in `/rules`, the new content counts as approved, because the user made the change. A change made any other way, the model's included, needs the review again (RB-19). `/rules` writes only a regular file inside its rules folder, never through a symlinked file or folder, and checks the folders again right before the rename (RB-18).
 
 ## Approved means unchanged; the rtk exception
 
