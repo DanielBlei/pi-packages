@@ -93,15 +93,24 @@ export function evidenceSince(records: readonly RanRecord[], pattern: RegExp): b
 	return evidenceRecord(records, pattern) !== undefined;
 }
 
-/** The record `evidenceSince` found, for a judge that reads what ran. */
+/** The latest record `evidenceSince` found. */
 export function evidenceRecord(records: readonly RanRecord[], pattern: RegExp): RanRecord | undefined {
+	return evidenceRecords(records, pattern, 1)[0];
+}
+
+/** How many proofs the judge reads (RB-8): enough for a suite run in parts, few enough to stay a short prompt. */
+export const JUDGE_PROOFS = 3;
+
+/** The last `limit` records that are evidence since the last edit, oldest first (RB-8). */
+export function evidenceRecords(records: readonly RanRecord[], pattern: RegExp, limit = JUDGE_PROOFS): RanRecord[] {
 	let lastEdit = -1;
 	for (let i = 0; i < records.length; i++) if (records[i].edit) lastEdit = i;
-	for (let i = records.length - 1; i > lastEdit; i--) {
+	const found: RanRecord[] = [];
+	for (let i = records.length - 1; i > lastEdit && found.length < limit; i--) {
 		const record = records[i];
-		if (record.ok && record.command !== undefined && provesClaim(record.command, pattern)) return record;
+		if (record.ok && record.command !== undefined && provesClaim(record.command, pattern)) found.unshift(record);
 	}
-	return undefined;
+	return found;
 }
 
 /** The ran records of a branch, in order. Payloads of the wrong shape are skipped. */

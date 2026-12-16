@@ -302,6 +302,8 @@ export interface Harness {
 	sessionModel: { provider: string; id: string; reasoning?: boolean } | undefined;
 	/** Models the fake registry knows, besides the session's. */
 	knownModels: Array<{ provider: string; id: string; reasoning?: boolean }>;
+	/** `provider/id` of known models that have no credentials (`hasConfiguredAuth` false). */
+	noAuth: string[];
 	/** What a model answers a `streamSimple` request: a reply, "hang" (waits for the abort signal), or an Error. */
 	modelReply: (prompt: string, model: { provider: string; id: string }) => string | Error;
 	/** Every `streamSimple` request: the model as `provider/id`, the prompt, and the options. */
@@ -479,6 +481,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		sessionModel: { provider: "test", id: "session-model" } as Harness["sessionModel"],
 		knownModels: [{ provider: "openrouter", id: "deepseek/deepseek-v4.1-flash" }] as Harness["knownModels"],
 		modelReply: (() => "yes") as Harness["modelReply"],
+		noAuth: [] as string[],
 		modelCalls: [] as Harness["modelCalls"],
 		statuses: [] as Array<string | undefined>,
 		statusByKey: new Map<string, string | undefined>(),
@@ -713,7 +716,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				getAll: () => [...harness.knownModels, ...(harness.sessionModel === undefined ? [] : [harness.sessionModel])],
 				find: (provider: string, id: string) =>
 					[...harness.knownModels, harness.sessionModel].find((model) => model?.provider === provider && model.id === id),
-				hasConfiguredAuth: () => true,
+				hasConfiguredAuth: (model: { provider: string; id: string }) => !harness.noAuth.includes(`${model.provider}/${model.id}`),
 				streamSimple(
 					model: { provider: string; id: string },
 					context: { messages: Array<{ content: Array<{ type: string; text?: string }> }> },

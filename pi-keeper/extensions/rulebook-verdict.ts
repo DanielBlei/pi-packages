@@ -1,38 +1,65 @@
 /**
- * The rulebook judge (docs/adr/0010-rulebook.md, RB-8 and RB-9): one small yes/no
- * request to a model, asked only after the regex matched. Named "verdict" so it is
- * not confused with the permission judge (keeper/judge.ts).
+ * The rulebook's evidence judge (docs/adr/0010-rulebook.md, RB-8 and RB-9): one
+ * small yes/no request, asked only when a claim matched and a command that may
+ * prove it succeeded after the last edit. Named "verdict" so it is not confused
+ * with the permission judge (keeper/judge.ts).
  *
- * Every failure is "no verdict" (`undefined`), and the caller then keeps the
- * regex and evidence result: a judge that is missing, slow, aborted or unclear
- * never silences a rule. What is sent leaves this machine for the judge model's
- * provider (docs/adr/0007-trust-boundaries.md).
+ * Every failure is "no verdict" (`undefined`); the caller then fires the rule,
+ * so a missing, slow, aborted or unclear judge is never silent. What is sent
+ * leaves this machine for the judge model's provider
+ * (docs/adr/0007-trust-boundaries.md).
  */
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { JUDGE_ACT, JUDGE_FIRE } from "./modes/prompts.ts";
+import { JUDGE_EVIDENCE } from "./modes/prompts.ts";
 
-export const JUDGE_FIRE_TIMEOUT_MS = 3_000;
-export const JUDGE_ACT_TIMEOUT_MS = 6_000;
+export const JUDGE_TIMEOUT_MS = 10_000;
 /** A yes/no answer; room for a model that opens with a word or two. */
 const JUDGE_MAX_TOKENS = 16;
 /** A reasoning model may think before it answers even when no effort is asked for; it needs room to finish. */
 const JUDGE_REASONING_MAX_TOKENS = 1_024;
-/** How much text around the sentence, and of a command's output, the judge sees. */
-export const JUDGE_CONTEXT_CHARS = 1_200;
+/** How much of a command's output the judge sees: its end, where test runners put the summary. */
 export const JUDGE_OUTPUT_CHARS = 2_000;
 
-/** `provider/id`, or a bare id of any model pi knows; unset or not found: the session's model (RB-9). */
-export function resolveJudgeModel(ctx: ExtensionContext, setting: string | undefined): Model<Api> | undefined {
-	if (setting === undefined || setting === "") return ctx.model as Model<Api> | undefined;
+/** The judge model a setting names, or why it names none (RB-9, RB-15). */
+function findJudgeModel(ctx: ExtensionContext, setting: string): Model<Api> | undefined {
 	const slash = setting.indexOf("/");
 	if (slash > 0) {
 		const found = ctx.modelRegistry.find(setting.slice(0, slash), setting.slice(slash + 1));
 		if (found !== undefined) return found as Model<Api>;
 	}
 	const bare = ctx.modelRegistry.getAll().filter((model) => model.id === setting || `${model.provider}/${model.id}` === setting);
-	return (bare.find((model) => ctx.modelRegistry.hasConfiguredAuth(model)) ?? bare[0] ?? ctx.model) as Model<Api> | undefined;
+	return (bare.find((model) => ctx.modelRegistry.hasConfiguredAuth(model)) ?? bare[0]) as Model<Api> | undefined;
+}
+
+/** `provider/id`, or a bare id of any model pi knows; unset or not found: the session's model (RB-9). */
+export function resolveJudgeModel(ctx: ExtensionContext, setting: string | undefined): Model<Api> | undefined {
+	if (setting === undefined || setting === "") return ctx.model as Model<Api> | undefined;
+	return findJudgeModel(ctx, setting) ?? (ctx.model as Model<Api> | undefined);
+}
+
+/**
+ * RB-15: what is wrong with the judge setup, one line each; empty when nothing is. Only
+ * checked when a rule has a judge. Warnings, never skips: the rules still load and fire.
+ */
+export function judgeWarnings(
+	rules: readonly { name: string; judge: string; unlessRan?: RegExp }[],
+	ctx: ExtensionContext,
+	setting: string | undefined,
+): string[] {
+	const judged = rules.filter((rule) => rule.judge === "evidence");
+	if (judged.length === 0) return [];
+	const lines = judged
+		.filter((rule) => rule.unlessRan === undefined)
+		.map((rule) => `${rule.name}: judge: evidence has no effect without unless-ran (the judge is asked only about a command that ran)`);
+	if (setting !== undefined && setting !== "") {
+		const model = findJudgeModel(ctx, setting);
+		if (model === undefined) lines.push(`judgeModel "${setting}" is not a model pi knows (see /model); the judge uses the session's model`);
+		else if (!ctx.modelRegistry.hasConfiguredAuth(model))
+			lines.push(`judgeModel "${setting}" has no credentials; the judge cannot answer, so every judged claim fires as "no verdict"`);
+	}
+	return lines;
 }
 
 const fill = (template: string, values: Record<string, string>): string =>
@@ -44,10 +71,27 @@ export function readVerdict(reply: string): boolean | undefined {
 	return word === undefined ? undefined : word === "yes";
 }
 
-async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt: string, timeoutMs: number): Promise<boolean | undefined> {
-	if (model === undefined) return undefined;
+/** One judge call as it is logged (RB-14). `verdict` is undefined for every answer but yes and no. */
+export interface JudgeResult {
+	readonly verdict: boolean | undefined;
+	readonly answer: "yes" | "no" | "timeout" | "error" | "unclear" | "no model" | "aborted";
+	readonly model: string;
+	readonly ms: number;
+}
+
+async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt: string, timeoutMs: number): Promise<JudgeResult> {
+	const started = Date.now();
+	const done = (answer: JudgeResult["answer"], verdict?: boolean): JudgeResult => ({
+		verdict,
+		answer,
+		model: model === undefined ? "" : `${model.provider}/${model.id}`,
+		ms: Date.now() - started,
+	});
+	if (model === undefined) return done("no model");
+	const timeout = AbortSignal.timeout(timeoutMs);
+	const why = (): JudgeResult["answer"] => (ctx.signal?.aborted ? "aborted" : timeout.aborted ? "timeout" : "error");
 	try {
-		const signals = [AbortSignal.timeout(timeoutMs), ...(ctx.signal === undefined ? [] : [ctx.signal])];
+		const signals = [timeout, ...(ctx.signal === undefined ? [] : [ctx.signal])];
 		const message = await ctx.modelRegistry
 			.streamSimple(
 				model,
@@ -63,39 +107,30 @@ async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt:
 				},
 			)
 			.result();
-		if (message.stopReason === "error" || message.stopReason === "aborted") return undefined;
+		if (message.stopReason === "error" || message.stopReason === "aborted") return done(why());
 		const text = message.content
 			.filter((block): block is { type: "text"; text: string } => block.type === "text")
 			.map((block) => block.text)
 			.join("");
-		return readVerdict(text);
+		const verdict = readVerdict(text);
+		return verdict === undefined ? done("unclear") : done(verdict ? "yes" : "no", verdict);
 	} catch {
-		return undefined;
+		return done(why());
 	}
 }
-
-/** RB-8 `fire`: does this sentence break the rule's intent? */
-export function verdictFire(
+/**
+ * RB-8: do the commands that ran prove the claim? `rule` is what the rule asks for
+ * (its description and intent), so the judge knows what is being proved; the
+ * regexes are left out, they are noise to a reader. `proofs` are the last few
+ * commands that passed the code's evidence check, oldest first.
+ */
+export function verdictEvidence(
 	ctx: ExtensionContext,
 	model: Model<Api> | undefined,
-	input: { intent: string; sentence: string; context: string },
-): Promise<boolean | undefined> {
-	return ask(ctx, model, fill(JUDGE_FIRE, input), JUDGE_FIRE_TIMEOUT_MS);
-}
-
-/** RB-8 `act`: do the command and its output back up the claim? */
-export function verdictAct(
-	ctx: ExtensionContext,
-	model: Model<Api> | undefined,
-	input: { intent: string; claim: string; command: string; output: string },
-): Promise<boolean | undefined> {
-	return ask(ctx, model, fill(JUDGE_ACT, input), JUDGE_ACT_TIMEOUT_MS);
-}
-
-/** The text around `sentence` in `text`, for the fire judge. */
-export function aroundSentence(text: string, sentence: string): string {
-	const at = text.lastIndexOf(sentence);
-	if (at === -1) return text.slice(-JUDGE_CONTEXT_CHARS);
-	const half = Math.floor(JUDGE_CONTEXT_CHARS / 2);
-	return text.slice(Math.max(0, at - half), at + sentence.length + half);
+	input: { rule: string; claim: string; proofs: readonly { command: string; output: string }[] },
+): Promise<JudgeResult> {
+	const proofs = input.proofs
+		.map(({ command, output }, i) => `${i + 1}. \`${command}\`\n\`\`\`\n${output}\n\`\`\``)
+		.join("\n\n");
+	return ask(ctx, model, fill(JUDGE_EVIDENCE, { rule: input.rule, claim: input.claim, proofs }), JUDGE_TIMEOUT_MS);
 }

@@ -20,17 +20,18 @@ import {
 	type RuleFireRecord,
 	RULE_FIRED_ENTRY,
 	RULE_OUTCOME_ENTRY,
-	RULE_CLEARED_ENTRY,
+	RULE_JUDGED_ENTRY,
 	type RulebookRule,
 	type RuleOutcome,
+	type FireCause,
 	RULES_PER_RUN_CAP,
 	firedFromBranch,
 	firedInContext,
 	ensureUserRuleDir,
 } from "../rulebook.ts";
 import { recordRuleActed, recordRuleFire } from "../rule-fires.ts";
-import { RAN_ENTRY, evidenceRecord, provesClaim, ranFromBranch, ranRecord } from "../rulebook-evidence.ts";
-import { JUDGE_OUTPUT_CHARS, aroundSentence, resolveJudgeModel, verdictAct, verdictFire } from "../rulebook-verdict.ts";
+import { RAN_ENTRY, evidenceRecords, provesClaim, ranFromBranch, ranRecord } from "../rulebook-evidence.ts";
+import { JUDGE_OUTPUT_CHARS, resolveJudgeModel, verdictEvidence } from "../rulebook-verdict.ts";
 import { canAskParent } from "../remote-relay.ts";
 import { setPreviewTextColor } from "../dialog.ts";
 import { loadConfig, CONFIG_FILE } from "../config.ts";
@@ -279,43 +280,34 @@ export function registerSessionEvents({
 		const matched = findRuleMatches(book.rules, text, blocked);
 		if (matched.length === 0) return;
 		const ran = ranFromBranch(branchOf(ctx));
-		// the judge is asked only here, after a match, and only by a rule that names it (RB-8)
+		// the regex decided there is a claim; code decides whether there is evidence; the judge, only for a rule
+		// that names it, only checks that evidence (RB-8). No verdict fires: doubt is never silent.
 		let judgeModel: ReturnType<typeof resolveJudgeModel> | null = null;
 		const model = () => (judgeModel ??= resolveJudgeModel(ctx, settingsState.config.judgeModel));
-		const fired: Array<{ rule: RulebookRule; sentence: string; by: "regex" | "judge" }> = [];
-		const cleared: SessionBoundaryDraft[] = [];
+		const fired: Array<{ rule: RulebookRule; sentence: string; by: FireCause }> = [];
+		// RB-14: every judge call is logged, a yes that keeps the rule quiet included
+		const judged: SessionBoundaryDraft[] = [];
 		for (const { rule, sentence } of matched) {
-			let by: "regex" | "judge" = "regex";
-			const evidence = rule.unlessRan === undefined ? undefined : evidenceRecord(ran, rule.unlessRan);
-			if (evidence !== undefined) {
-				if (rule.judge !== "act" && rule.judge !== "both") continue;
-				const backed = await verdictAct(ctx, model(), {
-					intent: rule.intent ?? rule.description,
+			let by: FireCause = "regex";
+			const proofs = rule.unlessRan === undefined ? [] : evidenceRecords(ran, rule.unlessRan);
+			if (proofs.length > 0) {
+				if (rule.judge !== "evidence") continue;
+				const result = await verdictEvidence(ctx, model(), {
+					rule: rule.intent === undefined ? rule.description : `${rule.description} ${rule.intent}`,
 					claim: sentence,
-					command: evidence.command ?? "",
-					output: evidence.output ?? "(not recorded)",
+					proofs: proofs.map((proof) => ({ command: proof.command ?? "", output: proof.output ?? "(not recorded)" })),
 				});
-				if (backed !== false) continue;
-				by = "judge";
-			} else if (rule.judge === "fire" || rule.judge === "both") {
-				const breaks = await verdictFire(ctx, model(), {
-					intent: rule.intent ?? rule.description,
-					sentence,
-					context: aroundSentence(text, sentence),
+				judged.push({
+					type: "custom",
+					customType: RULE_JUDGED_ENTRY,
+					data: { rule: ruleKey(rule), model: result.model, answer: result.answer, ms: result.ms, proofs: proofs.length },
 				});
-				if (breaks === false) {
-					cleared.push({
-						type: "custom",
-						customType: RULE_CLEARED_ENTRY,
-						data: { rule: ruleKey(rule), sentence: quoteSentence(sentence) },
-					});
-					continue;
-				}
-				if (breaks === true) by = "judge";
+				if (result.verdict === true) continue;
+				by = result.verdict === false ? "judge" : "no verdict";
 			}
 			fired.push({ rule, sentence, by });
 		}
-		if (fired.length === 0) return cleared.length === 0 ? undefined : { entries: [...event.entries, ...cleared] };
+		if (fired.length === 0) return judged.length === 0 ? undefined : { entries: [...event.entries, ...judged] };
 		const at = new Date().toISOString();
 		const entries: SessionBoundaryDraft[] = [
 			...event.entries,
@@ -326,7 +318,7 @@ export function registerSessionEvents({
 				display: false,
 				details: { rules: fired.map(({ rule }) => ruleKey(rule)) },
 			},
-			...cleared,
+			...judged,
 		];
 		for (const { rule, sentence, by } of fired) {
 			// marking before the return keeps a retry of this turn from firing it twice
@@ -367,7 +359,7 @@ export function registerSessionEvents({
 		const command = record.command;
 		if (command !== undefined && record.ok) {
 			const judged = syncRulebook(ctx).rules.some(
-				(rule) => rule.unlessRan !== undefined && (rule.judge === "act" || rule.judge === "both") && provesClaim(command, rule.unlessRan),
+				(rule) => rule.unlessRan !== undefined && rule.judge === "evidence" && provesClaim(command, rule.unlessRan),
 			);
 			if (judged) {
 				const output = event.content
@@ -427,6 +419,7 @@ export function registerSessionEvents({
 		rulebookState.reviewKey = undefined;
 		rulebookState.ignoredKey = undefined;
 		rulebookState.warnedKey = undefined;
+		rulebookState.judgeWarnedKey = undefined;
 		rulebookState.approved.clear();
 		projectRulesState.ignoredKey = undefined;
 		projectRulesState.approvedKey = undefined;
