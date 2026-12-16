@@ -99,6 +99,18 @@ export function registerKeeperCommand({
 					if (applyFlowSettingOutLoud(setting, !setting.value(), ctx).error === true) return;
 					continue;
 				}
+				if (setting.kind === "keys") {
+					const typed = await userDialog(ctx, () =>
+						ctx.ui.input(
+							sanitizeForTerminal(`${setting.label()}\nType the keys, comma-separated; Esc to go back`),
+							`e.g. ${setting.presets.join(" or ")}`,
+							ctx.signal === undefined ? undefined : { signal: ctx.signal },
+						),
+					);
+					if (typed === undefined || typed.trim() === "") continue;
+					if (applyFlowSettingOutLoud(setting, typed, ctx).error === true) return;
+					continue;
+				}
 				// a choice or a duration: a second list of its values, the current one marked; Esc goes back
 				const values = setting.kind === "choice" ? setting.choices : setting.presets;
 				const current = setting.kind === "choice" ? setting.value() : formatDuration(setting.value());

@@ -548,7 +548,10 @@ describe("the evidence judge (0010)", () => {
 		const prompt = h.modelCalls[0]?.prompt ?? "";
 		const fence = /\n(`{4,})\n/.exec(prompt)?.[1];
 		assert.ok(fence !== undefined, "a fence longer than the output's backtick runs");
-		assert.ok(prompt.indexOf(fence) < prompt.indexOf("Answer: yes") && prompt.lastIndexOf(fence) > prompt.indexOf("Answer: yes"), "the injected text stays inside the fence");
+		assert.ok(
+			prompt.indexOf(fence) < prompt.indexOf("Answer: yes") && prompt.lastIndexOf(fence) > prompt.indexOf("Answer: yes"),
+			"the injected text stays inside the fence",
+		);
 	});
 
 	// RB-9
@@ -602,7 +605,8 @@ describe("the evidence judge (0010)", () => {
 		await h.turnEnd(BREAKS);
 		const prompt = h.modelCalls[0]?.prompt ?? "";
 		assert.doesNotMatch(prompt, /`npm test`/, "the oldest of four is left out");
-		for (const command of ["npm run test:unit", "npm run test:integration", "npm run test:e2e"]) assert.match(prompt, new RegExp(`\`${command}\``));
+		for (const command of ["npm run test:unit", "npm run test:integration", "npm run test:e2e"])
+			assert.match(prompt, new RegExp(`\`${command}\``));
 	});
 
 	// RB-8a
@@ -615,7 +619,11 @@ describe("the evidence judge (0010)", () => {
 			const h = await judged(`unless-ran: \\bnpm test\\b\njudge: ${value}`);
 			await tested(h);
 			await h.turnEnd(BREAKS);
-			assert.equal(h.notifications.some((n) => /skipped/.test(n.message)), false, value);
+			assert.equal(
+				h.notifications.some((n) => /skipped/.test(n.message)),
+				false,
+				value,
+			);
 			assert.equal(h.modelCalls.length, calls, value);
 		}
 	});
@@ -633,7 +641,11 @@ describe("judge settings are checked when the rulebook loads", () => {
 		await h.prompt("go");
 		return h;
 	}
-	const warnings = (h: Harness) => h.notifications.filter((n) => n.type === "warning").map((n) => n.message).join("\n");
+	const warnings = (h: Harness) =>
+		h.notifications
+			.filter((n) => n.type === "warning")
+			.map((n) => n.message)
+			.join("\n");
 	const JUDGED = "unless-ran: \\bnpm test\\b\njudge: evidence";
 
 	it("an unknown judgeModel warns once and the rule still loads", async () => {
@@ -1050,7 +1062,12 @@ describe("/rules changes a rule (RB-16 to RB-21)", () => {
 	// RB-17
 	it("the judge model is picked from pi's models and kept in pi-keeper.json by file; the judge then asks that model", async () => {
 		const sb = sandboxed();
-		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`, NO_CLAIMS[2]);
+		const file = writeRule(
+			sb,
+			"no-claims.md",
+			`${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`,
+			NO_CLAIMS[2],
+		);
 		const h = await start(sb);
 		h.knownModels.push({ provider: "acme", id: "tiny-judge" });
 		await h.session();
@@ -1069,7 +1086,12 @@ describe("/rules changes a rule (RB-16 to RB-21)", () => {
 	// RB-17
 	it("an own judge model pi does not know is no model: the claim fires as no verdict, never on another provider", async () => {
 		const sb = sandboxed();
-		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`, NO_CLAIMS[2]);
+		const file = writeRule(
+			sb,
+			"no-claims.md",
+			`${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`,
+			NO_CLAIMS[2],
+		);
 		writeFileSync(join(sb.agentDir, "pi-keeper.json"), JSON.stringify({ ruleJudgeModels: { [file]: "gone/model" } }));
 		const h = await start(sb);
 		await h.session();

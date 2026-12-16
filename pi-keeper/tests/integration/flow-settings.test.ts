@@ -357,3 +357,39 @@ describe("/keeper mode-status", () => {
 		assert.match(h.statuses.at(-1) ?? "", /default/);
 	});
 });
+
+describe("/keeper mode-shortcuts", () => {
+	it("saves the keys typed, says they wait for /reload, and the next load binds them instead of the pair", async () => {
+		const sb = sandboxed();
+		const h = await parentOf(sb);
+		await h.command("keeper", "mode-shortcuts alt+k, F6");
+		assert.deepEqual(saved(sb).modeShortcuts, ["alt+k", "f6"]);
+		assert.match(lastNote(h)?.message ?? "", /Mode shortcut: alt\+k, f6 \(after \/reload; now ctrl\+shift\+m, alt\+m\)/);
+		await h.shortcut("alt+m"); // still bound until the reload
+
+		const reloaded = await parentOf(sb);
+		await reloaded.shortcut("alt+k");
+		assert.match(reloaded.statuses.at(-1) ?? "", /auto/);
+		await assert.rejects(() => reloaded.shortcut("alt+m"), /not registered/);
+
+		await reloaded.command("keeper", "mode-shortcuts default");
+		assert.equal(saved(sb).modeShortcuts, undefined, "default removes the entry");
+	});
+
+	it("refuses a key the editor needs or pi does not know, and saves nothing", async () => {
+		const sb = sandboxed();
+		const h = await parentOf(sb);
+		for (const typed of ["m", "shift+m", "enter", "ctrl+banana", "hyper+m"]) {
+			await h.command("keeper", `mode-shortcuts ${typed}`);
+			assert.equal(lastNote(h)?.type, "error", typed);
+		}
+		assert.equal(saved(sb).modeShortcuts, undefined);
+	});
+
+	it("a bad modeShortcuts in the file warns and keeps the pair", async () => {
+		const sb = sandboxed({ modeShortcuts: ["q"] });
+		const h = await parentOf(sb);
+		await h.shortcut("alt+m");
+		assert.ok(h.notifications.some((n) => /modeShortcuts: q: add ctrl, alt or super/.test(n.message)));
+	});
+});

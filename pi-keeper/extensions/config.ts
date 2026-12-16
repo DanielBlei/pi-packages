@@ -43,6 +43,8 @@
  * `judge:` asks, as `provider/model-id` or a bare id (docs/adr/0010-rulebook.md).
  * Only this file can name it, never a rule file: what the judge reads goes to that
  * model's provider. Written by hand only.
+ * `modeShortcuts` (default `["ctrl+shift+m", "alt+m"]`) are the keys that cycle the
+ * mode, as pi key ids; set by `/keeper`, applied after `/reload`.
  * `ruleJudgeModels` maps a rule file's absolute path to that rule's own judge
  * model (RB-17), ahead of `judgeModel`. Set by `/rules`, or by hand.
  * `modeStatus` (default true) shows the mode in the footer status line; false hides it.
@@ -77,6 +79,66 @@ import { join } from "node:path";
 import { isSubagentThinkingMode, type SubagentThinkingMode } from "./thinking.ts";
 
 export const CONFIG_FILE = "pi-keeper.json";
+
+/** The keys that cycle the mode when `modeShortcuts` is unset. Ctrl+Shift+M needs the kitty keyboard protocol; Alt+M works everywhere. */
+export const DEFAULT_MODE_SHORTCUTS: readonly string[] = ["ctrl+shift+m", "alt+m"];
+const MAX_MODE_SHORTCUTS = 4;
+const SPECIAL_KEYS = new Set([
+	"escape",
+	"esc",
+	"enter",
+	"return",
+	"tab",
+	"space",
+	"backspace",
+	"delete",
+	"insert",
+	"clear",
+	"home",
+	"end",
+	"pageup",
+	"pagedown",
+	"up",
+	"down",
+	"left",
+	"right",
+]);
+const FUNCTION_KEY = /^f([1-9]|1[0-2])$/;
+/** pi-tui spells these two in camel case. */
+const CAMEL: Readonly<Record<string, string>> = { pageup: "pageUp", pagedown: "pageDown" };
+
+/**
+ * Keys as typed (`ctrl+shift+m, alt+m`, `f6`): pi-tui key ids, modifiers first, each
+ * at most once. A key without ctrl, alt or super must be F1 to F12, since any other
+ * would take a key the editor needs (a letter, Enter, an arrow). `default` means the
+ * built-in pair. The keys, or why the text is not keys.
+ */
+export function parseModeShortcuts(text: string): { readonly keys: readonly string[] } | { readonly problem: string } {
+	const parts = text
+		.toLowerCase()
+		.split(/[\s,]+/)
+		.filter((part) => part !== "");
+	if (parts.length === 0) return { problem: "type one or more keys, like ctrl+shift+m or alt+k" };
+	if (parts.length === 1 && parts[0] === "default") return { keys: DEFAULT_MODE_SHORTCUTS };
+	const keys: string[] = [];
+	for (const part of parts) {
+		const pieces = part.split("+");
+		// "ctrl++" is ctrl and the + key
+		const base = part.endsWith("++") ? "+" : (pieces.pop() ?? "");
+		const modifiers = part.endsWith("++") ? pieces.slice(0, -2) : pieces;
+		if (modifiers.some((m) => !["ctrl", "shift", "alt", "super"].includes(m)) || new Set(modifiers).size !== modifiers.length)
+			return { problem: `${part}: modifiers are ctrl, shift, alt and super, each once` };
+		const known =
+			/^[a-z0-9]$/.test(base) || /^[`\-=[\]\\;',./!@#$%^&*()_+|~{}:<>?]$/.test(base) || SPECIAL_KEYS.has(base) || FUNCTION_KEY.test(base);
+		if (!known) return { problem: `${part}: ${base === "" ? "no key after the modifiers" : `${base} is not a key pi knows`}` };
+		if (!modifiers.some((m) => m !== "shift") && !FUNCTION_KEY.test(base))
+			return { problem: `${part}: add ctrl, alt or super (only F1 to F12 work alone); the editor needs the plain key` };
+		const id = [...modifiers, CAMEL[base] ?? base].join("+");
+		if (!keys.includes(id)) keys.push(id);
+	}
+	if (keys.length > MAX_MODE_SHORTCUTS) return { problem: `at most ${MAX_MODE_SHORTCUTS} keys` };
+	return { keys };
+}
 
 /** Env kill switch for background asks: "0" in the environment of the parent or the child turns them off. */
 export const BACKGROUND_ASKS_ENV = "PI_KEEPER_BACKGROUND_ASKS";
@@ -164,6 +226,8 @@ export interface KeeperConfig {
 	modeInstructions: "message" | "prompt";
 	/** The rulebook judge's model, `provider/id` or a bare id (docs/adr/0010, RB-9); undefined: the session's model. */
 	judgeModel: string | undefined;
+	/** The keys that cycle the mode, as pi-tui key ids; registered at load, so a change applies after /reload. */
+	modeShortcuts: readonly string[];
 	/** A rule's own judge model, by the rule file's absolute path (docs/adr/0010, RB-17). */
 	ruleJudgeModels: Readonly<Record<string, string>>;
 	/** Seconds the mode line shows above the prompt after a switch; 0 = off. Default 0 (off): it is intrusive. */
@@ -294,6 +358,14 @@ export function parseConfig(text: string): KeeperConfig {
 	if (typeof rawJudge === "string" && rawJudge.trim() !== "") judgeModel = rawJudge.trim();
 	else if (rawJudge !== undefined && rawJudge !== null && rawJudge !== "")
 		warnings.push('judgeModel must be a model like "provider/model-id"; using the session\'s model');
+	let modeShortcuts = DEFAULT_MODE_SHORTCUTS;
+	const rawShortcuts = (value as { modeShortcuts?: unknown }).modeShortcuts;
+	if (Array.isArray(rawShortcuts) && rawShortcuts.every((key) => typeof key === "string")) {
+		const parsed = parseModeShortcuts(rawShortcuts.join(","));
+		if ("keys" in parsed) modeShortcuts = parsed.keys;
+		else warnings.push(`modeShortcuts: ${parsed.problem}; using ${DEFAULT_MODE_SHORTCUTS.join(", ")}`);
+	} else if (rawShortcuts !== undefined)
+		warnings.push(`modeShortcuts must be a list of keys like ["ctrl+shift+m", "alt+m"]; using ${DEFAULT_MODE_SHORTCUTS.join(", ")}`);
 	const ruleJudgeModels: Record<string, string> = {};
 	const rawRuleModels = (value as { ruleJudgeModels?: unknown }).ruleJudgeModels;
 	if (rawRuleModels !== null && typeof rawRuleModels === "object" && !Array.isArray(rawRuleModels)) {
@@ -331,6 +403,7 @@ export function parseConfig(text: string): KeeperConfig {
 		modeInstructions,
 		judgeModel,
 		ruleJudgeModels,
+		modeShortcuts,
 		modeFlashSecs,
 		modeStatus,
 		modeWorkingRow,
@@ -356,6 +429,7 @@ function fallback(warnings: string[]): KeeperConfig {
 		modeInstructions: "message",
 		judgeModel: undefined,
 		ruleJudgeModels: {},
+		modeShortcuts: DEFAULT_MODE_SHORTCUTS,
 		modeFlashSecs: DEFAULT_MODE_FLASH_SECS,
 		modeStatus: true,
 		modeWorkingRow: false,
@@ -408,6 +482,8 @@ export function saveConfig(
 		modeFlashSecs?: number;
 		modeStatus?: boolean;
 		modeWorkingRow?: boolean;
+		/** The mode keys; `null` removes the entry (the built-in pair). */
+		modeShortcuts?: readonly string[] | null;
 		/** One rule's own judge model; `model: undefined` removes the entry. */
 		ruleJudgeModel?: { readonly file: string; readonly model: string | undefined };
 	},
@@ -448,6 +524,8 @@ export function saveConfig(
 	if (update.modeFlashSecs !== undefined) value.modeFlashSecs = update.modeFlashSecs;
 	if (update.modeStatus !== undefined) value.modeStatus = update.modeStatus;
 	if (update.modeWorkingRow !== undefined) value.modeWorkingRow = update.modeWorkingRow;
+	if (update.modeShortcuts === null) delete value.modeShortcuts;
+	else if (update.modeShortcuts !== undefined) value.modeShortcuts = [...update.modeShortcuts];
 	if (update.ruleJudgeModel !== undefined) {
 		const old = value.ruleJudgeModels;
 		const models: Record<string, unknown> = old !== null && typeof old === "object" && !Array.isArray(old) ? { ...old } : {};

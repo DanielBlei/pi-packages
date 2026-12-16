@@ -32,7 +32,7 @@ In plan mode the agent writes a plan file and calls `exit_plan_mode`; you then p
 
 | Command | What it does |
 |---|---|
-| **Alt+M**, **Ctrl+Shift+M** | Cycle `default → auto → plan` (Ctrl+Shift+M needs the kitty keyboard protocol) |
+| **Alt+M**, **Ctrl+Shift+M** | Cycle `default → auto → plan` (Ctrl+Shift+M needs the kitty keyboard protocol); other keys in `/keeper` → Mode shortcut |
 | `/mode` | Pick a mode |
 | `/plan [prompt\|open]` | Start plan mode, or open the plan |
 | `/permissions` | List every rule with its source; remove the ones you pick |

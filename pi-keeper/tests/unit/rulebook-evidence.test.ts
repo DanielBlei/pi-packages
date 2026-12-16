@@ -2,7 +2,17 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RAN_COMMAND_CAP, RAN_ENTRY, bashEdits, evidenceRecords, evidenceSince, provesClaim, ranFromBranch, ranRecord, type RanRecord } from "../../extensions/rulebook-evidence.ts";
+import {
+	RAN_COMMAND_CAP,
+	RAN_ENTRY,
+	bashEdits,
+	evidenceRecords,
+	evidenceSince,
+	provesClaim,
+	ranFromBranch,
+	ranRecord,
+	type RanRecord,
+} from "../../extensions/rulebook-evidence.ts";
 
 const TESTS = /\b(pytest|npm (run )?test|make (check|test))\b/;
 
@@ -75,7 +85,16 @@ test("ran records are read from the branch; bad payloads are ignored", () => {
 test("evidenceRecords: the proofs after the last edit, the last three, in order", () => {
 	const run = (command: string, ok = true): RanRecord => ({ command, ok, edit: false });
 	const edit: RanRecord = { ok: true, edit: true };
-	const records = [run("npm test"), edit, run("npm test -- a"), run("ls"), run("npm test -- b", false), run("npm test -- c"), run("npm test -- d"), run("npm test -- e")];
+	const records = [
+		run("npm test"),
+		edit,
+		run("npm test -- a"),
+		run("ls"),
+		run("npm test -- b", false),
+		run("npm test -- c"),
+		run("npm test -- d"),
+		run("npm test -- e"),
+	];
 	assert.deepEqual(
 		evidenceRecords(records, TESTS).map((record) => record.command),
 		["npm test -- c", "npm test -- d", "npm test -- e"],
@@ -95,11 +114,15 @@ test("a command over the cap is kept cut and never counts as evidence", () => {
 	assert.equal(writes?.edit, true, "the redirect past the cap still makes it an edit");
 	const short = ranRecord("bash", { command: "npm test" }, false);
 	assert.equal(short?.cut, undefined);
-	assert.deepEqual(ranFromBranch([{ type: "custom", customType: RAN_ENTRY, data: { command: "npm test", ok: true, edit: false, cut: true } }])[0]?.cut, true);
+	assert.deepEqual(
+		ranFromBranch([{ type: "custom", customType: RAN_ENTRY, data: { command: "npm test", ok: true, edit: false, cut: true } }])[0]?.cut,
+		true,
+	);
 });
 
 // RB-5: a subagent may have changed files
 test("a subagent call is an edit", () => {
-	for (const tool of ["subagent", "subagent_launch"]) assert.deepEqual(ranRecord(tool, { agent: "worker" }, false), { ok: true, edit: true }, tool);
+	for (const tool of ["subagent", "subagent_launch"])
+		assert.deepEqual(ranRecord(tool, { agent: "worker" }, false), { ok: true, edit: true }, tool);
 	assert.deepEqual(ranRecord("subagent", {}, true), { ok: false, edit: true }, "even a failed one may have written something");
 });

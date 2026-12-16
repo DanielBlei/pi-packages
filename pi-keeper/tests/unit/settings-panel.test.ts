@@ -265,7 +265,9 @@ test("the cursor steps over headings and the blank row, and wraps", async () => 
 test("a pick row filters a long list as you type and applies the item picked; Esc backs out", async () => {
 	const models = Array.from({ length: 40 }, (_, i) => ({ value: `prov/model-${i}`, label: `prov/model-${i}` }));
 	const panel = await open({
-		sections: [{ id: "s", label: "S", items: [{ id: "model", label: "Model", pick: () => [{ value: "default", label: "default" }, ...models] }] }],
+		sections: [
+			{ id: "s", label: "S", items: [{ id: "model", label: "Model", pick: () => [{ value: "default", label: "default" }, ...models] }] },
+		],
 		values: { model: "default" },
 	});
 	panel.component.handleInput(KEYS.enter);

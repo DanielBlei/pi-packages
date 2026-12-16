@@ -27,6 +27,7 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
   - **Change the match…** sends the model your words (fenced) to edit and test the regex. **+ New rule…** sends `/new-rule`. Both wait for the current run.
   - A project rule changed in `/rules` stays approved; one the model changes is reviewed again.
   - Each change leaves a `pi-keeper-rule-edited` session entry.
+- `/keeper` → **Mode shortcut** (`modeShortcuts` in `pi-keeper.json`) sets the keys that cycle the mode, such as `alt+k` or `f6`, in place of Ctrl+Shift+M and Alt+M. A key needs ctrl, alt or super, except F1 to F12. It applies after `/reload`; the plan review answers the same keys.
 - `enabled: false` turns a rule off: listed as `off` in `/rules`, never fires, still hides a project rule of the same name.
 
 ### Changed

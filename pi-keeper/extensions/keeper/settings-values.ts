@@ -49,6 +49,14 @@ export type FlowSetting = {
 			set(value: string, ctx: ExtensionContext): string | undefined;
 	  }
 	| {
+			/** Keys typed as text (`ctrl+shift+m, alt+m`); `presets` are examples. */
+			readonly kind: "keys";
+			readonly presets: readonly string[];
+			/** The keys, comma-separated. */
+			value(): string;
+			set(value: string, ctx: ExtensionContext): string | undefined;
+	  }
+	| {
 			readonly kind: "duration";
 			/** Offered by completions and the selector, in the form the user may type (`5m`). */
 			readonly presets: readonly string[];
@@ -67,6 +75,7 @@ export function settingValues(setting: FlowSetting): readonly string[] {
 
 /** The usage text after the key: `<on|off>`, `<idle|always|badge>`, `<duration, e.g. 90s, 5m, 2m30s>`. */
 export function settingUsage(setting: FlowSetting): string {
+	if (setting.kind === "keys") return "<keys, e.g. ctrl+shift+m,alt+m | f6 | default>";
 	return setting.kind === "duration"
 		? `<duration: ${formatDuration(setting.min)} to ${formatDuration(setting.max)}, e.g. 90s, 5m, 2m30s>`
 		: `<${settingValues(setting).join("|")}>`;
@@ -98,7 +107,7 @@ export function flowSections(): { id: string; label: string; groups: { label: st
 			label: "Settings",
 			groups: [
 				{ label: "Project approvals", keys: ["project-command-approvals", "project-read-approvals", "project-exact-commands"] },
-				{ label: "Dialog & mode line", keys: ["command-colors", "mode-flash", "mode-status", "mode-working-row"] },
+				{ label: "Dialog & mode line", keys: ["command-colors", "mode-flash", "mode-status", "mode-working-row", "mode-shortcuts"] },
 			],
 		},
 		{
