@@ -89,6 +89,7 @@ test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no 
 			ccExtensionsPrompt: true,
 			modeInstructions: "message",
 			judgeModel: undefined,
+			ruleJudgeModels: {},
 			modeFlashSecs: 0,
 			modeStatus: true,
 			modeWorkingRow: false,
@@ -364,4 +365,26 @@ test("judgeModel: a model name, or unset for the session's model; anything else 
 	const bad = parseConfig('{"judgeModel": 7}');
 	assert.equal(bad.judgeModel, undefined);
 	assert.ok(bad.warnings.some((warning) => /judgeModel/.test(warning)));
+});
+
+// docs/adr/0010-rulebook.md, RB-17
+test("ruleJudgeModels: rule file to model; a bad entry is dropped with a warning; /rules sets and removes one", () => {
+	const parsed = parseConfig('{"ruleJudgeModels": {"/r/a.md": " openrouter/x ", "/r/b.md": 7}}');
+	assert.deepEqual(parsed.ruleJudgeModels, { "/r/a.md": "openrouter/x" });
+	assert.ok(parsed.warnings.some((warning) => /ruleJudgeModels: the entry for \/r\/b\.md/.test(warning)));
+	assert.ok(parseConfig('{"ruleJudgeModels": ["x"]}').warnings.some((warning) => /ruleJudgeModels must map/.test(warning)));
+
+	const dir = mkdtempSync(join(tmpdir(), "pdf-config-"));
+	try {
+		writeFileSync(join(dir, "pi-keeper.json"), '{"judgeModel": "a/b", "custom": 1}\n');
+		assert.equal(saveConfig(dir, { ruleJudgeModel: { file: "/r/a.md", model: "openrouter/x" } }), undefined);
+		assert.equal(saveConfig(dir, { ruleJudgeModel: { file: "/r/b.md", model: "openrouter/y" } }), undefined);
+		assert.deepEqual(loadConfig(dir).ruleJudgeModels, { "/r/a.md": "openrouter/x", "/r/b.md": "openrouter/y" });
+		saveConfig(dir, { ruleJudgeModel: { file: "/r/a.md", model: undefined } });
+		saveConfig(dir, { ruleJudgeModel: { file: "/r/b.md", model: undefined } });
+		const saved = JSON.parse(readFileSync(join(dir, "pi-keeper.json"), "utf8"));
+		assert.deepEqual(saved, { judgeModel: "a/b", custom: 1 }, "the last entry removed takes the map with it; other keys stay");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

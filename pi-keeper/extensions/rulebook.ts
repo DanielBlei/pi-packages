@@ -42,6 +42,9 @@ export const RULE_OUTCOME_ENTRY = "pi-keeper-rule-outcome";
 /** `customType` of one judge call (RB-14): `{ rule, model, answer, ms, proofs }`, whatever the answer. */
 export const RULE_JUDGED_ENTRY = "pi-keeper-rule-judged";
 
+/** `customType` of the entry each `/rules` change leaves: rule, file, key, old and new value (RB-18). */
+export const RULE_EDITED_ENTRY = "pi-keeper-rule-edited";
+
 export type RuleOutcome = "acted" | "no action" | "replied" | "no chance" | "aborted";
 
 /** Where a project keeps its rulebook: `<project>/.pi/rules/*.md`. */
@@ -96,13 +99,21 @@ export interface RulebookRule {
 	readonly judge: RuleJudge;
 	/** Fire on every matching answer, with no once-per-session or once-per-run state (RB-13). */
 	readonly refire: boolean;
+	/** `enabled: false` turns the rule off; it is listed by `/rules` and never fires (RB-16). */
+	readonly enabled: boolean;
 	/** Example sentences, checked when the file is parsed (RB-10). */
 	readonly examples: { readonly fires: readonly string[]; readonly quiet: readonly string[] };
 }
 
 export type RuleJudge = "off" | "evidence";
 /** RB-8a: the values a 0.2.3 pre-release accepted still load; `fire` (a judge on every fire) is gone. */
-const JUDGE_VALUES: Readonly<Record<string, RuleJudge>> = { off: "off", evidence: "evidence", act: "evidence", both: "evidence", fire: "off" };
+const JUDGE_VALUES: Readonly<Record<string, RuleJudge>> = {
+	off: "off",
+	evidence: "evidence",
+	act: "evidence",
+	both: "evidence",
+	fire: "off",
+};
 
 /** What decided a fire (RB-8): the regex and evidence alone, the judge's "no", or a judge that gave no verdict. */
 export type FireCause = "regex" | "judge" | "no verdict";
@@ -126,6 +137,8 @@ export interface LoadedRulebook {
 	readonly problems: readonly RulebookProblem[];
 	/** Project files whose content the user has not reviewed yet (trust gate). */
 	readonly untrusted: readonly { readonly file: string; readonly hash: string }[];
+	/** Rules turned off with `enabled: false`: listed by `/rules`, never matched (RB-16). */
+	readonly disabled: readonly RulebookRule[];
 }
 
 /** Rule files are Markdown; a directory holds nothing else we read. */
@@ -242,6 +255,9 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	if (judge === undefined) return { file, problem: `\`judge:\` must be off or evidence, not ${fields.judge}` };
 	const refireText = (fields.refire ?? "false").toLowerCase();
 	if (refireText !== "true" && refireText !== "false") return { file, problem: `\`refire:\` must be true or false, not ${fields.refire}` };
+	const enabledText = (fields.enabled ?? "true").toLowerCase();
+	if (enabledText !== "true" && enabledText !== "false")
+		return { file, problem: `\`enabled:\` must be true or false, not ${fields.enabled}` };
 
 	const parsed: RulebookRule = {
 		name,
@@ -257,6 +273,7 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 		...(unlessRan === undefined ? {} : { unlessRan }),
 		judge,
 		refire: refireText === "true",
+		enabled: enabledText === "true",
 		examples: { fires: lists.fires ?? [], quiet: lists.quiet ?? [] },
 	};
 	for (const sentence of parsed.examples.fires)
@@ -319,6 +336,7 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 	const rules: RulebookRule[] = [];
 	const problems: RulebookProblem[] = [];
 	const untrusted: Array<{ file: string; hash: string }> = [];
+	const disabled: RulebookRule[] = [];
 	const seen = new Set<string>();
 
 	const read = (file: string, kind: "user" | "project"): void => {
@@ -343,15 +361,16 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 		}
 		// the user's own rule wins over a project rule of the same name, as in the reference
 		if (seen.has(parsed.name)) return;
+		// a rule that is off still shadows: turning off a user rule never brings a project rule to life (RB-16)
 		seen.add(parsed.name);
-		rules.push(parsed);
+		(parsed.enabled ? rules : disabled).push(parsed);
 	};
 
 	const projectDir = join(findProjectRoot(cwd), RULE_DIR);
 	const userDir = join(agentDir, "pi-keeper", USER_RULE_DIR);
 	for (const file of ruleFilesIn(userDir)) read(file, "user");
 	for (const file of ruleFilesIn(projectDir)) read(file, "project");
-	return { rules, problems, untrusted };
+	return { rules, problems, untrusted, disabled };
 }
 
 /** The identity a fire is recorded against (rule name, once per session). */
@@ -511,6 +530,10 @@ export function firedInContext(branch: readonly BranchEntry[]): Set<string> {
 
 /** The user's rulebook directory for this agent dir (docs/guide.md names it). */
 export const userRuleDir = (agentDir: string): string => resolve(join(agentDir, "pi-keeper", USER_RULE_DIR));
+
+/** The folder a rule of this kind lives in: the user's, or this project's (`/rules` writes only there, RB-18). */
+export const ruleDirOf = (kind: "user" | "project", cwd: string, agentDir: string): string =>
+	kind === "user" ? userRuleDir(agentDir) : resolve(join(findProjectRoot(cwd), RULE_DIR));
 
 /** The example `ensureUserRuleDir` writes into an empty rules directory. */
 export const EXAMPLE_RULE_FILE = "example-rule.md";

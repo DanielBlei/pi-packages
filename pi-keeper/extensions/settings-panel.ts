@@ -18,13 +18,16 @@
 
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
+	fuzzyFilter,
 	getKeybindings,
 	Input,
 	Key,
 	matchesKey,
+	SelectList,
 	SettingsList,
 	truncateToWidth,
 	type Component,
+	type SelectItem,
 	type SettingItem,
 	type SettingsListTheme,
 } from "@earendil-works/pi-tui";
@@ -39,6 +42,10 @@ export interface PanelItem {
 	readonly values?: readonly string[];
 	/** Placeholder of that input. */
 	readonly placeholder?: string;
+	/** Shown, never changed: Enter does nothing; the description carries the full value. */
+	readonly readonly?: boolean;
+	/** A long list to choose from, opened by Enter with a filter as you type (a model, say); the value is the item's `value`. */
+	readonly pick?: () => readonly SelectItem[];
 }
 
 /** A heading and its rows, inside one section. */
@@ -54,17 +61,23 @@ export interface PanelSection {
 	readonly items: readonly PanelItem[];
 	/** When set, the rows are shown under these headings (a blank line between groups; an empty label has no heading). */
 	readonly groups?: readonly PanelGroup[];
+	/** A text tab instead of rows: these lines, wrapped to the width. */
+	readonly text?: (width: number, theme: Theme) => string[];
 }
 
 export interface PanelResult {
 	readonly message: string;
 	readonly error?: boolean;
+	/** Close the panel after this change (an action that hands over to the model, say). */
+	readonly close?: boolean;
 }
 
 export interface PanelOptions {
 	/** The value shown in the right column; read again after every change. */
 	currentValue(id: string): string;
 	apply(id: string, value: string): PanelResult;
+	/** The key line under the panel; the /keeper one by default. */
+	readonly hints?: string;
 }
 
 const HINTS = "  Enter/Space change · Tab/Shift+Tab sections · Esc close";
@@ -123,6 +136,59 @@ function textRow(theme: Theme, placeholder: string, done: (value?: string) => vo
 	};
 }
 
+/** Rows of a picker kept on screen. */
+const PICK_ROWS = 10;
+
+/** A filter line over a list: type to narrow it, ↑↓ to move, Enter picks, Esc backs out without a value. */
+function pickRow(theme: Theme, items: readonly SelectItem[], done: (value?: string) => void): Component {
+	const input = new Input({ prompt: "", placeholder: "type to filter", placeholderStyle: (text) => theme.fg("dim", text) });
+	input.focused = true;
+	const listTheme = {
+		selectedPrefix: (text: string) => theme.fg("accent", text),
+		selectedText: (text: string) => theme.bold(theme.fg("accent", text)),
+		description: (text: string) => theme.fg("dim", text),
+		scrollInfo: (text: string) => theme.fg("dim", text),
+		noMatch: (text: string) => theme.fg("dim", text),
+	};
+	const listOf = (filter: string): SelectList => {
+		// every typed word as a plain substring first ("haiku" means haiku); a fuzzy match only when nothing has them
+		const words = filter
+			.toLowerCase()
+			.split(/\s+/)
+			.filter((word) => word !== "");
+		const text = (item: SelectItem): string => `${item.value} ${item.label}`;
+		const plain = items.filter((item) => words.every((word) => text(item).toLowerCase().includes(word)));
+		const shown = filter === "" ? [...items] : plain.length > 0 ? plain : fuzzyFilter([...items], filter, text);
+		const list = new SelectList(shown, PICK_ROWS, listTheme);
+		list.onSelect = (item) => done(item.value);
+		list.onCancel = () => done(undefined);
+		return list;
+	};
+	let list = listOf("");
+	return {
+		render: (width: number) => [...input.render(width), ...list.render(width)],
+		invalidate: () => {
+			input.invalidate();
+			list.invalidate();
+		},
+		handleInput: (data: string) => {
+			const keys = getKeybindings();
+			if (
+				matchesKey(data, Key.escape) ||
+				matchesKey(data, Key.enter) ||
+				keys.matches(data, "tui.select.up") ||
+				keys.matches(data, "tui.select.down") ||
+				keys.matches(data, "tui.select.pageUp") ||
+				keys.matches(data, "tui.select.pageDown")
+			)
+				return list.handleInput(data);
+			const before = input.getValue();
+			input.handleInput(data);
+			if (input.getValue() !== before) list = listOf(input.getValue().trim());
+		},
+	};
+}
+
 /**
  * Open the panel and resolve when it closes. A host without a TUI (RPC, print)
  * gets nothing: the caller keeps its own plain-dialog path for those.
@@ -133,7 +199,7 @@ export async function settingsPanel(
 	sections: readonly PanelSection[],
 	options: PanelOptions,
 ): Promise<void> {
-	const shown = sections.filter((section) => section.items.length > 0);
+	const shown = sections.filter((section) => section.items.length > 0 || section.text !== undefined);
 	if (ctx.mode !== "tui" || shown.length === 0) return;
 
 	await ctx.ui.custom<void>((tui, theme, _keybindings, finish) => {
@@ -154,18 +220,31 @@ export async function settingsPanel(
 			label: item.label,
 			...(item.description === undefined ? {} : { description: item.description }),
 			currentValue: options.currentValue(item.id),
-			...(item.values === undefined
-				? {
-						submenu: (current: string, done: (value?: string) => void) => {
-							inSubmenu = true;
-							return textRow(theme, item.placeholder ?? "new value", (value) => {
-								inSubmenu = false;
-								done(value);
-								tui.requestRender();
-							});
-						},
-					}
-				: { values: [...item.values] }),
+			...(item.readonly === true
+				? {}
+				: item.pick !== undefined
+					? {
+							submenu: (_current: string, done: (value?: string) => void) => {
+								inSubmenu = true;
+								return pickRow(theme, item.pick?.() ?? [], (value) => {
+									inSubmenu = false;
+									done(value);
+									tui.requestRender();
+								});
+							},
+						}
+					: item.values === undefined
+						? {
+								submenu: (current: string, done: (value?: string) => void) => {
+									inSubmenu = true;
+									return textRow(theme, item.placeholder ?? "new value", (value) => {
+										inSubmenu = false;
+										done(value);
+										tui.requestRender();
+									});
+								},
+							}
+						: { values: [...item.values] }),
 		});
 
 		/**
@@ -187,6 +266,7 @@ export async function settingsPanel(
 
 		const onChange = (id: string, value: string): void => {
 			notice = options.apply(id, value);
+			if (notice.close === true) return close();
 			// a rejected value snaps back: every row shows what is actually saved
 			for (const [index, section] of shown.entries()) {
 				for (const item of section.items) lists[index]?.updateValue(item.id, options.currentValue(item.id));
@@ -213,6 +293,7 @@ export async function settingsPanel(
 		// A grouped section's cursor is the panel's, so it can step over headings and blanks.
 		const selectable = listItems.map((items) => items.filter((item) => !isDecoration(item.id)).map((item) => item.id));
 		const cursor = shown.map((section, index) => (section.groups === undefined ? undefined : selectable[index]?.[0]));
+		const hints = options.hints ?? HINTS;
 		for (const [index, id] of cursor.entries()) if (id !== undefined) lists[index]?.selectItem(id);
 
 		/** Up/Down on a grouped section; true when the key was handled here (page keys are swallowed). */
@@ -237,15 +318,17 @@ export async function settingsPanel(
 			render(width: number): string[] {
 				const w = Math.max(1, Math.floor(width));
 				const rule = theme.fg("dim", "─".repeat(w));
-				const body = lists[active]?.render(w) ?? [];
+				const text = shown[active]?.text;
+				const body = text === undefined ? (lists[active]?.render(w) ?? []) : text(w, theme);
 				// drop SettingsList's own hint line: the footer below is the single source,
 				// and its selected row's description stays (it is the help text).
-				const hint = body.findIndex((line) => line.includes("Esc to cancel"));
+				// "Esc to cancel" or "escape/ctrl+c to cancel", depending on the pi-tui version
+				const hint = body.findIndex((line) => /\bto cancel\b/i.test(line));
 				const rows = hint >= 0 ? body.slice(0, hint) : [...body];
 				while (rows.length > 0 && rows[rows.length - 1] === "") rows.pop();
 				const footer =
 					notice === undefined
-						? theme.fg("dim", truncateToWidth(HINTS, w))
+						? theme.fg("dim", truncateToWidth(hints, w))
 						: truncateToWidth(`  ${notice.error === true ? theme.fg("error", notice.message) : theme.fg("success", notice.message)}`, w);
 				return [
 					truncateToWidth(`  ${theme.bold(theme.fg("text", title))}`, w),
@@ -274,6 +357,11 @@ export async function settingsPanel(
 				}
 				if (!inSubmenu && moveCursor(data)) {
 					tui.requestRender();
+					return;
+				}
+				// a text tab has no rows: Esc still closes
+				if (shown[active]?.text !== undefined) {
+					if (matchesKey(data, Key.escape)) close();
 					return;
 				}
 				lists[active]?.handleInput(data);

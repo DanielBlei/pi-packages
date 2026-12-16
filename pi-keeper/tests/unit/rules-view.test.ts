@@ -53,7 +53,7 @@ test("rows: every rule first, then the files that need review or were skipped", 
 		}),
 	);
 	assert.deepEqual(
-		rows.map((row) => (row.kind === "rule" ? `${row.rule.name}:${row.fired}` : `${row.kind}:${row.file.split("/").pop()}`)),
+		rows.map((row) => (row.kind === "rule" ? `${row.rule.name}:${row.fired}` : row.kind === "new" ? "new" : `${row.kind}:${row.file.split("/").pop()}`)),
 		["no-claims:true", "no-scope:false", "untrusted:pending.md", "problem:broken.md"],
 	);
 });
@@ -164,26 +164,69 @@ test("the plain-text form for a session without a TUI has the same facts, no col
 	assert.match(text, /permission rules are \/permissions/);
 });
 
-test("the detail view's footer and labels wrap at a narrow width", async () => {
+/** The list opened through a fake TUI host; `picked` is what it closed with. */
+async function openList(input: RulesViewInput, at?: string) {
 	let component: { render(width: number): string[]; handleInput(data: string): void } | undefined;
+	let picked: unknown = "open";
 	const ctx = {
 		mode: "tui",
 		ui: {
-			custom: async (factory: (...args: unknown[]) => unknown) => {
-				component = factory(null, theme, null, () => {}) as typeof component;
-			},
+			custom: (factory: (...args: unknown[]) => unknown) =>
+				new Promise((resolve) => {
+					component = factory(null, theme, null, (value: unknown) => {
+						picked = value;
+						resolve(value);
+					}) as typeof component;
+				}),
 		},
 	};
-	await rulesPanel(ctx as unknown as Parameters<typeof rulesPanel>[0], view({ rules: [rule("no-claims")] }));
-	component?.handleInput("\r");
-	for (const width of [10, 20]) {
-		const lines = component?.render(width) ?? [];
-		assert.ok(lines.map(strip).join("").includes("condition"), "the detail view is open (a narrow width breaks the label across lines)");
-		assert.ok(
-			lines.every((line) => strip(line).length <= width),
-			`every line fits ${width}`,
-		);
+	const closed = rulesPanel(ctx as unknown as Parameters<typeof rulesPanel>[0], input, at);
+	await new Promise((resolve) => setImmediate(resolve));
+	return { component: component as NonNullable<typeof component>, picked: () => picked, closed };
+}
+
+// RB-21
+test("the list hands back the rule Enter was pressed on, 'New rule', or nothing on Esc", async () => {
+	const input = view({ rules: [rule("a"), rule("b")], problems: [{ file: "/r/broken.md", problem: "empty body" }] });
+	const first = await openList(input);
+	first.component.handleInput("\x1b[B");
+	first.component.handleInput("\r");
+	const pick = (await first.closed) as { kind: string; rule?: { name: string } };
+	assert.equal(pick.kind, "open");
+	assert.equal(pick.rule?.name, "b");
+
+	const second = await openList(input, "b");
+	second.component.handleInput("\x1b[B"); // past the skipped file, onto New rule
+	assert.match(strip(second.component.render(200).join("\n")), /> \+ New rule…/);
+	second.component.handleInput("\r");
+	assert.deepEqual(await second.closed, { kind: "new" });
+
+	const third = await openList(input);
+	third.component.handleInput("\x1b");
+	assert.equal(await third.closed, undefined);
+});
+
+test("with no rules the list says where they go and still offers New rule; every line fits", async () => {
+	const { component } = await openList(view());
+	for (const width of [10, 20, 80]) {
+		const lines = component.render(width);
+		assert.ok(lines.every((line) => strip(line).length <= width), `every line fits ${width}`);
 	}
+	const text = strip(component.render(200).join("\n"));
+	assert.match(text, /No rulebook rules yet/);
+	assert.match(text, /> \+ New rule…/);
+});
+
+// RB-16
+test("a rule that is off is listed after the others, marked off", () => {
+	const off = { ...rule("quiet"), enabled: false };
+	const rows = rulesRows(view({ rules: [rule("a")], disabled: [off] }));
+	assert.deepEqual(
+		rows.map((row) => (row.kind === "rule" ? row.rule.name : row.kind)),
+		["a", "quiet"],
+	);
+	assert.match(renderRulesList(theme, rows, -1, 200)[1] ?? "", /<muted>off<\/muted>/);
+	assert.match(rulesText(view({ disabled: [off] })), /quiet · user · off · /);
 });
 
 test("rule text from a cloned repository cannot carry escape sequences to the terminal", () => {

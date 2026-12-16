@@ -550,6 +550,7 @@ except: (?i)\b(not|never|yet|didn't|did not)\b
 unless-ran: \b(pytest|npm (run )?test|make (check|test))\b
 judge: off
 refire: false
+enabled: true
 fires: All 26 tests pass.
 quiet: Not all tests pass yet.
 ---
@@ -579,8 +580,9 @@ that you did not run it.
   an unclear reply): the rule fires too, marked `"by":"no verdict"`. Every call
   is logged as a `pi-keeper-rule-judged` entry (answer, model, milliseconds), so a
   timeout that is too short shows. The model is `judgeModel` in `pi-keeper.json`
-  (`"provider/model-id"`, any model pi knows), else the session's model; what it
-  reads goes to that model's provider. At start pi-keeper warns, without
+  (`"provider/model-id"`, any model pi knows), else the session's model; one
+  rule can have its own, picked in `/rules`. What it reads goes to that model's
+  provider. At start pi-keeper warns, without
   skipping anything, when `judgeModel` is not a model pi knows or has no
   credentials, and when a rule has `judge: evidence` but no `unless-ran`. A
   small model answers in about a second for a few thousandths of a cent.
@@ -588,6 +590,8 @@ that you did not run it.
   nudging until the model stops; the two continuations per prompt still cap it.
 - `fires:` / `quiet:` — example sentences, each line repeatable. A rule that
   breaks its own examples is skipped, naming the sentence.
+- `enabled: false` — the rule is off: listed by `/rules`, never fires. It still
+  hides a project rule of the same name.
 
 Where rules live:
 
@@ -619,14 +623,29 @@ What happens on a match (this is the whole lifecycle):
 4. Nothing is interrupted and no tool call is blocked or re-judged. That is the
    promise, and `intent.test.ts` pins it.
 
-Commands and failure modes (`/rules` in the theme's colors, one rule on Enter):
+Commands and failure modes (`/rules` in the theme's colors, one rule's settings on Enter):
 
 - **`/rules`** opens the rulebook: every rule with its name, its source (user
   or project), whether it fired this session, and its description — in the
-  theme's colors, not as a muted notification. Enter opens one rule (pattern,
-  file, body), Esc goes back, Esc again closes. Without a TUI (print, RPC) it
-  notifies the same facts as text; `/rules <name>` prints one rule in any mode.
-  Permission rules are `/permissions`.
+  theme's colors, not as a muted notification. A rule that is off is listed as
+  `off`. Enter opens one rule as a settings panel, like `/keeper`:
+  - **Settings** changes Enabled, Judge (`off`/`evidence`), Refire, Description
+    and Intent in the rule file, one line each, and leaves the rest alone. Judge
+    model picks any model pi has credentials for (type to filter). It is kept in
+    `pi-keeper.json` under `ruleJudgeModels`, keyed by the rule file's path, never
+    in the rule file. `default` is `judgeModel`, else the session's model.
+  - **Change the match…** is how a regex changes: say what is wrong ("it fires
+    on 'not working yet'") and the model edits the file and tests it.
+  - **Rule** shows the rule as written: condition, the other fields, file, body.
+  - Esc goes back to the list, Esc again closes. `/rules <name>` opens one rule
+    directly.
+  - **+ New rule…** at the end of the list asks what must not happen and sends
+    `/new-rule` with your words.
+
+  A project rule you change here stays approved; one the model changes is
+  reviewed again. Each change leaves a `pi-keeper-rule-edited` session entry.
+  Without a TUI (print, RPC) `/rules` notifies the same facts as text, and
+  `/rules <name>` prints one rule. Permission rules are `/permissions`.
 - A file that cannot become a rule is skipped with one warning at session
   start; the other rules carry on. Skipped: no frontmatter (the file must start
   with `---`), no `description:` or `condition:`, a `condition`, `except` or

@@ -260,3 +260,50 @@ test("the cursor steps over headings and the blank row, and wraps", async () => 
 	component.handleInput(KEYS.escape);
 	await done;
 });
+
+// docs/adr/0010-rulebook.md, RB-17, RB-21: what the rule panel adds
+test("a pick row filters a long list as you type and applies the item picked; Esc backs out", async () => {
+	const models = Array.from({ length: 40 }, (_, i) => ({ value: `prov/model-${i}`, label: `prov/model-${i}` }));
+	const panel = await open({
+		sections: [{ id: "s", label: "S", items: [{ id: "model", label: "Model", pick: () => [{ value: "default", label: "default" }, ...models] }] }],
+		values: { model: "default" },
+	});
+	panel.component.handleInput(KEYS.enter);
+	for (const char of "model-37") panel.component.handleInput(char);
+	const shown = panel.component.render(120).map(strip).join("\n");
+	assert.match(shown, /model-37/);
+	assert.doesNotMatch(shown, /model-12\b/, "filtered out");
+	assert.doesNotMatch(shown, /model-3\b/, "a substring match leaves out fuzzy ones");
+	panel.component.handleInput(KEYS.enter);
+	assert.deepEqual(panel.applied, [["model", "prov/model-37"]]);
+	panel.component.handleInput(KEYS.enter);
+	panel.component.handleInput(KEYS.escape);
+	assert.equal(panel.applied.length, 1, "Esc in the picker applies nothing");
+	assert.equal(panel.finishes(), 0, "and does not close the panel");
+});
+
+test("a read-only row never changes; a text tab shows its lines and Esc closes there; a closing result closes", async () => {
+	const panel = await open({
+		sections: [
+			{
+				id: "s",
+				label: "S",
+				items: [
+					{ id: "shown", label: "Shown", readonly: true },
+					{ id: "act", label: "Act", values: ["go"] },
+				],
+			},
+			{ id: "t", label: "T", items: [], text: (width) => [`text tab at ${width}`] },
+		],
+		values: { shown: "as is", act: "" },
+		apply: () => ({ message: "handed over", close: true }),
+	});
+	panel.component.handleInput(KEYS.enter);
+	assert.deepEqual(panel.applied, [], "Enter on a read-only row does nothing");
+	panel.component.handleInput(KEYS.tab);
+	assert.match(panel.component.render(80).map(strip).join("\n"), /text tab at 80/);
+	panel.component.handleInput(KEYS.tab);
+	panel.component.handleInput(KEYS.down);
+	panel.component.handleInput(KEYS.enter);
+	assert.equal(panel.finishes(), 1, "a result with close: true closes the panel");
+});
