@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 - 2026-12-15
+## 0.1.1 - 2026-12-16
 
 - Fix: a session started by a bare `/skill:name` was titled from the skill's own
   text, or not at all. The expanded skill block is now ignored: a bare skill

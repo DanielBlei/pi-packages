@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.3 - Unreleased
+## 0.2.3 - 2026-12-16
 
 The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/adr/0010-rulebook.md)).
 
