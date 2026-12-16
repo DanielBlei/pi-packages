@@ -1,0 +1,121 @@
+/**
+ * Changing one field of a rule file from `/rules` (docs/adr/0010-rulebook.md,
+ * RB-18): the fields a user sets by choosing a value, never a regex, an example
+ * or the body (those go through the model, RB-20).
+ *
+ * `setRuleField` is pure: it rewrites one frontmatter line and leaves every
+ * other byte alone. `editRuleFile` adds the checks that make a write safe: the
+ * file is the one `/rules` read, it is a regular file inside its rules folder,
+ * and the result still parses to the value asked for. It reads, checks and
+ * writes in one synchronous step, so a turn cannot read the file half-changed.
+ *
+ * Free of pi types, like rulebook.ts.
+ */
+
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { dirname } from "node:path";
+import { sha256 } from "./project-rules/files.ts";
+import { parseRuleFile, type RulebookRule } from "./rulebook.ts";
+import { writeFileAtomic } from "./secure-file.ts";
+
+/** The fields `/rules` changes, in panel order. */
+export const RULE_EDIT_KEYS = ["enabled", "judge", "refire", "description", "intent"] as const;
+export type RuleEditKey = (typeof RULE_EDIT_KEYS)[number];
+
+/** A field's value when its line is missing: no line is written to say the default. */
+const DEFAULTS: Readonly<Record<RuleEditKey, string | undefined>> = {
+	enabled: "true",
+	judge: "off",
+	refire: "false",
+	description: undefined,
+	intent: "",
+};
+
+/** A field's value as the rule has it, in the form the file takes. */
+export function ruleFieldValue(rule: RulebookRule, key: RuleEditKey): string {
+	if (key === "enabled") return String(rule.enabled);
+	if (key === "refire") return String(rule.refire);
+	if (key === "judge") return rule.judge;
+	if (key === "description") return rule.description;
+	return rule.intent ?? "";
+}
+
+/** Why a value cannot be written, or undefined. A value is one plain line that reads back as itself. */
+export function valueProblem(rule: Pick<RulebookRule, "unlessRan">, key: RuleEditKey, value: string): string | undefined {
+	if (/[\u0000-\u001f\u007f]/.test(value)) return "one line of plain text only";
+	if (value !== value.trim()) return "no spaces at the start or end";
+	if (key === "description" && value === "") return "a rule needs a description";
+	if ((key === "enabled" || key === "refire") && value !== "true" && value !== "false") return `${key} is true or false`;
+	if (key === "judge" && value !== "off" && value !== "evidence") return "judge is off or evidence";
+	if (key === "judge" && value === "evidence" && rule.unlessRan === undefined)
+		return "judge: evidence needs unless-ran (the judge only checks a command that ran); ask the model to add one with Change the match";
+	return undefined;
+}
+
+/**
+ * `text` with `key` set to `value`: the first frontmatter line with that key (in
+ * any case, as the parser reads it) is replaced; a missing key gets a line before
+ * the closing `---`, unless the value is the default; an empty value removes the
+ * line. Comments, examples, the body, the line endings and a BOM are kept.
+ * `undefined` when the text has no frontmatter to change.
+ */
+export function setRuleField(text: string, key: RuleEditKey, value: string): string | undefined {
+	const bom = text.startsWith("﻿") ? "﻿" : "";
+	const eol = text.includes("\r\n") ? "\r\n" : "\n";
+	const lines = text.slice(bom.length).split(/\r?\n/);
+	if (lines[0]?.trimEnd() !== "---") return undefined;
+	const close = lines.findIndex((line, index) => index > 0 && line.startsWith("---"));
+	if (close === -1) return undefined;
+	const at = lines.findIndex((line, index) => {
+		if (index === 0 || index >= close || line.trimStart().startsWith("#")) return false;
+		const colon = line.indexOf(":");
+		return colon > 0 && line.slice(0, colon).trim().toLowerCase() === key;
+	});
+	const remove = value === "" && key !== "description";
+	const line = `${key}: ${value}`;
+	if (at !== -1) {
+		if (remove) lines.splice(at, 1);
+		else lines[at] = line;
+	} else if (!remove && value !== DEFAULTS[key]) lines.splice(close, 0, line);
+	return bom + lines.join(eol);
+}
+
+export type RuleEditResult =
+	| { readonly ok: true; readonly rule: RulebookRule; readonly hash: string; readonly from: string }
+	| { readonly ok: false; readonly problem: string };
+
+/**
+ * Set one field of `rule`'s file. Nothing is written when the file changed since
+ * `rule` was read, is not a regular file in its rules folder, or the new text does
+ * not parse to `value` (RB-18). The file keeps its mode.
+ */
+export function editRuleFile(rule: RulebookRule, rulesDir: string, key: RuleEditKey, value: string): RuleEditResult {
+	const problem = valueProblem(rule, key, value);
+	if (problem !== undefined) return { ok: false, problem };
+	let mode: number;
+	let text: string;
+	try {
+		const stat = lstatSync(rule.file);
+		if (!stat.isFile()) return { ok: false, problem: "the rule file is a link or not a plain file, so /rules leaves it alone" };
+		if (realpathSync(dirname(rule.file)) !== realpathSync(rulesDir))
+			return { ok: false, problem: "the rule file is not in its rules folder, so /rules leaves it alone" };
+		mode = stat.mode & 0o777;
+		text = readFileSync(rule.file, "utf8");
+	} catch (error) {
+		return { ok: false, problem: `could not read the rule file: ${error instanceof Error ? error.message : String(error)}` };
+	}
+	if (sha256(text) !== rule.hash) return { ok: false, problem: "the rule file changed since /rules read it; open /rules again" };
+	const next = setRuleField(text, key, value);
+	if (next === undefined) return { ok: false, problem: "the rule file has no frontmatter to change" };
+	const parsed = parseRuleFile(rule.file, rule.kind, next);
+	if ("problem" in parsed) return { ok: false, problem: `the rule would not load: ${parsed.problem}` };
+	if (ruleFieldValue(parsed, key) !== value) return { ok: false, problem: `${key} would not read back as written; edit the file by hand` };
+	const from = ruleFieldValue(rule, key);
+	if (next === text) return { ok: true, rule: parsed, hash: parsed.hash, from };
+	try {
+		writeFileAtomic(rule.file, next, mode);
+	} catch (error) {
+		return { ok: false, problem: `could not write the rule file: ${error instanceof Error ? error.message : String(error)}` };
+	}
+	return { ok: true, rule: parsed, hash: parsed.hash, from };
+}

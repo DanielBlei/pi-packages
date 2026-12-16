@@ -31,7 +31,7 @@ import {
 } from "../rulebook.ts";
 import { recordRuleActed, recordRuleFire } from "../rule-fires.ts";
 import { RAN_ENTRY, evidenceRecords, provesClaim, ranFromBranch, ranRecord } from "../rulebook-evidence.ts";
-import { JUDGE_OUTPUT_CHARS, resolveJudgeModel, verdictEvidence } from "../rulebook-verdict.ts";
+import { JUDGE_OUTPUT_CHARS, judgeModelFor, verdictEvidence } from "../rulebook-verdict.ts";
 import { canAskParent } from "../remote-relay.ts";
 import { setPreviewTextColor } from "../dialog.ts";
 import { loadConfig, CONFIG_FILE } from "../config.ts";
@@ -282,8 +282,12 @@ export function registerSessionEvents({
 		const ran = ranFromBranch(branchOf(ctx));
 		// the regex decided there is a claim; code decides whether there is evidence; the judge, only for a rule
 		// that names it, only checks that evidence (RB-8). No verdict fires: doubt is never silent.
-		let judgeModel: ReturnType<typeof resolveJudgeModel> | null = null;
-		const model = () => (judgeModel ??= resolveJudgeModel(ctx, settingsState.config.judgeModel));
+		// one lookup per distinct rule file and turn: a rule may have its own model (RB-17)
+		const models = new Map<string, ReturnType<typeof judgeModelFor>>();
+		const model = (rule: RulebookRule) => {
+			if (!models.has(rule.file)) models.set(rule.file, judgeModelFor(ctx, rule.file, settingsState.config));
+			return models.get(rule.file);
+		};
 		const fired: Array<{ rule: RulebookRule; sentence: string; by: FireCause }> = [];
 		// RB-14: every judge call is logged, a yes that keeps the rule quiet included
 		const judged: SessionBoundaryDraft[] = [];
@@ -292,7 +296,7 @@ export function registerSessionEvents({
 			const proofs = rule.unlessRan === undefined ? [] : evidenceRecords(ran, rule.unlessRan);
 			if (proofs.length > 0) {
 				if (rule.judge !== "evidence") continue;
-				const result = await verdictEvidence(ctx, model(), {
+				const result = await verdictEvidence(ctx, model(rule), {
 					rule: rule.intent === undefined ? rule.description : `${rule.description} ${rule.intent}`,
 					claim: sentence,
 					proofs: proofs.map((proof) => ({ command: proof.command ?? "", output: proof.output ?? "(not recorded)" })),

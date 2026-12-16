@@ -17,7 +17,7 @@ as `bug` rows in `tests/fixtures/policy-*.ts`.
 | [0007](0007-trust-boundaries.md) | Trust boundaries: project rules and the rulebook |
 | [0008](0008-frozen-prompt-prefix.md) | Plan mode and the frozen prompt prefix |
 | [0009](0009-subagents.md) | Subagents: lanes, their rule table, relay and background asks |
-| [0010](0010-rulebook.md) | The rulebook: except, unless-ran, outcomes, intent and the judge |
+| [0010](0010-rulebook.md) | The rulebook: except, unless-ran, outcomes, intent, the judge, and changing rules in `/rules` |
 
 **Changing behaviour:** edit a rule table, add a case that must ask and a case
 that must still run to `tests/fixtures/policy-cases.ts`, and update the guide.

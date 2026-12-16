@@ -264,6 +264,7 @@ export default function keeperExtension(
 		rulebookState,
 		whileWaiting: (...args) => whileWaiting(...args),
 		judgeModel: () => settingsState.config.judgeModel,
+		ruleJudgeModels: () => settingsState.config.ruleJudgeModels,
 	});
 
 	const {
@@ -481,7 +482,7 @@ export default function keeperExtension(
 		switchMode: (...args) => switchMode(...args),
 	});
 
-	registerRulesCommand({ pi, childMode, rulebookState, publicationState, syncRulebook: (...args) => syncRulebook(...args) });
+	registerRulesCommand({ pi, childMode, rulebookState, settingsState, publicationState, syncRulebook: (...args) => syncRulebook(...args) });
 
 	const { permissionEntries, addPermission } = createPermissions({
 		projectRulesState,

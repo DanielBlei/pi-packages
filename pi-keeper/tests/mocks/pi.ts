@@ -717,6 +717,10 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				find: (provider: string, id: string) =>
 					[...harness.knownModels, harness.sessionModel].find((model) => model?.provider === provider && model.id === id),
 				hasConfiguredAuth: (model: { provider: string; id: string }) => !harness.noAuth.includes(`${model.provider}/${model.id}`),
+				getAvailable: () =>
+					[...harness.knownModels, ...(harness.sessionModel === undefined ? [] : [harness.sessionModel])].filter(
+						(model) => !harness.noAuth.includes(`${model.provider}/${model.id}`),
+					),
 				streamSimple(
 					model: { provider: string; id: string },
 					context: { messages: Array<{ content: Array<{ type: string; text?: string }> }> },

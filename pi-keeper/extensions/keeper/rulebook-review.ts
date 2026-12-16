@@ -14,12 +14,13 @@ import type { RulebookState } from "./state.ts";
 
 export interface RulebookReviewDeps {
 	rulebookState: Pick<RulebookState, "approved" | "warnedKey" | "reviewKey" | "ignoredKey" | "judgeWarnedKey">;
-	/** The `judgeModel` setting, read when the rules are checked (RB-15). */
+	/** The judge model settings, read when the rules are checked (RB-15, RB-17). */
 	judgeModel: () => string | undefined;
+	ruleJudgeModels: () => Readonly<Record<string, string>>;
 	whileWaiting: <T>(ctx: ExtensionContext, run: () => Promise<T>) => Promise<T>;
 }
 
-export function createRulebookReview({ rulebookState, whileWaiting, judgeModel }: RulebookReviewDeps) {
+export function createRulebookReview({ rulebookState, whileWaiting, judgeModel, ruleJudgeModels }: RulebookReviewDeps) {
 	/**
 	 * The rulebook for this session: two directory listings and one read per rule
 	 * file, so it is cheap enough to run per turn. Never opens a dialog, so it is
@@ -52,7 +53,7 @@ export function createRulebookReview({ rulebookState, whileWaiting, judgeModel }
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: skipped in the rulebook:\n${lines.join("\n")}`), "warning");
 		}
 		// RB-15: a judge that cannot work is a warning, once per distinct set of problems; the rules still load
-		const judge = judgeWarnings(book.rules, ctx, judgeModel());
+		const judge = judgeWarnings(book.rules, ctx, judgeModel(), ruleJudgeModels());
 		const judgeKey = judge.join("|");
 		if (ctx.hasUI && judge.length > 0 && rulebookState.judgeWarnedKey !== judgeKey) {
 			rulebookState.judgeWarnedKey = judgeKey;

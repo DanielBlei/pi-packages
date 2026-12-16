@@ -43,6 +43,8 @@
  * `judge:` asks, as `provider/model-id` or a bare id (docs/adr/0010-rulebook.md).
  * Only this file can name it, never a rule file: what the judge reads goes to that
  * model's provider. Written by hand only.
+ * `ruleJudgeModels` maps a rule file's absolute path to that rule's own judge
+ * model (RB-17), ahead of `judgeModel`. Set by `/rules`, or by hand.
  * `modeStatus` (default true) shows the mode in the footer status line; false hides it.
  * `modeWorkingRow` (default false) shows it in the working row too (`» auto · Working`,
  * plan and auto mode only). Both are set by the `/keeper` panel or by hand.
@@ -162,6 +164,8 @@ export interface KeeperConfig {
 	modeInstructions: "message" | "prompt";
 	/** The rulebook judge's model, `provider/id` or a bare id (docs/adr/0010, RB-9); undefined: the session's model. */
 	judgeModel: string | undefined;
+	/** A rule's own judge model, by the rule file's absolute path (docs/adr/0010, RB-17). */
+	ruleJudgeModels: Readonly<Record<string, string>>;
 	/** Seconds the mode line shows above the prompt after a switch; 0 = off. Default 0 (off): it is intrusive. */
 	modeFlashSecs: number;
 	/** The mode in the footer status line. Default true; false hides it. */
@@ -290,6 +294,14 @@ export function parseConfig(text: string): KeeperConfig {
 	if (typeof rawJudge === "string" && rawJudge.trim() !== "") judgeModel = rawJudge.trim();
 	else if (rawJudge !== undefined && rawJudge !== null && rawJudge !== "")
 		warnings.push('judgeModel must be a model like "provider/model-id"; using the session\'s model');
+	const ruleJudgeModels: Record<string, string> = {};
+	const rawRuleModels = (value as { ruleJudgeModels?: unknown }).ruleJudgeModels;
+	if (rawRuleModels !== null && typeof rawRuleModels === "object" && !Array.isArray(rawRuleModels)) {
+		for (const [file, model] of Object.entries(rawRuleModels)) {
+			if (typeof model === "string" && model.trim() !== "") ruleJudgeModels[file] = model.trim();
+			else warnings.push(`ruleJudgeModels: the entry for ${file} must be a model like "provider/model-id"; ignored`);
+		}
+	} else if (rawRuleModels !== undefined) warnings.push("ruleJudgeModels must map rule files to models; ignored");
 	const modeFlashSecs = parseFlashSecs((value as { modeFlashSecs?: unknown }).modeFlashSecs, warnings);
 	let backgroundAskPopup: BackgroundAskPopup = "always";
 	const rawPopup = (value as { backgroundAskPopup?: unknown }).backgroundAskPopup;
@@ -318,6 +330,7 @@ export function parseConfig(text: string): KeeperConfig {
 		ccExtensionsPrompt,
 		modeInstructions,
 		judgeModel,
+		ruleJudgeModels,
 		modeFlashSecs,
 		modeStatus,
 		modeWorkingRow,
@@ -342,6 +355,7 @@ function fallback(warnings: string[]): KeeperConfig {
 		ccExtensionsPrompt: true,
 		modeInstructions: "message",
 		judgeModel: undefined,
+		ruleJudgeModels: {},
 		modeFlashSecs: DEFAULT_MODE_FLASH_SECS,
 		modeStatus: true,
 		modeWorkingRow: false,
@@ -394,6 +408,8 @@ export function saveConfig(
 		modeFlashSecs?: number;
 		modeStatus?: boolean;
 		modeWorkingRow?: boolean;
+		/** One rule's own judge model; `model: undefined` removes the entry. */
+		ruleJudgeModel?: { readonly file: string; readonly model: string | undefined };
 	},
 ): string | undefined {
 	const file = join(agentDir, CONFIG_FILE);
@@ -432,6 +448,14 @@ export function saveConfig(
 	if (update.modeFlashSecs !== undefined) value.modeFlashSecs = update.modeFlashSecs;
 	if (update.modeStatus !== undefined) value.modeStatus = update.modeStatus;
 	if (update.modeWorkingRow !== undefined) value.modeWorkingRow = update.modeWorkingRow;
+	if (update.ruleJudgeModel !== undefined) {
+		const old = value.ruleJudgeModels;
+		const models: Record<string, unknown> = old !== null && typeof old === "object" && !Array.isArray(old) ? { ...old } : {};
+		if (update.ruleJudgeModel.model === undefined) delete models[update.ruleJudgeModel.file];
+		else models[update.ruleJudgeModel.file] = update.ruleJudgeModel.model;
+		if (Object.keys(models).length === 0) delete value.ruleJudgeModels;
+		else value.ruleJudgeModels = models;
+	}
 	const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
 	try {
 		writeFileSync(temp, `${JSON.stringify(value, null, "\t")}\n`);

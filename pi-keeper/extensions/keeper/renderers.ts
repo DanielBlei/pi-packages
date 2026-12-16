@@ -82,7 +82,8 @@ export function registerRenderers({ pi, callsState }: RenderersDeps) {
 					? theme.fg("dim", ` — ${sanitizeForTerminal(data.description)}`)
 					: "";
 			const lines = [`${theme.fg("warning", "⚠ rule fired: ")}${sanitizeForTerminal(data.rule)}${why}`];
-			if (typeof data.sentence === "string" && data.sentence !== "") lines.push(theme.fg("dim", `  “${sanitizeForTerminal(data.sentence)}”`));
+			if (typeof data.sentence === "string" && data.sentence !== "")
+				lines.push(theme.fg("dim", `  “${sanitizeForTerminal(data.sentence)}”`));
 			if (options.expanded)
 				lines.push(
 					theme.fg(

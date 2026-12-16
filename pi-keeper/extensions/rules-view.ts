@@ -4,8 +4,9 @@
  * `ctx.ui.notify` renders its text muted, and it cannot carry per-token colour
  * (the message goes through `sanitizeForTerminal`), so a listing that should
  * read like the rest of the UI is a small TUI component instead: name, source
- * and fire count in their own colours, then the rule's description. Enter opens
- * one rule (condition, file, body), Esc goes back, Esc there closes.
+ * and fire count in their own colours, then the rule's description. Enter on a
+ * rule hands it back to `/rules` (keeper/rules-command.ts), which opens it as a
+ * settings panel (keeper/rule-panel.ts); Enter on "New rule" hands that back too.
  *
  * `rulesRows` and `renderRulesList` are pure and take a narrow theme, so the
  * layout and the colours are unit-tested without a session
@@ -30,7 +31,12 @@ export type RulesRow =
 	/** A project rule file waiting for its one-time review. */
 	| { readonly kind: "untrusted"; readonly file: string }
 	/** A rule file that could not be read at all. */
-	| { readonly kind: "problem"; readonly file: string; readonly problem: string };
+	| { readonly kind: "problem"; readonly file: string; readonly problem: string }
+	/** Write a new rule with the model (`/new-rule`). */
+	| { readonly kind: "new" };
+
+/** What the list was closed with: a rule to open, a new rule to write, or nothing (Esc). */
+export type RulesPick = { readonly kind: "open"; readonly rule: RulebookRule } | { readonly kind: "new" } | undefined;
 
 export interface RulesViewInput {
 	readonly rules: readonly RulebookRule[];
@@ -42,12 +48,14 @@ export interface RulesViewInput {
 	readonly lifetime?: ReadonlyMap<string, number>;
 	/** Lifetime acted-on fires of `unless-ran` rules, by rule name (RB-6). */
 	readonly acted?: ReadonlyMap<string, number>;
+	/** Rules turned off (RB-16): listed after the others, marked off. */
+	readonly disabled?: readonly RulebookRule[];
 }
 
 /** The rows to show: every rule, then the files that did not become one. */
-export function rulesRows({ rules, untrusted, problems, fired, lifetime, acted }: RulesViewInput): RulesRow[] {
+export function rulesRows({ rules, untrusted, problems, fired, lifetime, acted, disabled = [] }: RulesViewInput): RulesRow[] {
 	return [
-		...rules.map(
+		...[...rules, ...disabled].map(
 			(rule): RulesRow => ({
 				kind: "rule",
 				rule,
@@ -130,9 +138,21 @@ export function renderRulesList(theme: RulesTheme, rows: readonly RulesRow[], se
 			);
 			continue;
 		}
+		if (row.kind === "new") {
+			out.push(
+				...wrapLine(
+					`${cursor}${theme.bold(theme.fg(index === selected ? "accent" : "mdLink", "+ New rule…"))}${sep}${theme.fg("text", "describe what must not happen; the model writes the rule (/new-rule)")}`,
+					width,
+					"    ",
+				),
+			);
+			continue;
+		}
 		const name = theme.bold(theme.fg(index === selected ? "accent" : "mdLink", sanitizeForTerminal(row.rule.name)));
 		const source = row.rule.kind === "user" ? theme.fg("success", "user") : theme.fg("warning", "project");
-		const fires = theme.fg(row.fired || row.count > 0 ? "success" : "muted", fireText(row.count, row.fired, row.acted));
+		const fires = row.rule.enabled
+			? theme.fg(row.fired || row.count > 0 ? "success" : "muted", fireText(row.count, row.fired, row.acted))
+			: theme.fg("muted", "off");
 		out.push(
 			...wrapLine(
 				`${cursor}${name}${sep}${source}${sep}${fires}${sep}${theme.fg("text", sanitizeForTerminal(row.rule.description))}`,
@@ -174,17 +194,15 @@ export function renderRuleDetail(
 
 function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: number, width: number): string[] {
 	const header = `${theme.bold(theme.fg("text", "Rulebook rules"))}${theme.fg("dim", " · behaviour rules that fire on the model's answer; permission rules are /permissions")}`;
-	const body =
-		rows.length === 0
-			? [
-					theme.fg("text", "No rulebook rules yet."),
-					theme.fg(
-						"dim",
-						"Put one .md file per rule in ~/.pi/agent/pi-keeper/rules/ (all projects) or <project>/.pi/rules/ (one project).",
-					),
-				]
-			: renderRulesList(theme, rows, selected, width);
-	const footer = rows.length === 0 ? theme.fg("dim", "  Esc close") : theme.fg("dim", "  ↑↓ select · Enter shows the rule · Esc close");
+	const empty = rows.some((row) => row.kind !== "new")
+		? []
+		: [
+				theme.fg("text", "No rulebook rules yet."),
+				theme.fg("dim", "Put one .md file per rule in ~/.pi/agent/pi-keeper/rules/ (all projects) or <project>/.pi/rules/ (one project)."),
+				"",
+			];
+	const body = [...empty, ...renderRulesList(theme, rows, selected, width)];
+	const footer = theme.fg("dim", "  ↑↓ select · Enter opens · Esc close");
 	return [...wrapLine(header, width), "", ...body.flatMap((line) => wrapLine(line, width, "  ")), "", ...wrapLine(footer, width)];
 }
 
@@ -192,9 +210,13 @@ function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: numb
 export function rulesText(input: RulesViewInput): string {
 	const lines = ["Rulebook rules (behaviour rules; permission rules are /permissions):"];
 	for (const row of rulesRows(input)) {
+		if (row.kind === "new") continue;
 		if (row.kind === "untrusted") lines.push(`  ${baseName(row.file)} · project · needs review (asked on the next prompt)`);
 		else if (row.kind === "problem") lines.push(`  ${baseName(row.file)} · skipped: ${row.problem}`);
-		else lines.push(`  ${row.rule.name} · ${row.rule.kind} · ${fireText(row.count, row.fired, row.acted)} · ${row.rule.description}`);
+		else
+			lines.push(
+				`  ${row.rule.name} · ${row.rule.kind} · ${row.rule.enabled ? fireText(row.count, row.fired, row.acted) : "off"} · ${row.rule.description}`,
+			);
 	}
 	lines.push(
 		"A fired rule sends one hidden correction and shows a card. Sources: ~/.pi/agent/pi-keeper/rules/ and .pi/rules/. /rules <name> shows one.",
@@ -203,59 +225,45 @@ export function rulesText(input: RulesViewInput): string {
 }
 
 /**
- * Open the view and resolve when it closes. A host without a TUI (RPC, print)
- * gets nothing here: the caller keeps its plain-text path for those.
+ * Open the list and resolve with what was picked when it closes (RB-21). A host
+ * without a TUI (RPC, print) gets nothing here: the caller keeps its plain-text
+ * path for those. `at` is the rule name to start on, so coming back from a rule
+ * keeps the place.
  */
-export async function rulesPanel(ctx: ExtensionContext, input: RulesViewInput): Promise<void> {
-	if (ctx.mode !== "tui") return;
-	const rows = rulesRows(input);
-	await withDialogLock(() =>
-		ctx.ui.custom<void>((_tui, piTheme, _keybindings, finish) => {
+export async function rulesPanel(ctx: ExtensionContext, input: RulesViewInput, at?: string): Promise<RulesPick> {
+	if (ctx.mode !== "tui") return undefined;
+	const rows: RulesRow[] = [...rulesRows(input), { kind: "new" }];
+	const opens = (row: RulesRow | undefined): boolean => row?.kind === "rule" || row?.kind === "new";
+	return withDialogLock(() =>
+		ctx.ui.custom<RulesPick>((_tui, piTheme, _keybindings, finish) => {
 			const theme = piTheme as unknown as RulesTheme;
-			const selectable = (index: number): number => {
-				// only rules open; a status row is informational
-				if (rows[index]?.kind === "rule") return index;
-				const nextRule = rows.findIndex((row) => row.kind === "rule");
-				return nextRule === -1 ? 0 : nextRule;
-			};
-			let selected = selectable(0);
-			let detail: RulebookRule | undefined;
-
+			const named = rows.findIndex((row) => row.kind === "rule" && row.rule.name === at);
+			// only rules and "New rule" open; a status row is informational
+			let selected = named !== -1 ? named : rows.findIndex(opens);
 			return {
 				render(width: number): string[] {
-					if (detail !== undefined) {
-						const fired = input.fired.has(detail.name);
-						return [
-							...renderRuleDetail(theme, detail, fired, width, input.lifetime?.get(detail.name) ?? 0, input.acted?.get(detail.name)),
-							"",
-							...wrapLine(theme.fg("dim", "  Esc back · Esc again closes"), width),
-						];
-					}
 					return listScreen(theme, rows, selected, width);
 				},
 				invalidate(): void {},
 				handleInput(data: string): void {
-					if (detail !== undefined) {
-						if (matchesKey(data, Key.escape)) detail = undefined;
-						return;
-					}
-					if (matchesKey(data, Key.escape) || data === "q") return finish();
+					if (matchesKey(data, Key.escape) || data === "q") return finish(undefined);
 					if (matchesKey(data, Key.up) || data === "k") {
-						const previous = rows
-							.slice(0, selected)
-							.map((row) => row.kind)
-							.lastIndexOf("rule");
-						selected = previous === -1 ? selected : previous;
+						for (let index = selected - 1; index >= 0; index--)
+							if (opens(rows[index])) {
+								selected = index;
+								break;
+							}
 						return;
 					}
 					if (matchesKey(data, Key.down) || data === "j") {
-						const next = rows.findIndex((row, index) => index > selected && row.kind === "rule");
+						const next = rows.findIndex((row, index) => index > selected && opens(row));
 						selected = next === -1 ? selected : next;
 						return;
 					}
 					if (matchesKey(data, Key.enter)) {
 						const row = rows[selected];
-						if (row?.kind === "rule") detail = row.rule;
+						if (row?.kind === "rule") return finish({ kind: "open", rule: row.rule });
+						if (row?.kind === "new") return finish({ kind: "new" });
 					}
 				},
 			} satisfies Component;

@@ -20,6 +20,14 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
 - Each fire gets an outcome when the run settles (`pi-keeper-rule-outcome`): `acted`, `no action`, `replied`, `no chance` or `aborted`. `/rules` shows `12 fires · 9 acted` for `unless-ran` rules.
 - `pi-keeper-ran` session entries record each bash, PowerShell, edit, write and subagent call (the command up to 4 000 characters, success, whether it edited), so the evidence survives a resume. A longer command is never evidence: what was cut off could hide its exit code. A subagent call counts as an edit, since the child may have changed files.
 - `/new-rule` writes `intent`, `except` and examples, and `from-last` takes the offending sentence from the previous answer.
+- `/rules` changes rules ([ADR 0010](docs/adr/0010-rulebook.md), RB-16 to RB-21):
+  - Enter opens a rule as a settings panel, like `/keeper`. Settings: Enabled, Judge, Judge model, Refire, Description, Intent. Rule: the rule as written. Esc goes back to the list.
+  - Each change rewrites one line of the rule file. Nothing is written when the file changed since `/rules` read it, is a symlink or outside its rules folder, or would not load. The file keeps its mode.
+  - Judge model lists the models pi has credentials for, with a filter. The choice goes to `ruleJudgeModels` in `pi-keeper.json`, keyed by the rule file's path, never to the rule file. An own model pi does not know fires as no verdict, with a warning; it never falls back to another provider.
+  - **Change the match…** sends the model your words (fenced) to edit and test the regex. **+ New rule…** sends `/new-rule`. Both wait for the current run.
+  - A project rule changed in `/rules` stays approved; one the model changes is reviewed again.
+  - Each change leaves a `pi-keeper-rule-edited` session entry.
+- `enabled: false` turns a rule off: listed as `off` in `/rules`, never fires, still hides a project rule of the same name.
 
 ### Changed
 
@@ -31,6 +39,8 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
 
 - A rule file from before 0.2.3 needs no change and fires exactly as before: `condition` still runs on the whole tail of the answer, and a rule with none of the new fields keeps firing once while its correction is in context.
 - Fire records from before 0.2.3 have no `sentence` or `by`; `/rules` and the card show them as before.
+- `/rules <name>` in a TUI now opens the rule's panel; without a TUI it prints the rule as before.
+- A rule file without `enabled:` is on; `pi-keeper.json` without `ruleJudgeModels` uses `judgeModel` as before.
 - `rule-fires.json` from before 0.2.3 has no `acted` counts; it reads as zero acted, and the next fire keeps the file's counts.
 - Judge values from the 0.2.3 pre-release still load rather than being skipped: `judge: act` and `judge: both` read as `evidence`, `judge: fire` as `off` (the judge that confirmed every fire was removed). A `judge` without `intent` loads too: the judge reads `description`.
 

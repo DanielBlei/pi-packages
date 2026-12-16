@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantMessage, KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook.ts";
+import { RULE_EDITED_ENTRY, RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook.ts";
+import { sha256 } from "../../extensions/project-rules/files.ts";
 
 after(() => restoreBell());
 
@@ -396,8 +397,9 @@ describe("each fire gets one outcome when the run settles", () => {
 		await h.turnEnd(assistantMessage("npm test: 12 passed."));
 		await h.settle();
 		assert.deepEqual(outcomes(h), ["acted"]);
+		h.answer(/Rule no-claims/, "esc");
 		await h.command("rules", "no-claims");
-		assert.match(h.notifications.at(-1)?.message ?? "", /1 fire · 1 acted/);
+		assert.match(h.dialogs.at(-1)?.title ?? "", /Rule no-claims \(user\) · 1 fire · 1 acted/);
 	});
 
 	it("no action: another turn, no test", async () => {
@@ -804,7 +806,7 @@ describe("/rules renders the rulebook", () => {
 		assert.match(panel?.title ?? "", /user/);
 		assert.match(panel?.title ?? "", /1 fire/);
 		assert.match(panel?.title ?? "", /Do not claim tests pass/);
-		assert.match(panel?.title ?? "", /Enter shows the rule/, "the footer says how to get more");
+		assert.match(panel?.title ?? "", /Enter opens/, "the footer says how to get more");
 		assert.deepEqual(
 			h.notifications.filter((n) => /Rulebook rules/.test(n.message)),
 			[],
@@ -834,15 +836,22 @@ describe("/rules renders the rulebook", () => {
 		assert.match(panel?.title ?? "", /not fired/);
 	});
 
-	it("Enter opens one rule in the panel (condition, file, body), Esc backs out and closes", async () => {
+	// RB-21
+	it("Enter opens one rule as a panel; Esc goes back to the list, which Esc closes", async () => {
 		const sb = sandboxed();
 		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
 		const h = await start(sb);
 		await h.session();
-		await h.prompt("go");
-		h.answer(/Rulebook rules/, { keys: [KEY.enter, KEY.escape, KEY.escape] });
+		h.answer(/Rulebook rules/, { keys: [KEY.enter] });
+		h.answer(/Rule no-claims \(user\)/, "esc");
+		h.answer(/Rulebook rules/, "esc");
 		await h.command("rules");
-		assert.equal(h.dialogs.at(-1)?.kind, "custom");
+		const titles = h.dialogs.map((d) => d.title);
+		assert.equal(titles.length, 3);
+		assert.match(titles[1] ?? "", /Settings/);
+		assert.match(titles[1] ?? "", /Enabled +on/);
+		assert.match(titles[1] ?? "", /Judge model +default \(the session's model\)/);
+		assert.deepEqual(h.dialogs[1]?.options.slice(0, 4), ["Enabled", "Judge", "Judge model", "Refire"]);
 	});
 
 	it("without a TUI, /rules <name> prints that one rule; an unknown name says so", async () => {
@@ -977,5 +986,130 @@ describe("lifetime fire counts", () => {
 		assert.equal(result.continue, true);
 		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
 		assert.match(await rulesListing(h), /1 fire · fired this session/, "this session's fire still shows");
+	});
+});
+
+describe("/rules changes a rule (RB-16 to RB-21)", () => {
+	const RULES_DIR = (sb: Sandbox) => join(sb.agentDir, "pi-keeper", "rules");
+	const edited = (h: Harness) =>
+		h.entries
+			.filter((e) => e.type === "custom" && e.customType === RULE_EDITED_ENTRY)
+			.map((e) => (e as unknown as { data: Record<string, string> }).data);
+
+	// RB-16, RB-18
+	it("Enabled off writes enabled: false, logs the change, and the rule stops firing but stays listed", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		h.answer(/Rule no-claims/, { keys: [KEY.enter, KEY.escape] });
+		await h.command("rules", "no-claims");
+		assert.match(readFileSync(file, "utf8"), /enabled: false\n---/);
+		assert.deepEqual(edited(h), [{ rule: "no-claims", file, key: "enabled", from: "true", to: "false" }]);
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 0, "a rule that is off never fires");
+		h.answer(/Rulebook rules/, "esc");
+		await h.command("rules");
+		assert.match(h.dialogs.at(-1)?.title ?? "", /no-claims · user · off · /);
+	});
+
+	// RB-19
+	it("a project rule changed in /rules stays approved: no review, it still fires, the trust store has the new hash", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2], join(sb.cwd, ".pi", "rules"));
+		const h = await start(sb);
+		h.answer(/Load .*rulebook rule/, "Load them");
+		await h.session();
+		// Refire is the fourth row
+		h.answer(/Rule no-claims \(project\)/, { keys: [KEY.down, KEY.down, KEY.down, KEY.enter, KEY.escape] });
+		await h.command("rules", "no-claims");
+		assert.match(readFileSync(file, "utf8"), /refire: true/);
+		await h.prompt("go");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1, "approved without a second review");
+		const store = JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper", "trusted-rules.json"), "utf8")) as Record<string, string>;
+		assert.equal(store[file], sha256(readFileSync(file, "utf8")));
+		const again = await start(sb);
+		await again.session(); // no "Load" answer scripted: a review dialog here would throw
+	});
+
+	// RB-18
+	it("judge: evidence is refused on a rule without unless-ran; nothing is written", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const before = readFileSync(file, "utf8");
+		const h = await start(sb);
+		await h.session();
+		h.answer(/Rule no-claims/, { keys: [KEY.down, KEY.enter, KEY.escape] });
+		await h.command("rules", "no-claims");
+		assert.equal(readFileSync(file, "utf8"), before);
+		assert.deepEqual(edited(h), []);
+	});
+
+	// RB-17
+	it("the judge model is picked from pi's models and kept in pi-keeper.json by file; the judge then asks that model", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		h.knownModels.push({ provider: "acme", id: "tiny-judge" });
+		await h.session();
+		// Judge model row, open the picker, filter, pick
+		h.answer(/Rule no-claims/, { keys: [KEY.down, KEY.down, KEY.enter, ..."tiny", KEY.enter, KEY.escape] });
+		await h.command("rules", "no-claims");
+		const config = JSON.parse(readFileSync(join(sb.agentDir, "pi-keeper.json"), "utf8")) as { ruleJudgeModels: Record<string, string> };
+		assert.deepEqual(config.ruleJudgeModels, { [file]: "acme/tiny-judge" });
+		await h.prompt("go");
+		h.modelReply = () => "yes";
+		await h.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
+		await h.turnEnd(BREAKS);
+		assert.equal(h.modelCalls.at(-1)?.model, "acme/tiny-judge");
+	});
+
+	// RB-17
+	it("an own judge model pi does not know is no model: the claim fires as no verdict, never on another provider", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-ran: \\bnpm test\\b\njudge: evidence`, NO_CLAIMS[2]);
+		writeFileSync(join(sb.agentDir, "pi-keeper.json"), JSON.stringify({ ruleJudgeModels: { [file]: "gone/model" } }));
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		await h.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
+		await h.turnEnd(BREAKS);
+		assert.equal(h.modelCalls.length, 0);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+		assert.ok(h.notifications.some((n) => /no-claims: its judge model "gone\/model" is not a model pi knows/.test(n.message)));
+	});
+
+	// RB-20
+	it("Change the match hands the user's words to the model, fenced, after the run when one is going", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		h.idle = false;
+		// up wraps to the last row, Change the match
+		h.answer(/Rule no-claims/, { keys: [KEY.up, KEY.enter, ..."fires on ```not yet```", KEY.enter] });
+		await h.command("rules", "no-claims");
+		const sent = h.userMessages.at(-1);
+		assert.equal(sent?.options?.deliverAs, "followUp");
+		const text = String(sent?.content);
+		assert.match(text, new RegExp(`Change the pi-keeper rulebook rule "no-claims" in ${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}`));
+		assert.match(text, /````\nfires on ```not yet```\n````/, "a fence longer than any inside");
+		assert.equal((sent?.options as { expandPromptTemplates?: boolean } | undefined)?.expandPromptTemplates, undefined);
+	});
+
+	// RB-20
+	it("New rule sends /new-rule with the user's words, as a template", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		h.answer(/Rulebook rules/, { keys: [KEY.down, KEY.enter] });
+		h.answer(/New rule/, { input: "claims it is   deployed project" });
+		await h.command("rules");
+		const sent = h.userMessages.at(-1);
+		assert.equal(sent?.content, "/new-rule claims it is deployed project");
+		assert.deepEqual(sent?.options, { expandPromptTemplates: true });
 	});
 });

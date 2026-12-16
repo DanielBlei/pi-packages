@@ -44,20 +44,45 @@ export function resolveJudgeModel(ctx: ExtensionContext, setting: string | undef
 }
 
 /**
+ * The judge model of one rule (RB-17): its own entry in `ruleJudgeModels`, then
+ * `judgeModel`, then the session's model. An own entry pi does not know is no
+ * model (the rule fires as no verdict), never a silent switch to another provider.
+ */
+export function judgeModelFor(
+	ctx: ExtensionContext,
+	file: string,
+	settings: { readonly judgeModel: string | undefined; readonly ruleJudgeModels: Readonly<Record<string, string>> },
+): Model<Api> | undefined {
+	const own = settings.ruleJudgeModels[file];
+	if (own !== undefined) return findJudgeModel(ctx, own);
+	return resolveJudgeModel(ctx, settings.judgeModel);
+}
+
+/**
  * RB-15: what is wrong with the judge setup, one line each; empty when nothing is. Only
  * checked when a rule has a judge. Warnings, never skips: the rules still load and fire.
  */
 export function judgeWarnings(
-	rules: readonly { name: string; judge: string; unlessRan?: RegExp }[],
+	rules: readonly { name: string; file: string; judge: string; unlessRan?: RegExp }[],
 	ctx: ExtensionContext,
 	setting: string | undefined,
+	ruleModels: Readonly<Record<string, string>> = {},
 ): string[] {
 	const judged = rules.filter((rule) => rule.judge === "evidence");
 	if (judged.length === 0) return [];
 	const lines = judged
 		.filter((rule) => rule.unlessRan === undefined)
 		.map((rule) => `${rule.name}: judge: evidence has no effect without unless-ran (the judge is asked only about a command that ran)`);
-	if (setting !== undefined && setting !== "") {
+	for (const rule of judged) {
+		const own = ruleModels[rule.file];
+		if (own === undefined) continue;
+		const model = findJudgeModel(ctx, own);
+		if (model === undefined)
+			lines.push(`${rule.name}: its judge model "${own}" is not a model pi knows (see /model); the rule fires as "no verdict"`);
+		else if (!ctx.modelRegistry.hasConfiguredAuth(model))
+			lines.push(`${rule.name}: its judge model "${own}" has no credentials; the rule fires as "no verdict"`);
+	}
+	if (setting !== undefined && setting !== "" && judged.some((rule) => ruleModels[rule.file] === undefined)) {
 		const model = findJudgeModel(ctx, setting);
 		if (model === undefined) lines.push(`judgeModel "${setting}" is not a model pi knows (see /model); the judge uses the session's model`);
 		else if (!ctx.modelRegistry.hasConfiguredAuth(model))
@@ -123,7 +148,7 @@ async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt:
 	}
 }
 /** `text` in a code fence longer than any backtick run inside it, so output cannot close the fence and talk to the judge. */
-function fenced(text: string): string {
+export function fenced(text: string): string {
 	const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((run) => run[0].length));
 	const fence = "`".repeat(Math.max(3, longest + 1));
 	return `${fence}\n${text}\n${fence}`;

@@ -46,17 +46,20 @@ export function isPidAlive(pid: number): boolean {
 }
 
 /**
- * Write `text` to `file` atomically, mode 0600: a fresh random-named tmp file
- * opened O_EXCL|O_NOFOLLOW (a planted file or symlink at the name fails), then
- * rename. The tmp is removed if anything fails. Throws on failure.
+ * Write `text` to `file` atomically, mode 0600 unless `mode` says otherwise: a
+ * fresh random-named tmp file opened O_EXCL|O_NOFOLLOW (a planted file or
+ * symlink at the name fails), then rename. The tmp is removed if anything
+ * fails. Throws on failure.
  */
-export function writeFileAtomic(file: string, text: string): void {
+export function writeFileAtomic(file: string, text: string, mode = 0o600): void {
 	const tmp = `${file}.${randomBytes(8).toString("hex")}.tmp`;
 	countWork("write");
 	try {
 		countWork("fs");
 		const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
 		try {
+			// set exactly, past the umask: a rewritten file keeps the mode it had
+			if (mode !== 0o600) fchmodSync(fd, mode);
 			countWork("fs");
 			writeSync(fd, text);
 		} finally {
