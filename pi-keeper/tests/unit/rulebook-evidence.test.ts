@@ -24,6 +24,7 @@ test("a test command proves the claim only when its exit code is the command's",
 		"npm run build; npm test",
 		"rtk npm test",
 		"npm test && echo done",
+		"npm test &&\necho done",
 		"pytest -q tests/",
 	])
 		assert.equal(provesClaim(command, TESTS), true, command);
@@ -37,6 +38,9 @@ test("a test command proves the claim only when its exit code is the command's",
 		"echo npm test is next",
 		"ls",
 		"x=$(npm test)",
+		"true ||\nnpm test",
+		"npm test |\ntail",
+		"! npm test",
 	])
 		assert.equal(provesClaim(command, TESTS), false, command);
 });

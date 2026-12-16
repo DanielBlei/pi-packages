@@ -52,7 +52,7 @@ const rule = (body: string): RulebookRule => ({
 	hash: "",
 	judge: "off",
 	refire: false,
-		enabled: true,
+	enabled: true,
 	examples: { fires: [], quiet: [] },
 });
 

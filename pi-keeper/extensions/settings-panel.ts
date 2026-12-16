@@ -174,8 +174,8 @@ function pickRow(theme: Theme, items: readonly SelectItem[], done: (value?: stri
 		handleInput: (data: string) => {
 			const keys = getKeybindings();
 			if (
-				matchesKey(data, Key.escape) ||
-				matchesKey(data, Key.enter) ||
+				keys.matches(data, "tui.select.confirm") ||
+				keys.matches(data, "tui.select.cancel") ||
 				keys.matches(data, "tui.select.up") ||
 				keys.matches(data, "tui.select.down") ||
 				keys.matches(data, "tui.select.pageUp") ||

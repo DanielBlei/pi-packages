@@ -59,6 +59,8 @@ function chain(tokens: readonly Token[]): { commands: string[][]; joins: string[
 			pending = "";
 		} else if ("op" in token) {
 			if (words.length > 0) commands.push(words);
+			// a line break after `||`, `&&` or `|` continues the command: it reaches the lexer as `;`, and must not hide the operator
+			else if (pending !== "" && pending !== ";" && token.op === ";") continue;
 			words = [];
 			pending = token.op;
 		}
@@ -84,6 +86,8 @@ export function provesClaim(command: string, pattern: RegExp): boolean {
 	if (trailing !== "" && trailing !== ";") return false;
 	const single = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""));
 	return commands.some((words, i) => {
+		// `! npm test` succeeds when the tests fail
+		if (words[0] === "!") return false;
 		const match = single.exec(launchedCommand(words).join(" "));
 		if (match === null || match.index !== 0) return false;
 		return joins.slice(0, i).every((op) => op === "&&" || op === ";") && joins.slice(i).every((op) => op === "&&");
