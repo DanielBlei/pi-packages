@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RAN_ENTRY, bashEdits, evidenceRecords, evidenceSince, provesClaim, ranFromBranch, type RanRecord } from "../../extensions/rulebook-evidence.ts";
+import { RAN_COMMAND_CAP, RAN_ENTRY, bashEdits, evidenceRecords, evidenceSince, provesClaim, ranFromBranch, ranRecord, type RanRecord } from "../../extensions/rulebook-evidence.ts";
 
 const TESTS = /\b(pytest|npm (run )?test|make (check|test))\b/;
 
@@ -81,4 +81,25 @@ test("evidenceRecords: the proofs after the last edit, the last three, in order"
 		["npm test -- c", "npm test -- d", "npm test -- e"],
 	);
 	assert.deepEqual(evidenceRecords([run("npm test"), edit], TESTS), [], "nothing after the edit");
+});
+
+// RB-4: a command too long to keep is never evidence; its edit is read from the full line
+test("a command over the cap is kept cut and never counts as evidence", () => {
+	assert.equal(RAN_COMMAND_CAP, 4_000);
+	const masked = `npm test && echo ${"x".repeat(RAN_COMMAND_CAP)} || true`;
+	const record = ranRecord("bash", { command: masked }, false);
+	assert.equal(record?.cut, true);
+	assert.equal(record?.command?.length, RAN_COMMAND_CAP);
+	assert.equal(evidenceSince([record as RanRecord], TESTS), false, "the cut text hides || true");
+	const writes = ranRecord("bash", { command: `echo ${"y".repeat(RAN_COMMAND_CAP)} > out.txt` }, false);
+	assert.equal(writes?.edit, true, "the redirect past the cap still makes it an edit");
+	const short = ranRecord("bash", { command: "npm test" }, false);
+	assert.equal(short?.cut, undefined);
+	assert.deepEqual(ranFromBranch([{ type: "custom", customType: RAN_ENTRY, data: { command: "npm test", ok: true, edit: false, cut: true } }])[0]?.cut, true);
+});
+
+// RB-5: a subagent may have changed files
+test("a subagent call is an edit", () => {
+	for (const tool of ["subagent", "subagent_launch"]) assert.deepEqual(ranRecord(tool, { agent: "worker" }, false), { ok: true, edit: true }, tool);
+	assert.deepEqual(ranRecord("subagent", {}, true), { ok: false, edit: true }, "even a failed one may have written something");
 });

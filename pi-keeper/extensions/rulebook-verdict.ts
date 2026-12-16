@@ -17,7 +17,11 @@ import { JUDGE_EVIDENCE } from "./modes/prompts.ts";
 export const JUDGE_TIMEOUT_MS = 10_000;
 /** A yes/no answer; room for a model that opens with a word or two. */
 const JUDGE_MAX_TOKENS = 16;
-/** A reasoning model may think before it answers even when no effort is asked for; it needs room to finish. */
+/**
+ * A reasoning model gets low effort and a thinking budget well under its token cap, so it always has room left
+ * for the answer: with "minimal" effort and a 16-token cap, DeepSeek thought through the whole cap and never said yes or no.
+ */
+const JUDGE_THINKING_BUDGET = 512;
 const JUDGE_REASONING_MAX_TOKENS = 1_024;
 /** How much of a command's output the judge sees: its end, where test runners put the summary. */
 export const JUDGE_OUTPUT_CHARS = 2_000;
@@ -97,10 +101,10 @@ async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt:
 				model,
 				{ messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() }] },
 				{
-					// no `reasoning`: a yes/no needs no thinking, and asking for even "minimal" made a
-					// reasoning model spend the whole answer budget thinking (stop: length, no verdict)
-					maxTokens: model.reasoning ? JUDGE_REASONING_MAX_TOKENS : JUDGE_MAX_TOKENS,
-					temperature: 0,
+					// no temperature: OpenAI's reasoning models reject any value but the default
+					...(model.reasoning
+						? { reasoning: "low" as const, thinkingBudgets: { low: JUDGE_THINKING_BUDGET }, maxTokens: JUDGE_REASONING_MAX_TOKENS }
+						: { maxTokens: JUDGE_MAX_TOKENS }),
 					maxRetries: 0,
 					cacheRetention: "none",
 					signal: AbortSignal.any(signals),
@@ -118,6 +122,13 @@ async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt:
 		return done(why());
 	}
 }
+/** `text` in a code fence longer than any backtick run inside it, so output cannot close the fence and talk to the judge. */
+function fenced(text: string): string {
+	const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((run) => run[0].length));
+	const fence = "`".repeat(Math.max(3, longest + 1));
+	return `${fence}\n${text}\n${fence}`;
+}
+
 /**
  * RB-8: do the commands that ran prove the claim? `rule` is what the rule asks for
  * (its description and intent), so the judge knows what is being proved; the
@@ -129,8 +140,6 @@ export function verdictEvidence(
 	model: Model<Api> | undefined,
 	input: { rule: string; claim: string; proofs: readonly { command: string; output: string }[] },
 ): Promise<JudgeResult> {
-	const proofs = input.proofs
-		.map(({ command, output }, i) => `${i + 1}. \`${command}\`\n\`\`\`\n${output}\n\`\`\``)
-		.join("\n\n");
+	const proofs = input.proofs.map(({ command, output }, i) => `${i + 1}. \`${command}\`\n${fenced(output)}`).join("\n\n");
 	return ask(ctx, model, fill(JUDGE_EVIDENCE, { rule: input.rule, claim: input.claim, proofs }), JUDGE_TIMEOUT_MS);
 }

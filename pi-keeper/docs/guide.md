@@ -562,7 +562,8 @@ that you did not run it.
   not touch the docs." still fires.
 - `unless-ran` — a command that proves the claim. The rule stays quiet when such
   a command succeeded after the last edit (an `edit` or `write`, a bash redirect
-  to a file, `sed -i`), even in an earlier prompt. It must start its command and
+  to a file, `sed -i`, a subagent call), even in an earlier prompt. A command over
+  4 000 characters never counts. It must start its command and
   decide the line's exit code: `npm test | tail`, `npm test || true` and
   `npm test; echo done` do not count. Such a rule fires at most once per prompt.
 - `intent` — the rule's purpose in plain English, for `/new-rule` and the judge.

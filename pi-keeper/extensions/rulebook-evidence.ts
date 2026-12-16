@@ -12,8 +12,8 @@ import { launchedCommand, lexLine } from "./bash/lexer.ts";
 /** `customType` of one tool call that ran: `{ command?, ok, edit }`, appended at `tool_result`. */
 export const RAN_ENTRY = "pi-keeper-ran";
 
-/** Longest command kept in a ran record. A test command is short; a longer line is cut, never dropped. */
-export const RAN_COMMAND_CAP = 1_000;
+/** Longest command kept in a ran record. A test line is far shorter; a longer one is kept cut and is never evidence (RB-4). */
+export const RAN_COMMAND_CAP = 4_000;
 
 export interface RanRecord {
 	/** The bash or PowerShell line that ran; absent for file tools. */
@@ -24,6 +24,8 @@ export interface RanRecord {
 	readonly edit: boolean;
 	/** The end of the output, kept only for a command a judged rule may read (RB-8). */
 	readonly output?: string;
+	/** The command was longer than `RAN_COMMAND_CAP`: what was cut off could hide its exit code, so it proves nothing. */
+	readonly cut?: true;
 }
 
 type Token = { word: string } | { op: string } | { redirect: string };
@@ -108,7 +110,7 @@ export function evidenceRecords(records: readonly RanRecord[], pattern: RegExp, 
 	const found: RanRecord[] = [];
 	for (let i = records.length - 1; i > lastEdit && found.length < limit; i--) {
 		const record = records[i];
-		if (record.ok && record.command !== undefined && provesClaim(record.command, pattern)) found.unshift(record);
+		if (record.ok && record.command !== undefined && record.cut !== true && provesClaim(record.command, pattern)) found.unshift(record);
 	}
 	return found;
 }
@@ -126,6 +128,7 @@ export function ranFromBranch(branch: readonly { type?: string; customType?: str
 			ok: data.ok,
 			edit: data.edit,
 			...(typeof data.output === "string" ? { output: data.output } : {}),
+			...(data.cut === true ? { cut: true as const } : {}),
 		});
 	}
 	return records;
@@ -134,11 +137,15 @@ export function ranFromBranch(branch: readonly { type?: string; customType?: str
 /** Tools whose calls are recorded: the shells, whose lines may prove a claim or edit, and the file tools, which edit. */
 export const SHELL_TOOLS = new Set(["bash", "powershell"]);
 export const EDIT_TOOLS = new Set(["edit", "write"]);
+/** A subagent may change files with calls this session never sees, so its launch counts as an edit (RB-5). */
+export const SUBAGENT_TOOLS = new Set(["subagent", "subagent_launch"]);
 
 /** The record for one finished call, or `undefined` for a tool that neither edits nor can prove anything. */
 export function ranRecord(toolName: string, input: Record<string, unknown>, isError: boolean): RanRecord | undefined {
 	if (EDIT_TOOLS.has(toolName)) return { ok: !isError, edit: !isError };
+	if (SUBAGENT_TOOLS.has(toolName)) return { ok: !isError, edit: true };
 	if (!SHELL_TOOLS.has(toolName) || typeof input.command !== "string") return undefined;
-	const command = input.command.length > RAN_COMMAND_CAP ? input.command.slice(0, RAN_COMMAND_CAP) : input.command;
-	return { command, ok: !isError, edit: bashEdits(input.command) };
+	const edit = bashEdits(input.command);
+	if (input.command.length <= RAN_COMMAND_CAP) return { command: input.command, ok: !isError, edit };
+	return { command: input.command.slice(0, RAN_COMMAND_CAP), ok: !isError, edit, cut: true };
 }

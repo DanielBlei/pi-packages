@@ -1,3 +1,4 @@
+import { sanitizeForTerminal } from "../preview.ts";
 /** Rows in the transcript: why a call ran, and which rule fired. */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -75,9 +76,13 @@ export function registerRenderers({ pi, callsState }: RenderersDeps) {
 		entryRenderers.registerEntryRenderer(RULE_FIRED_ENTRY, (entry, options, theme) => {
 			const data = entry.data as Partial<RuleFireRecord> | undefined;
 			if (data === undefined || typeof data.rule !== "string") return undefined;
-			const why = typeof data.description === "string" && data.description !== "" ? theme.fg("dim", ` — ${data.description}`) : "";
-			const lines = [`${theme.fg("warning", "⚠ rule fired: ")}${data.rule}${why}`];
-			if (typeof data.sentence === "string" && data.sentence !== "") lines.push(theme.fg("dim", `  “${data.sentence}”`));
+			// the sentence is model text and the rest comes from a rule file: neither reaches the terminal raw
+			const why =
+				typeof data.description === "string" && data.description !== ""
+					? theme.fg("dim", ` — ${sanitizeForTerminal(data.description)}`)
+					: "";
+			const lines = [`${theme.fg("warning", "⚠ rule fired: ")}${sanitizeForTerminal(data.rule)}${why}`];
+			if (typeof data.sentence === "string" && data.sentence !== "") lines.push(theme.fg("dim", `  “${sanitizeForTerminal(data.sentence)}”`));
 			if (options.expanded)
 				lines.push(
 					theme.fg(
