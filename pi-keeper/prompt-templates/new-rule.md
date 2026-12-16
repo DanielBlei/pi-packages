@@ -36,6 +36,6 @@ How to write it well:
 6. If my request says "from-last", take the sentence from your previous answer that this rule is about and make it the first `fires:` line, word for word.
 7. The body says what to do instead, in one or two short sentences. A forgiving body ("if you did run it, quote the line") is better than a stern one.
 8. Leave out `judge:`, `refire:` and `enabled:` unless I ask for them (`judge: evidence` has a model check that the command that ran really proves the claim; `refire: true` fires on every match instead of once).
-9. Before you save it, test `condition` and `except` with `node -e` against the `fires:` and `quiet:` sentences. Show me the results.
+9. When you save the file, pi-keeper checks it against recent answers and tells you how many it fires on, quoting a few. Show me that result. If it fires on answers it should not, tighten `condition` or add an `except` and save again.
 
 Then write the file, tell me its full path, and say that `/rules` lists it. Do not edit other files.

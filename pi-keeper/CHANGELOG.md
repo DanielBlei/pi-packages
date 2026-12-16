@@ -28,6 +28,11 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
   - A project rule changed in `/rules` stays approved; one the model changes is reviewed again.
   - Each change leaves a `pi-keeper-rule-edited` session entry.
 - `/keeper` → **Mode shortcut** (`modeShortcuts` in `pi-keeper.json`) sets the keys that cycle the mode, such as `alt+k` or `f6`, in place of Ctrl+Shift+M and Alt+M. A key needs ctrl, alt or super, except F1 to F12. It applies after `/reload`; the plan review answers the same keys.
+- What rules did ([ADR 0010](docs/adr/0010-rulebook.md), RB-22 to RB-24): `rule-stats.json` keeps fires by cause and model, outcomes, judge answers with their times, and each rule's last ten fires. The rule panel has a **Stats** tab, and `npm run rulebook-report` prints the same for the whole session history. Fire records carry the session's model.
+- A rule file the model edits or writes is checked against recent answers (RB-25, RB-26): what starts and stops firing, shown in the edit's approval dialog before it is written, in the edit's result for the model, and on a card. No tool is added, so it costs nothing until a rule file changes.
+- **Review…** in the rule panel (RB-27) asks the model to propose changes from the rule's statistics and last fires, and to wait for your answer.
+- `/new-rule` and Change the match no longer ask the model to test regexes with `node -e`: the check on save does it.
+- The rulebook may move to its own package: new rulebook code lives in `extensions/rulebook/`, and ADR 0010 lists what ties it to pi-keeper.
 - `enabled: false` turns a rule off: listed as `off` in `/rules`, never fires, still hides a project rule of the same name.
 
 ### Changed

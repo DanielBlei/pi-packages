@@ -43,7 +43,8 @@
 		"prompt-weight": "node scripts/prompt-weight.ts",
 		"check:charts": "node scripts/charts/check.ts",
 		"rulebook-check": "node scripts/rulebook-check.ts",
-		"rulebook-fires": "node scripts/rulebook-fires.ts"
+		"rulebook-fires": "node scripts/rulebook-fires.ts",
+		"rulebook-report": "node scripts/rulebook-report.ts"
 	},
 	"pi": {
 		"extensions": [

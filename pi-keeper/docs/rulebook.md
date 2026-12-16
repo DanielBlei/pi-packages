@@ -15,6 +15,9 @@ text catalogue; this file is the operator's view.
 | The fire path | `extensions/keeper/session-events.ts`, `pi.on("turn_end")` | one hidden `pi-keeper-rule` message + one `pi-keeper-rule-fired` entry per rule; `continue` only when the turn had no tool results, at most `RULES_PER_RUN_CAP` per run |
 | The card | `extensions/keeper/renderers.ts`, `pi.registerEntryRenderer` | `⚠ rule fired: <name> — <description>`; TUI only |
 | The view | `extensions/rules-view.ts` | `/rules` in theme colors, `Enter` hands a rule or "New rule" back; `rulesText` for no-TUI |
+| What rules did | `extensions/rulebook/stats.ts`, `scripts/rulebook-report.ts` | `rule-stats.json` (fires by cause and model, outcomes, judge answers and times, last ten fires); the Stats tab; the report reads the sessions |
+| The regex check | `extensions/rulebook/probe.ts`, `extensions/rulebook/probe-events.ts` | old vs new rule on recent answers, in the edit dialog, the edit's result and a `pi-keeper-rule-probed` card |
+| Review… | `extensions/rulebook/review.ts` | the request with the rule's figures and last fires |
 | One rule's settings | `extensions/keeper/rule-panel.ts`, `extensions/rule-edit.ts`, `extensions/settings-panel.ts` | the panel (Settings / Rule tabs); `setRuleField` rewrites one frontmatter line, `editRuleFile` checks the file and writes it; the judge model goes to `ruleJudgeModels` in `pi-keeper.json` |
 | Trust gate for project files | `project-rules/` (`trustedHash`, `recordTrust`) + `reviewRules` in `keeper/rulebook-review.ts` | one review per changed file set |
 | Tools | `scripts/rulebook-check.ts`, `scripts/rulebook-fires.ts` | intent check and corpus estimate |
@@ -49,6 +52,8 @@ policed**; the card needs a TUI. The rules behind all of this are
 | A rule never fires and `/rules` says `off` | `enabled: false` in its file; turn it on in `/rules`. |
 | `/rules` refuses a change | The footer says why: the file changed since `/rules` read it (open it again), it is a symlink or outside its rules folder, the value has a line break, `judge: evidence` without `unless-ran`, or the result would not load. Nothing was written. |
 | A rule's judge uses an unexpected model | `ruleJudgeModels` in `pi-keeper.json` (keyed by the rule file's path) comes first, then `judgeModel`, then the session's model. An entry pi does not know fires every judged claim as `no verdict`, with a warning at start. |
+| Is a rule worth keeping? | `/rules` → the rule → Stats: a low acted share or many `no action` outcomes mean the correction does not change what the model does; many `no verdict` judge answers mean the judge model is slow or failing. `npm run rulebook-report` covers sessions from before the stats file. |
+| A rule edit did not show what changes | Only `edit` and `write` calls on a `.md` file directly in a rules folder are checked; a bash heredoc is not. No session files yet means no recent answers to check against. |
 | A plain rule fired twice in one session | A compaction dropped its correction (RB-2). That is the point; `refire: true` is the opt-in for firing on every match. |
 
 ```bash
@@ -56,6 +61,8 @@ grep -h '"customType":"pi-keeper-ran"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
 grep -h '"customType":"pi-keeper-rule-outcome"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
 grep -h '"customType":"pi-keeper-rule-judged"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
 grep -h '"customType":"pi-keeper-rule-edited"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
+grep -h '"customType":"pi-keeper-rule-probed"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
+npm run rulebook-report -- --rule <name>
 ```
 
 ## Fire counts

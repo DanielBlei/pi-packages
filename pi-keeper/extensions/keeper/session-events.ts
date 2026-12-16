@@ -30,6 +30,7 @@ import {
 	ensureUserRuleDir,
 } from "../rulebook.ts";
 import { recordRuleActed, recordRuleFire } from "../rule-fires.ts";
+import { updateRuleStats } from "../rulebook/stats.ts";
 import { RAN_ENTRY, evidenceRecords, provesClaim, ranFromBranch, ranRecord } from "../rulebook-evidence.ts";
 import { JUDGE_OUTPUT_CHARS, judgeModelFor, verdictEvidence } from "../rulebook-verdict.ts";
 import { canAskParent } from "../remote-relay.ts";
@@ -291,6 +292,9 @@ export function registerSessionEvents({
 		const fired: Array<{ rule: RulebookRule; sentence: string; by: FireCause }> = [];
 		// RB-14: every judge call is logged, a yes that keeps the rule quiet included
 		const judged: SessionBoundaryDraft[] = [];
+		// RB-22: one write of the statistics per turn end
+		const stats: Parameters<typeof updateRuleStats>[2][number][] = [];
+		const judgeAnswers = new Map<string, string>();
 		for (const { rule, sentence } of matched) {
 			let by: FireCause = "regex";
 			const proofs = rule.unlessRan === undefined ? [] : evidenceRecords(ran, rule.unlessRan);
@@ -306,13 +310,19 @@ export function registerSessionEvents({
 					customType: RULE_JUDGED_ENTRY,
 					data: { rule: ruleKey(rule), model: result.model, answer: result.answer, ms: result.ms, proofs: proofs.length },
 				});
+				stats.push({ kind: rule.kind, name: ruleKey(rule), update: { type: "judged", answer: result.answer, ms: result.ms } });
+				judgeAnswers.set(ruleKey(rule), result.answer);
 				if (result.verdict === true) continue;
 				by = result.verdict === false ? "judge" : "no verdict";
 			}
 			fired.push({ rule, sentence, by });
 		}
-		if (fired.length === 0) return judged.length === 0 ? undefined : { entries: [...event.entries, ...judged] };
+		if (fired.length === 0) {
+			updateRuleStats(getAgentDir(), ctx.cwd, stats);
+			return judged.length === 0 ? undefined : { entries: [...event.entries, ...judged] };
+		}
 		const at = new Date().toISOString();
+		const sessionModel = ctx.model === undefined ? undefined : `${ctx.model.provider}/${ctx.model.id}`;
 		const entries: SessionBoundaryDraft[] = [
 			...event.entries,
 			{
@@ -336,6 +346,23 @@ export function registerSessionEvents({
 				ranAt: ran.length,
 				turnsAfter: 0,
 				by,
+				id: `${at}#${ruleKey(rule)}`,
+			});
+			const judge = judgeAnswers.get(ruleKey(rule));
+			stats.push({
+				kind: rule.kind,
+				name: ruleKey(rule),
+				update: {
+					type: "fire",
+					fire: {
+						id: `${at}#${ruleKey(rule)}`,
+						at,
+						sentence: quoteSentence(sentence),
+						by,
+						...(sessionModel === undefined ? {} : { model: sessionModel }),
+						...(judge === undefined ? {} : { judge }),
+					},
+				},
 			});
 			recordRuleFire(getAgentDir(), ctx.cwd, rule.kind, ruleKey(rule)); // the lifetime count; a failed save never fails the fire
 			const data: RuleFireRecord = {
@@ -345,9 +372,11 @@ export function registerSessionEvents({
 				at,
 				sentence: quoteSentence(sentence),
 				by,
+				...(sessionModel === undefined ? {} : { model: sessionModel }),
 			};
 			entries.push({ type: "custom", customType: RULE_FIRED_ENTRY, data });
 		}
+		updateRuleStats(getAgentDir(), ctx.cwd, stats);
 		const cont = event.toolResults.length === 0 && rulebookState.runFires < RULES_PER_RUN_CAP;
 		if (cont) rulebookState.runFires++;
 		return { entries, continue: cont };
@@ -382,6 +411,7 @@ export function registerSessionEvents({
 		if (childMode !== undefined || rulebookState.pending.length === 0) return;
 		const pending = rulebookState.pending.splice(0);
 		const ran = ranFromBranch(branchOf(ctx));
+		const stats: Parameters<typeof updateRuleStats>[2][number][] = [];
 		for (const fire of pending) {
 			const acted =
 				fire.unlessRan !== undefined &&
@@ -399,7 +429,9 @@ export function registerSessionEvents({
 							: "no action";
 			pi.appendEntry(RULE_OUTCOME_ENTRY, { rule: fire.rule, kind: fire.kind, outcome, by: fire.by });
 			if (outcome === "acted") recordRuleActed(getAgentDir(), ctx.cwd, fire.kind, fire.rule);
+			stats.push({ kind: fire.kind, name: fire.rule, update: { type: "outcome", id: fire.id, outcome } });
 		}
+		updateRuleStats(getAgentDir(), ctx.cwd, stats);
 	});
 
 	// A parent's level change reaches its children at their next run (subagent-thinking: follow):

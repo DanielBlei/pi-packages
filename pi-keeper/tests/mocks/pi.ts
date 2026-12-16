@@ -374,7 +374,7 @@ export interface Harness {
 		id: string,
 		input?: Record<string, unknown>,
 		options?: { toolName?: string; isError?: boolean; parentToolCallId?: string },
-	): Promise<void>;
+	): Promise<{ content: unknown[] } | undefined>;
 	agentEnd(): Promise<void>;
 	/** Fires `agent_settled`: the run is over, with no retry or continuation left. */
 	settle(options?: { aborted?: boolean }): Promise<void>;
@@ -704,6 +704,8 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				getBranch: () => harness.branch ?? entries,
 				getSessionId: () => sessionId,
 				getSessionName: () => options.sessionName,
+				// pi keeps one folder per project under <agent dir>/sessions
+				getSessionDir: () => join(sandbox.agentDir, "sessions", "--project--"),
 			},
 			signal,
 			isIdle: () => harness.idle,
@@ -993,7 +995,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			return outcome;
 		},
 		async toolResult(id, input = {}, options = {}) {
-			await fire("tool_result", {
+			const results = await fire("tool_result", {
 				toolCallId: id,
 				input,
 				content: [],
@@ -1001,6 +1003,10 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				...(options.toolName === undefined ? {} : { toolName: options.toolName }),
 				...(options.parentToolCallId === undefined ? {} : { parentToolCallId: options.parentToolCallId }),
 			});
+			// what the model would read: the last handler that replaced the content
+			return results
+				.filter((result): result is { content: unknown[] } => (result as { content?: unknown } | undefined)?.content !== undefined)
+				.at(-1);
 		},
 		async agentEnd() {
 			await fire("agent_end", { messages: [] });

@@ -4,6 +4,7 @@ import { sanitizeForTerminal } from "../preview.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth, Text } from "@earendil-works/pi-tui";
 import { RULE_FIRED_ENTRY, type RuleFireRecord } from "../rulebook.ts";
+import { RULE_PROBED_ENTRY } from "../rulebook/probe-events.ts";
 import type { CallsState } from "./state.ts";
 
 export interface RenderersDeps {
@@ -92,6 +93,14 @@ export function registerRenderers({ pi, callsState }: RenderersDeps) {
 					),
 				);
 			return new Text(lines.join("\n"), 0, 0);
+		});
+		// RB-26: what a rule file change does to recent answers; the sentences are model text
+		entryRenderers.registerEntryRenderer(RULE_PROBED_ENTRY, (entry, _options, theme) => {
+			const data = entry.data as { rule?: unknown; lines?: unknown } | undefined;
+			if (data === undefined || typeof data.rule !== "string" || !Array.isArray(data.lines)) return undefined;
+			const lines = data.lines.filter((line): line is string => typeof line === "string").map(sanitizeForTerminal);
+			const [head = "", ...rest] = lines;
+			return new Text([`${theme.fg("accent", "✎ rule checked: ")}${head}`, ...rest.map((line) => theme.fg("dim", line))].join("\n"), 0, 0);
 		});
 	}
 }

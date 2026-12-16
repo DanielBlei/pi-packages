@@ -80,6 +80,9 @@ export function setRuleField(text: string, key: RuleEditKey, value: string): str
 	return bom + lines.join(eol);
 }
 
+/** The folders a rule file's write goes through below its anchor (the project root or the agent folder): the rules folder's parent, then the rules folder. */
+const folders = (rulesDir: string): string[] => [dirname(rulesDir), rulesDir];
+
 export type RuleEditResult =
 	| { readonly ok: true; readonly rule: RulebookRule; readonly hash: string; readonly from: string }
 	| { readonly ok: false; readonly problem: string };
@@ -94,13 +97,18 @@ export function editRuleFile(rule: RulebookRule, rulesDir: string, key: RuleEdit
 	if (problem !== undefined) return { ok: false, problem };
 	let mode: number;
 	let text: string;
+	const pinned: { dir: string; dev: number; ino: number }[] = [];
 	try {
 		const stat = lstatSync(rule.file);
 		if (!stat.isFile()) return { ok: false, problem: "the rule file is a link or not a plain file, so /rules leaves it alone" };
-		// the folders between the project root (or the agent folder) and the file: `rules` and `.pi` (or `pi-keeper`).
-		// A link there would send the write outside, while both real paths below still agree.
-		for (const dir of [rulesDir, dirname(rulesDir)])
-			if (lstatSync(dir).isSymbolicLink()) return { ok: false, problem: `${dir} is a link, so /rules leaves the rules in it alone` };
+		// every folder between the project root (or the agent folder) and the file: `.pi` (or `pi-keeper`), then `rules`.
+		// A link there would send the write outside while both real paths below still agree. Their identities are
+		// pinned here and checked again right before the rename (`sameFolders`).
+		for (const dir of folders(rulesDir)) {
+			const folder = lstatSync(dir);
+			if (!folder.isDirectory()) return { ok: false, problem: `${dir} is a link or not a folder, so /rules leaves the rules in it alone` };
+			pinned.push({ dir, dev: folder.dev, ino: folder.ino });
+		}
 		if (realpathSync(dirname(rule.file)) !== realpathSync(rulesDir))
 			return { ok: false, problem: "the rule file is not in its rules folder, so /rules leaves it alone" };
 		mode = stat.mode & 0o777;
@@ -117,7 +125,13 @@ export function editRuleFile(rule: RulebookRule, rulesDir: string, key: RuleEdit
 	const from = ruleFieldValue(rule, key);
 	if (next === text) return { ok: true, rule: parsed, hash: parsed.hash, from };
 	try {
-		writeFileAtomic(rule.file, next, mode);
+		writeFileAtomic(rule.file, next, mode, () => {
+			// a folder swapped for a link (or another folder) since the check would put the file somewhere else
+			for (const { dir, dev, ino } of pinned) {
+				const now = lstatSync(dir);
+				if (now.isSymbolicLink() || now.dev !== dev || now.ino !== ino) throw new Error(`${dir} changed while the rule was written`);
+			}
+		});
 	} catch (error) {
 		return { ok: false, problem: `could not write the rule file: ${error instanceof Error ? error.message : String(error)}` };
 	}
