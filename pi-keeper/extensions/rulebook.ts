@@ -39,8 +39,8 @@ export const RULE_FIRED_ENTRY = "pi-keeper-rule-fired";
 /** `customType` of a fire's outcome, appended when the run settles (docs/adr/0010, RB-6). */
 export const RULE_OUTCOME_ENTRY = "pi-keeper-rule-outcome";
 
-/** `customType` of a match the judge cleared (RB-8): `{ rule, sentence }`. Nothing reached the model. */
-export const RULE_CLEARED_ENTRY = "pi-keeper-rule-cleared";
+/** `customType` of one judge call (RB-14): `{ rule, model, answer, ms, proofs }`, whatever the answer. */
+export const RULE_JUDGED_ENTRY = "pi-keeper-rule-judged";
 
 export type RuleOutcome = "acted" | "no action" | "replied" | "no chance" | "aborted";
 
@@ -87,7 +87,7 @@ export interface RulebookRule {
 	/** The correction text: what the model is told when the rule fires. */
 	readonly body: string;
 	readonly hash: string;
-	/** The rule's purpose in plain English (RB-7); what a judge is asked about. */
+	/** The rule's purpose in plain English (RB-7); the judge reads it with the description. */
 	readonly intent?: string;
 	/** Tested on the matched sentence only: a match there means no fire (RB-1). */
 	readonly except?: RegExp;
@@ -100,8 +100,12 @@ export interface RulebookRule {
 	readonly examples: { readonly fires: readonly string[]; readonly quiet: readonly string[] };
 }
 
-export type RuleJudge = "off" | "fire" | "act" | "both";
-const JUDGES: readonly RuleJudge[] = ["off", "fire", "act", "both"];
+export type RuleJudge = "off" | "evidence";
+/** RB-8a: the values a 0.2.3 pre-release accepted still load; `fire` (a judge on every fire) is gone. */
+const JUDGE_VALUES: Readonly<Record<string, RuleJudge>> = { off: "off", evidence: "evidence", act: "evidence", both: "evidence", fire: "off" };
+
+/** What decided a fire (RB-8): the regex and evidence alone, the judge's "no", or a judge that gave no verdict. */
+export type FireCause = "regex" | "judge" | "no verdict";
 
 /** A rule that matched, with the sentence that matched it (RB-1, RB-11). */
 export interface RuleMatch {
@@ -232,9 +236,10 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	const unlessRan = optionalPattern("unless-ran");
 	if (typeof unlessRan === "string") return { file, problem: unlessRan };
 	const intent = fields.intent === undefined || fields.intent === "" ? undefined : fields.intent;
-	const judge = (fields.judge ?? "off").toLowerCase() as RuleJudge;
-	if (!JUDGES.includes(judge)) return { file, problem: `\`judge:\` must be off, fire, act or both, not ${fields.judge}` };
-	if (judge !== "off" && intent === undefined) return { file, problem: "`judge:` needs an `intent:` to ask the judge about" };
+	const judge = Object.hasOwn(JUDGE_VALUES, (fields.judge ?? "off").toLowerCase())
+		? JUDGE_VALUES[(fields.judge ?? "off").toLowerCase()]
+		: undefined;
+	if (judge === undefined) return { file, problem: `\`judge:\` must be off or evidence, not ${fields.judge}` };
 	const refireText = (fields.refire ?? "false").toLowerCase();
 	if (refireText !== "true" && refireText !== "false") return { file, problem: `\`refire:\` must be true or false, not ${fields.refire}` };
 
@@ -456,8 +461,8 @@ export interface RuleFireRecord {
 	readonly at: string;
 	/** The sentence that matched, capped (RB-11). Absent on records from before 0.2.3. */
 	readonly sentence?: string;
-	/** What decided the fire: the regex (and evidence) alone, or the judge's verdict (RB-8). */
-	readonly by?: "regex" | "judge";
+	/** What decided the fire (RB-8). Absent on records from before 0.2.3. */
+	readonly by?: FireCause;
 }
 
 /**
@@ -540,7 +545,8 @@ How to write a rule:
    compaction drops it). Rules are re-read every turn: no restart needed.
 5. The optional fields: except (a regex tested on the matched sentence; a match
    means no fire), unless-ran (a command that proves the claim: no fire when it
-   succeeded after the last edit), intent and judge (a model confirms the match),
+   succeeded after the last edit), judge: evidence (a model checks that the command
+   that ran really proves the claim), intent (the rule's purpose, for the judge),
    refire (fire on every match), fires and quiet (example sentences, checked on load).
 
 Shortcut: type /new-rule <what must not happen> and the model writes the file for you.

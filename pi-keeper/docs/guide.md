@@ -566,13 +566,23 @@ that you did not run it.
   decide the line's exit code: `npm test | tail`, `npm test || true` and
   `npm test; echo done` do not count. Such a rule fires at most once per prompt.
 - `intent` — the rule's purpose in plain English, for `/new-rule` and the judge.
-- `judge` — `off` (default), `fire`, `act` or `both`. A model is asked a yes/no
-  question, only after the regex matched: `fire` asks whether the sentence breaks
-  the intent, `act` whether the command and its output back the claim. No
-  answer, a timeout (3 s / 6 s) or an unclear one keeps the regex result. The
-  model is `judgeModel` in `pi-keeper.json` (`"provider/model-id"`, any model pi
-  knows), else the session's model; what it reads goes to that model's provider.
-  A small model answers in under a second for a few thousandths of a cent.
+- `judge` — `off` (default) or `evidence`, for an `unless-ran` rule. The regex
+  alone decides that there is a claim and the code decides whether a test ran;
+  the judge is asked only when both are true: do these commands and their output
+  prove the claim? It covers what a command's shape cannot, such as
+  `pytest tests/test_one.py` passing against "all tests pass". It reads the
+  rule's description and intent, the claim, and the last three commands that
+  passed the evidence check since the last edit (a suite run in parts proves a
+  claim together), each with the end of its output; never the regexes. **yes**:
+  no fire. **no**: the rule fires. **No answer** (10 s timeout, error, no model,
+  an unclear reply): the rule fires too, marked `"by":"no verdict"`. Every call
+  is logged as a `pi-keeper-rule-judged` entry (answer, model, milliseconds), so a
+  timeout that is too short shows. The model is `judgeModel` in `pi-keeper.json`
+  (`"provider/model-id"`, any model pi knows), else the session's model; what it
+  reads goes to that model's provider. At start pi-keeper warns, without
+  skipping anything, when `judgeModel` is not a model pi knows or has no
+  credentials, and when a rule has `judge: evidence` but no `unless-ran`. A
+  small model answers in about a second for a few thousandths of a cent.
 - `refire: true` — fire on every matching answer instead of once, to keep
   nudging until the model stops; the two continuations per prompt still cap it.
 - `fires:` / `quiet:` — example sentences, each line repeatable. A rule that
@@ -620,7 +630,9 @@ Commands and failure modes (`/rules` in the theme's colors, one rule on Enter):
   start; the other rules carry on. Skipped: no frontmatter (the file must start
   with `---`), no `description:` or `condition:`, a `condition`, `except` or
   `unless-ran` that does not compile, a `condition` that matches ordinary text, a
-  `judge` without an `intent`, an example the rule breaks, and an empty body.
+  `judge` other than `off` or `evidence` (`act` and `both` from the 0.2.3
+  pre-release read as `evidence`, `fire` as `off`), an example the rule breaks,
+  and an empty body.
   `/rules` shows the reason.
 - Nothing fires while a turn is aborted, and an empty answer matches nothing.
 - What it costs: zero tokens on a run where no rule matches. On a fire, one
@@ -1256,7 +1268,7 @@ allow/ask/deny entries, read directories, session grants).
 | *Yes, allow all edits this session* | memory; subagent children see it through the relay | until a new session starts (`/new`, `/resume`, fork) or exit |
 | Project rules | `.pi/settings.local.json` (trust hashes in `<agent dir>/pi-keeper/trusted-rules.json`) | until you remove them |
 | Rulebook rules | `<agent dir>/pi-keeper/rules/*.md` (yours) and `<project>/.pi/rules/*.md` (reviewed once, hashes in the same trust store) | until you edit or delete them; read again every turn |
-| Rulebook rules fired this session | `pi-keeper-rule-fired` entries in the session (and `pi-keeper-rule-outcome`, `pi-keeper-rule-cleared`) | per branch; a resume keeps them fired until a compaction drops the correction |
+| Rulebook rules fired this session | `pi-keeper-rule-fired` entries in the session (and `pi-keeper-rule-outcome`, `pi-keeper-rule-judged`) | per branch; a resume keeps them fired until a compaction drops the correction |
 | What ran, for `unless-ran` rules | `pi-keeper-ran` entries in the session: each bash/PowerShell line (capped at 1 000 chars), whether it succeeded and whether it edited; the end of the output only for a command a judged rule reads | per branch |
 | Acted-on fires | `acted` in `<agent dir>/pi-keeper/rule-fires.json` | until you delete the file |
 | Pending background asks, and the "listening" heartbeat | `<agent dir>/pi-keeper/asks/<hash of the session id>/` (mode `0700`) | until answered; denied and removed when the session ends (files of gone children too) or after the timeout plus a minute (at least 15 minutes) |

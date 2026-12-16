@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantMessage, KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { RULE_CLEARED_ENTRY, RULE_FIRED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook.ts";
+import { RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook.ts";
 
 after(() => restoreBell());
 
@@ -418,9 +418,8 @@ describe("each fire gets one outcome when the run settles", () => {
 	});
 });
 
-describe("the judge (0010)", () => {
-	const INTENT = "intent: Do not claim tests pass unless the command and its output are shown.";
-	const cleared = (h: Harness) => h.entries.filter((e) => e.type === "custom" && e.customType === RULE_CLEARED_ENTRY).length;
+describe("the evidence judge (0010)", () => {
+	const UNLESS = "unless-ran: \\bnpm test\\b\njudge: evidence";
 	const firedBy = (h: Harness) =>
 		h.entries
 			.filter((e) => e.type === "custom" && e.customType === RULE_FIRED_ENTRY)
@@ -429,49 +428,72 @@ describe("the judge (0010)", () => {
 	async function judged(fields: string, config?: Record<string, unknown>): Promise<Harness> {
 		const sb = sandboxed();
 		if (config !== undefined) writeFileSync(join(sb.agentDir, "pi-keeper.json"), JSON.stringify(config));
-		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\n${INTENT}\n${fields}`, NO_CLAIMS[2]);
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\n${fields}`, NO_CLAIMS[2]);
 		const h = await start(sb);
 		await h.session();
 		await h.prompt("go");
 		return h;
 	}
+	const tested = (h: Harness) => h.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
 
 	// RB-8
-	it("fire: a no clears the match, a yes fires it; the judge reads the intent and the sentence", async () => {
-		const h = await judged("judge: fire");
-		h.modelReply = () => "no";
+	it("is never asked about a match without evidence: the regex fires", async () => {
+		const h = await judged(UNLESS);
 		await h.turnEnd(BREAKS);
-		assert.equal(h.delivered(RULE_MESSAGE).length, 0);
-		assert.equal(cleared(h), 1);
-		assert.match(h.modelCalls[0]?.prompt ?? "", /Do not claim tests pass unless/);
-		assert.match(h.modelCalls[0]?.prompt ?? "", /Sentence: "All tests pass\."/);
-		assert.equal(h.modelCalls[0]?.model, "test/session-model", "no judgeModel: the session's model");
-
-		h.modelReply = () => "Yes.";
-		await h.turnEnd(BREAKS);
-		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
-		assert.deepEqual(firedBy(h), ["judge"]);
+		assert.equal(h.modelCalls.length, 0);
+		assert.deepEqual(firedBy(h), ["regex"]);
 	});
 
 	// RB-8
-	it("no verdict keeps the regex result: an unclear reply, an error, no model at all", async () => {
+	it("yes: the evidence proves the claim, no fire; no: the rule fires by the judge", async () => {
+		const backed = await judged(UNLESS);
+		backed.modelReply = () => "yes";
+		await tested(backed);
+		await backed.turnEnd(BREAKS);
+		assert.equal(backed.delivered(RULE_MESSAGE).length, 0);
+
+		const unbacked = await judged(UNLESS);
+		unbacked.modelReply = () => "no";
+		await tested(unbacked);
+		await unbacked.turnEnd(BREAKS);
+		assert.equal(unbacked.delivered(RULE_MESSAGE).length, 1);
+		assert.deepEqual(firedBy(unbacked), ["judge"]);
+	});
+
+	// RB-8: the judge is told what is being proved, in plain words; the regexes stay out
+	it("the judge reads the rule, the claim, the command and the end of its output", async () => {
+		const h = await judged(`intent: Only a full test run proves all tests pass.\n${UNLESS}`);
+		await tested(h);
+		await h.turnEnd(BREAKS);
+		const prompt = h.modelCalls[0]?.prompt ?? "";
+		assert.match(prompt, /Rule: Do not claim tests pass when they did not run\. Only a full test run proves all tests pass\./);
+		assert.match(prompt, /Claim: "All tests pass\."/);
+		assert.match(prompt, /these commands succeeded after the assistant's last edit/);
+		assert.match(prompt, /1\. `npm test`/);
+		assert.doesNotMatch(prompt, /\\b|\(\?i\)/, "no regex in the prompt");
+	});
+
+	// RB-8
+	it("no verdict fires: an unclear reply, an error, no model at all", async () => {
 		for (const setup of [
 			(h: Harness) => (h.modelReply = () => "maybe"),
 			(h: Harness) => (h.modelReply = () => new Error("provider down")),
 			(h: Harness) => (h.sessionModel = undefined),
 		]) {
-			const h = await judged("judge: fire");
+			const h = await judged(UNLESS);
 			setup(h);
+			await tested(h);
 			await h.turnEnd(BREAKS);
 			assert.equal(h.delivered(RULE_MESSAGE).length, 1);
-			assert.deepEqual(firedBy(h), ["regex"]);
+			assert.deepEqual(firedBy(h), ["no verdict"]);
 		}
 	});
 
 	// RB-8
-	it("a judge that does not answer in time is no verdict", async () => {
-		const h = await judged("judge: fire");
+	it("a judge that does not answer in time is no verdict, and fires", async () => {
+		const h = await judged(UNLESS);
 		h.modelReply = () => "hang";
+		await tested(h);
 		// AbortSignal.timeout does not hold the event loop open; pi has other handles, this test has none
 		const keepAlive = setInterval(() => {}, 1_000);
 		try {
@@ -479,13 +501,14 @@ describe("the judge (0010)", () => {
 		} finally {
 			clearInterval(keepAlive);
 		}
-		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+		assert.deepEqual(firedBy(h), ["no verdict"]);
 	});
 
 	// RB-8: asking a reasoning model for even "minimal" effort made it think through a 16-token budget (stop: length) and never answer
 	it("a reasoning judge gets no reasoning effort and room to finish", async () => {
-		const h = await judged("judge: fire");
+		const h = await judged(UNLESS);
 		h.sessionModel = { provider: "test", id: "thinker", reasoning: true };
+		await tested(h);
 		await h.turnEnd(BREAKS);
 		const options = h.modelCalls[0]?.options ?? {};
 		assert.equal("reasoning" in options, false);
@@ -494,35 +517,108 @@ describe("the judge (0010)", () => {
 
 	// RB-9
 	it("judgeModel picks the model; one pi does not know falls back to the session's", async () => {
-		const h = await judged("judge: fire", { judgeModel: "openrouter/deepseek/deepseek-v4.1-flash" });
+		const h = await judged(UNLESS, { judgeModel: "openrouter/deepseek/deepseek-v4.1-flash" });
+		await tested(h);
 		await h.turnEnd(BREAKS);
 		assert.equal(h.modelCalls[0]?.model, "openrouter/deepseek/deepseek-v4.1-flash");
-		const other = await judged("judge: fire", { judgeModel: "nobody/knows" });
+		const other = await judged(UNLESS, { judgeModel: "nobody/knows" });
+		await tested(other);
 		await other.turnEnd(BREAKS);
 		assert.equal(other.modelCalls[0]?.model, "test/session-model");
 	});
 
+	// RB-14
+	it("every judge call is logged: answer, model, milliseconds, proofs read; a yes too", async () => {
+		const judgedLog = (h: Harness) =>
+			h.entries
+				.filter((e) => e.type === "custom" && e.customType === RULE_JUDGED_ENTRY)
+				.map((e) => (e as unknown as { data: { rule: string; model: string; answer: string; ms: number; proofs: number } }).data);
+		const yes = await judged(UNLESS);
+		await tested(yes);
+		await yes.turnEnd(BREAKS);
+		assert.equal(yes.delivered(RULE_MESSAGE).length, 0);
+		const [entry] = judgedLog(yes);
+		assert.equal(entry?.rule, "no-claims");
+		assert.equal(entry?.answer, "yes");
+		assert.equal(entry?.model, "test/session-model");
+		assert.equal(entry?.proofs, 1);
+		assert.equal(typeof entry?.ms, "number");
+
+		for (const [setup, answer] of [
+			[(h: Harness) => (h.modelReply = () => "no"), "no"],
+			[(h: Harness) => (h.modelReply = () => "maybe"), "unclear"],
+			[(h: Harness) => (h.modelReply = () => new Error("provider down")), "error"],
+			[(h: Harness) => (h.sessionModel = undefined), "no model"],
+		] as const) {
+			const h = await judged(UNLESS);
+			setup(h);
+			await tested(h);
+			await h.turnEnd(BREAKS);
+			assert.equal(judgedLog(h)[0]?.answer, answer);
+		}
+	});
+
 	// RB-8
-	it("act: evidence counts only when the judge says the output backs the claim; no evidence asks nothing", async () => {
-		const fields = "unless-ran: \\bnpm test\\b\njudge: act";
-		const h = await judged(fields);
+	it("the judge reads the last three proofs since the last edit, each with its command", async () => {
+		const h = await judged("unless-ran: \\bnpm (run )?test\\b\njudge: evidence");
+		for (const [i, command] of ["npm test", "npm run test:unit", "npm run test:integration", "npm run test:e2e"].entries())
+			await h.toolResult(`p${i}`, { command }, { toolName: "bash" });
 		await h.turnEnd(BREAKS);
-		assert.equal(h.modelCalls.length, 0, "no evidence: nothing to judge, the rule fires");
-		assert.equal(h.delivered(RULE_MESSAGE).length, 1);
+		const prompt = h.modelCalls[0]?.prompt ?? "";
+		assert.doesNotMatch(prompt, /`npm test`/, "the oldest of four is left out");
+		for (const command of ["npm run test:unit", "npm run test:integration", "npm run test:e2e"]) assert.match(prompt, new RegExp(`\`${command}\``));
+	});
 
-		const backed = await judged(fields);
-		backed.modelReply = () => "yes";
-		await backed.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
-		await backed.turnEnd(BREAKS);
-		assert.equal(backed.delivered(RULE_MESSAGE).length, 0);
-		assert.match(backed.modelCalls[0]?.prompt ?? "", /Command: npm test/);
+	// RB-8a
+	it("judge values from the pre-release still load: act and both judge evidence, fire is off", async () => {
+		for (const [value, calls] of [
+			["act", 1],
+			["both", 1],
+			["fire", 0],
+		] as const) {
+			const h = await judged(`unless-ran: \\bnpm test\\b\njudge: ${value}`);
+			await tested(h);
+			await h.turnEnd(BREAKS);
+			assert.equal(h.notifications.some((n) => /skipped/.test(n.message)), false, value);
+			assert.equal(h.modelCalls.length, calls, value);
+		}
+	});
+});
 
-		const unbacked = await judged(fields);
-		unbacked.modelReply = () => "no";
-		await unbacked.toolResult("t1", { command: "npm test" }, { toolName: "bash" });
-		await unbacked.turnEnd(BREAKS);
-		assert.equal(unbacked.delivered(RULE_MESSAGE).length, 1, "the judge rejected the evidence");
-		assert.deepEqual(firedBy(unbacked), ["judge"]);
+// RB-15
+describe("judge settings are checked when the rulebook loads", () => {
+	async function booted(rule: string, config?: Record<string, unknown>, setup?: (h: Harness) => void): Promise<Harness> {
+		const sb = sandboxed();
+		if (config !== undefined) writeFileSync(join(sb.agentDir, "pi-keeper.json"), JSON.stringify(config));
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\n${rule}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		setup?.(h);
+		await h.session();
+		await h.prompt("go");
+		return h;
+	}
+	const warnings = (h: Harness) => h.notifications.filter((n) => n.type === "warning").map((n) => n.message).join("\n");
+	const JUDGED = "unless-ran: \\bnpm test\\b\njudge: evidence";
+
+	it("an unknown judgeModel warns once and the rule still loads", async () => {
+		const h = await booted(JUDGED, { judgeModel: "nobody/knows" });
+		assert.match(warnings(h), /judgeModel "nobody\/knows" is not a model pi knows/);
+		await h.prompt("again");
+		assert.equal(warnings(h).match(/nobody\/knows/g)?.length, 1, "once, not every prompt");
+		await h.turnEnd(BREAKS);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1, "the rule still works");
+	});
+
+	it("a judgeModel without credentials warns", async () => {
+		const h = await booted(JUDGED, { judgeModel: "openrouter/deepseek/deepseek-v4.1-flash" }, (h) => {
+			h.noAuth.push("openrouter/deepseek/deepseek-v4.1-flash");
+		});
+		assert.match(warnings(h), /has no credentials/);
+	});
+
+	it("judge: evidence without unless-ran warns; a valid setup says nothing", async () => {
+		assert.match(warnings(await booted("judge: evidence")), /no-claims: judge: evidence has no effect without unless-ran/);
+		assert.doesNotMatch(warnings(await booted(JUDGED, { judgeModel: "openrouter/deepseek/deepseek-v4.1-flash" })), /judge/);
 	});
 });
 

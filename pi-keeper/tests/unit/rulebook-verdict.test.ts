@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { aroundSentence, readVerdict, resolveJudgeModel } from "../../extensions/rulebook-verdict.ts";
+import { judgeWarnings, readVerdict, resolveJudgeModel } from "../../extensions/rulebook-verdict.ts";
 
 // RB-8
 test("a reply is a verdict only when it starts with yes or no", () => {
@@ -32,9 +32,22 @@ test("the judge model: the setting by provider/id or bare id; unset or unknown, 
 	assert.equal(resolveJudgeModel(ctx, "nobody/knows-this"), session, "not found: the session's model");
 });
 
-test("the judge sees the text around the sentence, capped", () => {
-	const text = `${"a ".repeat(2000)}All tests pass.${" b".repeat(2000)}`;
-	const around = aroundSentence(text, "All tests pass.");
-	assert.ok(around.includes("All tests pass."));
-	assert.ok(around.length < 1300);
+// RB-15
+test("judge settings are checked: an unknown model, a model without credentials, a judge that is never asked", () => {
+	const flash = { provider: "openrouter", id: "deepseek/deepseek-v4.1-flash" };
+	const locked = { provider: "acme", id: "no-key" };
+	const ctx = {
+		model: { provider: "test", id: "session-model" },
+		modelRegistry: {
+			getAll: () => [flash, locked],
+			find: (provider: string, id: string) => [flash, locked].find((m) => m.provider === provider && m.id === id),
+			hasConfiguredAuth: (m: { id: string }) => m.id !== "no-key",
+		},
+	} as unknown as ExtensionContext;
+	const judged = { name: "claims", judge: "evidence" as const, unlessRan: /npm test/ };
+	assert.deepEqual(judgeWarnings([judged], ctx, "openrouter/deepseek/deepseek-v4.1-flash"), []);
+	assert.match(judgeWarnings([judged], ctx, "nobody/knows").join("\n"), /judgeModel "nobody\/knows" is not a model pi knows/);
+	assert.match(judgeWarnings([judged], ctx, "acme/no-key").join("\n"), /judgeModel "acme\/no-key" has no credentials/);
+	assert.match(judgeWarnings([{ name: "lonely", judge: "evidence" }], ctx, undefined).join("\n"), /lonely: judge: evidence has no effect without unless-ran/);
+	assert.deepEqual(judgeWarnings([{ name: "plain", judge: "off" }], ctx, "nobody/knows"), [], "no judged rule: the setting is not checked");
 });

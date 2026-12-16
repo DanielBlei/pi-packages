@@ -180,6 +180,7 @@ export default function keeperExtension(
 		reviewKey: undefined,
 		ignoredKey: undefined,
 		warnedKey: undefined,
+		judgeWarnedKey: undefined,
 		approved: new Map<string, string>(),
 		runFires: 0,
 	};
@@ -259,7 +260,11 @@ export default function keeperExtension(
 		whileWaiting: (...args) => whileWaiting(...args),
 	});
 
-	const { syncRulebook, reviewRules } = createRulebookReview({ rulebookState, whileWaiting: (...args) => whileWaiting(...args) });
+	const { syncRulebook, reviewRules } = createRulebookReview({
+		rulebookState,
+		whileWaiting: (...args) => whileWaiting(...args),
+		judgeModel: () => settingsState.config.judgeModel,
+	});
 
 	const {
 		sharedRules,

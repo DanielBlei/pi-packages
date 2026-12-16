@@ -33,7 +33,7 @@ policed**; the card needs a TUI. The rules behind all of this are
 | Re-arm after compaction | `firedInContext` in `extensions/rulebook.ts` | the rules whose correction is at or after the latest compaction's first kept entry |
 | Evidence and edits | `extensions/rulebook-evidence.ts`, recorded at `tool_result` as `pi-keeper-ran` | `provesClaim` (the match starts the command and decides the exit code), `bashEdits`, `evidenceSince` |
 | Outcomes | `agent_settled` in `extensions/keeper/session-events.ts` | one `pi-keeper-rule-outcome` per fire: `acted`, `no action`, `replied`, `no chance`, `aborted`; `acted` counted in `rule-fires.json` |
-| The judge | `extensions/rulebook-verdict.ts`, `prompts/judge-fire.md`, `prompts/judge-act.md` | one yes/no request after a match; `judgeModel` in `pi-keeper.json`, else the session's model |
+| The evidence judge | `extensions/rulebook-verdict.ts`, `prompts/judge-evidence.md` | one yes/no request, only when a claim matched and a test passed after the last edit: does it prove the claim? `judgeModel` in `pi-keeper.json`, else the session's model |
 
 ## Debugging the 0.2.3 fields
 
@@ -42,12 +42,15 @@ policed**; the card needs a TUI. The rules behind all of this are
 | An `unless-ran` rule fires although the tests ran | Grep the session's `pi-keeper-ran` entries: the test must come after the last `"edit":true`, have `"ok":true`, and its pattern must match from the start of one command that decides the exit code (`npm test \| tail` does not). |
 | An `unless-ran` rule never fires | A matching command succeeded after the last edit, maybe in an earlier prompt: that is by design. A bash write other than a redirect or `sed -i` (`cp`, a script) is not an edit. |
 | `except` does not silence a sentence | It is tested on the matched sentence only; a sentence ends at `.`/`!`/`?` before whitespace and at a line break, so "e.g. " splits one. |
-| The judge seems to do nothing | Look for `pi-keeper-rule-cleared` (the judge said no) and `"by":"judge"` on the fired record. `"by":"regex"` after a judged rule means no verdict: no model, a timeout, an error or an unclear reply. |
+| The judge seems to do nothing | It is asked only when a claim matched **and** a matching test passed after the last edit; without evidence the regex fires on its own. On the fired record, `"by":"judge"` is its "no", `"by":"no verdict"` means it could not answer (no model, a timeout, an error, an unclear reply) and the rule fired anyway. |
+| The judge times out or errors often | Each call is a `pi-keeper-rule-judged` entry with `answer` (`yes`, `no`, `timeout`, `error`, `unclear`, `no model`, `aborted`) and `ms`. Many `timeout` near 10 000 ms: a slow model; pick a faster `judgeModel`. `error`: credentials or provider. |
+| A judge warning at start | `judgeModel` is not a model pi knows (`/model` lists them; the judge uses the session's model), it has no credentials, or a rule has `judge: evidence` without `unless-ran` (the judge is never asked). Nothing is skipped. |
 | A plain rule fired twice in one session | A compaction dropped its correction (RB-2). That is the point; `refire: true` is the opt-in for firing on every match. |
 
 ```bash
 grep -h '"customType":"pi-keeper-ran"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
 grep -h '"customType":"pi-keeper-rule-outcome"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
+grep -h '"customType":"pi-keeper-rule-judged"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
 ```
 
 ## Fire counts

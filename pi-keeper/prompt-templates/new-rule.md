@@ -35,7 +35,7 @@ How to write it well:
 5. Add at least two `fires:` lines (sentences that must fire) and two `quiet:` lines (sentences that must not). pi-keeper checks them every time it loads the rule and skips a rule that breaks them.
 6. If my request says "from-last", take the sentence from your previous answer that this rule is about and make it the first `fires:` line, word for word.
 7. The body says what to do instead, in one or two short sentences. A forgiving body ("if you did run it, quote the line") is better than a stern one.
-8. Leave out `judge:` and `refire:` unless I ask for them (`judge: fire|act|both` asks a model to confirm, and needs `intent`; `refire: true` fires on every match instead of once).
+8. Leave out `judge:` and `refire:` unless I ask for them (`judge: evidence` has a model check that the command that ran really proves the claim; `refire: true` fires on every match instead of once).
 9. Before you save it, test `condition` and `except` with `node -e` against the `fires:` and `quiet:` sentences. Show me the results.
 
 Then write the file, tell me its full path, and say that `/rules` lists it. Do not edit other files.

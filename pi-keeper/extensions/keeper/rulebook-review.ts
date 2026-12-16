@@ -4,6 +4,7 @@ import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-ag
 import { basename } from "node:path";
 import { trustedHash, recordTrust } from "../project-rules/trust.ts";
 import { type LoadedRulebook, loadRulebook } from "../rulebook.ts";
+import { judgeWarnings } from "../rulebook-verdict.ts";
 import { countWork } from "../perf.ts";
 import { withDialogLock } from "../dialog-lock.ts";
 import { sanitizeForTerminal } from "../preview.ts";
@@ -12,11 +13,13 @@ import { attention } from "./pure.ts";
 import type { RulebookState } from "./state.ts";
 
 export interface RulebookReviewDeps {
-	rulebookState: Pick<RulebookState, "approved" | "warnedKey" | "reviewKey" | "ignoredKey">;
+	rulebookState: Pick<RulebookState, "approved" | "warnedKey" | "reviewKey" | "ignoredKey" | "judgeWarnedKey">;
+	/** The `judgeModel` setting, read when the rules are checked (RB-15). */
+	judgeModel: () => string | undefined;
 	whileWaiting: <T>(ctx: ExtensionContext, run: () => Promise<T>) => Promise<T>;
 }
 
-export function createRulebookReview({ rulebookState, whileWaiting }: RulebookReviewDeps) {
+export function createRulebookReview({ rulebookState, whileWaiting, judgeModel }: RulebookReviewDeps) {
 	/**
 	 * The rulebook for this session: two directory listings and one read per rule
 	 * file, so it is cheap enough to run per turn. Never opens a dialog, so it is
@@ -47,6 +50,13 @@ export function createRulebookReview({ rulebookState, whileWaiting }: RulebookRe
 			rulebookState.warnedKey = warned;
 			const lines = book.problems.map((p) => `${basename(p.file)}: ${p.problem}`);
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: skipped in the rulebook:\n${lines.join("\n")}`), "warning");
+		}
+		// RB-15: a judge that cannot work is a warning, once per distinct set of problems; the rules still load
+		const judge = judgeWarnings(book.rules, ctx, judgeModel());
+		const judgeKey = judge.join("|");
+		if (ctx.hasUI && judge.length > 0 && rulebookState.judgeWarnedKey !== judgeKey) {
+			rulebookState.judgeWarnedKey = judgeKey;
+			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: rulebook judge:\n${judge.join("\n")}`), "warning");
 		}
 		if (book.untrusted.length === 0 || rulebookState.reviewKey === key || rulebookState.ignoredKey === key || !ctx.hasUI) return;
 		const shown = book.untrusted.slice(0, 8).map((entry) => `  ${basename(entry.file)}`);

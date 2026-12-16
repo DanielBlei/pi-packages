@@ -10,7 +10,9 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
   - `except:` is a regex tested on the matched sentence only.
   - `unless-ran:` names a command that proves the claim. The rule stays quiet when that command succeeded after the last edit, even in an earlier prompt. The command must start the line and decide its exit code, so `npm test | tail` and `npm test || true` do not count.
   - `intent:` is the rule's purpose in plain English.
-  - `judge: off|fire|act|both` asks a model one yes/no question after a match. With no answer, the regex result stands.
+  - `judge: evidence` asks a model whether a test that passed after the last edit really proves the claim (`pytest tests/test_one.py` against "all tests pass"). It is asked only then, never on a match without evidence. A "no" fires the rule (`"by":"judge"`), and so does no answer at all (a 10 s timeout, an error, no model or an unclear reply; `"by":"no verdict"`). The judge reads the rule's description and intent, the claim, and the last three commands that passed the evidence check since the last edit, each with the end of its output; never the regexes.
+  - Every judge call is logged as a `pi-keeper-rule-judged` session entry (rule, model, answer, milliseconds, proofs read), a "yes" included, so a short timeout or a flaky model shows.
+  - At start, pi-keeper warns when `judgeModel` is not a model pi knows or has no credentials, and when a rule has `judge: evidence` without `unless-ran`. These are warnings: the rules still load.
   - `refire: true` fires on every match instead of once.
   - `fires:` / `quiet:` are example sentences, checked when the rule loads; a rule that breaks them is skipped.
 - `judgeModel` in `pi-keeper.json` (`"provider/model-id"`, any model pi knows) picks the judge's model. Without it, the judge uses the session's model.
@@ -25,7 +27,12 @@ The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/ad
 - A rule file's parse is cached by content, so its examples are checked once per change, not every turn.
 - `rulebook-check` reads each rule's own `fires:`/`quiet:` lines. `rulebook-fires` uses the runtime's matcher, `except` included.
 
-Existing rules match exactly as before: `condition` still runs on the whole tail of the answer.
+### Compatibility
+
+- A rule file from before 0.2.3 needs no change and fires exactly as before: `condition` still runs on the whole tail of the answer, and a rule with none of the new fields keeps firing once while its correction is in context.
+- Fire records from before 0.2.3 have no `sentence` or `by`; `/rules` and the card show them as before.
+- `rule-fires.json` from before 0.2.3 has no `acted` counts; it reads as zero acted, and the next fire keeps the file's counts.
+- Judge values from the 0.2.3 pre-release still load rather than being skipped: `judge: act` and `judge: both` read as `evidence`, `judge: fire` as `off` (the judge that confirmed every fire was removed). A `judge` without `intent` loads too: the judge reads `description`.
 
 ## 0.2.2 - 2026-12-09
 

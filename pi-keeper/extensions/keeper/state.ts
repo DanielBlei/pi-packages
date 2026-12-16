@@ -1,3 +1,4 @@
+import type { FireCause } from "../rulebook.ts";
 /** The mutable state of the extension. The objects are created in index.ts, never in a helper module. */
 
 import type { CommandRewriter } from "../rtk-rewrite.ts";
@@ -68,11 +69,13 @@ export interface RulebookState {
 	/** `unless-ran` rules fired in this run (RB-3): at most one fire per run. Reset by a user prompt. */
 	runFired: Set<string>;
 	/** Fires of this run waiting for their outcome (RB-6): settled at `agent_settled`. */
-	pending: Array<{ rule: string; kind: "user" | "project"; unlessRan?: RegExp; ranAt: number; turnsAfter: number; by: "regex" | "judge" }>;
+	pending: Array<{ rule: string; kind: "user" | "project"; unlessRan?: RegExp; ranAt: number; turnsAfter: number; by: FireCause }>;
 	/** Project rule files the user loaded or ignored this session (one key for the set), and whose problems were shown. */
 	reviewKey: string | undefined;
 	ignoredKey: string | undefined;
 	warnedKey: string | undefined;
+	/** The judge problems last shown (RB-15), so they are shown once per change. */
+	judgeWarnedKey: string | undefined;
 	/** Rulebook files the user loaded this session, by path → content hash: their trust when the store cannot be written. */
 	readonly approved: Map<string, string>;
 	/** Fires in this run that asked for a continuation (bounded by RULES_PER_RUN_CAP). */

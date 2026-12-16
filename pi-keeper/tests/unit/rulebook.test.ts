@@ -259,22 +259,29 @@ test("the new fields parse: intent, except, unless-ran, judge, refire, examples;
 	const full = ruleWith(
 		"full",
 		CLAIM,
-		`intent: Claims need proof.\nexcept: ${NEGATION}\nunless-ran: \\bnpm test\\b\njudge: both\nrefire: true\nfires: All 26 tests pass.\nquiet: Not all tests pass yet.`,
+		`intent: Claims need proof.\nexcept: ${NEGATION}\nunless-ran: \\bnpm test\\b\njudge: evidence\nrefire: true\nfires: All 26 tests pass.\nquiet: Not all tests pass yet.`,
 	);
 	assert.equal(full.intent, "Claims need proof.");
-	assert.equal(full.judge, "both");
+	assert.equal(full.judge, "evidence");
 	assert.equal(full.refire, true);
 	assert.equal(full.except?.test("not"), true);
 	assert.equal(full.unlessRan?.test("npm test"), true);
 	assert.deepEqual(full.examples, { fires: ["All 26 tests pass."], quiet: ["Not all tests pass yet."] });
 });
 
+// RB-7, RB-8a: a judge needs no intent (it reads the description), and pre-release values load
+test("judge: evidence needs no intent; act and both read as evidence, fire as off", () => {
+	assert.equal(ruleWith("bare", "x", "judge: evidence").judge, "evidence");
+	assert.equal(ruleWith("act", "x", "judge: act").judge, "evidence");
+	assert.equal(ruleWith("both", "x", "judge: Both").judge, "evidence");
+	assert.equal(ruleWith("fire", "x", "judge: fire").judge, "off");
+});
+
 test("a bad new field is a problem that names it", () => {
 	const cases: Array<[string, RegExp]> = [
 		["except: (", /`except:` does not compile/],
 		["unless-ran: [", /`unless-ran:` does not compile/],
-		["judge: sometimes", /`judge:` must be off, fire, act or both/],
-		["judge: fire", /`judge:` needs an `intent:`/], // RB-7
+		["judge: sometimes", /`judge:` must be off or evidence/],
 		["refire: yes", /`refire:` must be true or false/],
 		["fires: nothing like it", /does not fire on its own example: "nothing like it"/], // RB-10
 		["quiet: All tests pass.", /fires on its own quiet example: "All tests pass\."/], // RB-10

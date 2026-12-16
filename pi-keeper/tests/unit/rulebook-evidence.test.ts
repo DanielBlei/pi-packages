@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RAN_ENTRY, bashEdits, evidenceSince, provesClaim, ranFromBranch, type RanRecord } from "../../extensions/rulebook-evidence.ts";
+import { RAN_ENTRY, bashEdits, evidenceRecords, evidenceSince, provesClaim, ranFromBranch, type RanRecord } from "../../extensions/rulebook-evidence.ts";
 
 const TESTS = /\b(pytest|npm (run )?test|make (check|test))\b/;
 
@@ -69,4 +69,16 @@ test("ran records are read from the branch; bad payloads are ignored", () => {
 		{ command: "npm test", ok: true, edit: false },
 		{ ok: true, edit: true },
 	]);
+});
+
+// RB-8: the judge reads up to the last three proofs since the last edit, oldest first
+test("evidenceRecords: the proofs after the last edit, the last three, in order", () => {
+	const run = (command: string, ok = true): RanRecord => ({ command, ok, edit: false });
+	const edit: RanRecord = { ok: true, edit: true };
+	const records = [run("npm test"), edit, run("npm test -- a"), run("ls"), run("npm test -- b", false), run("npm test -- c"), run("npm test -- d"), run("npm test -- e")];
+	assert.deepEqual(
+		evidenceRecords(records, TESTS).map((record) => record.command),
+		["npm test -- c", "npm test -- d", "npm test -- e"],
+	);
+	assert.deepEqual(evidenceRecords([run("npm test"), edit], TESTS), [], "nothing after the edit");
 });
