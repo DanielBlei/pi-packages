@@ -77,7 +77,13 @@ function folder() {
 	mkdirSync(rules);
 	const file = join(rules, "claims.md");
 	writeFileSync(file, RULE);
-	return { dir, rules, file, rule: () => parsed(readFileSync(file, "utf8"), file), done: () => rmSync(dir, { recursive: true, force: true }) };
+	return {
+		dir,
+		rules,
+		file,
+		rule: () => parsed(readFileSync(file, "utf8"), file),
+		done: () => rmSync(dir, { recursive: true, force: true }),
+	};
 }
 
 test("editRuleFile writes the change and keeps the file's mode", () => {

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	parseModeShortcuts,
 	CONFIG_FILE,
 	DEFAULT_READ_ONLY_TOOLS,
 	effectiveCommandColors,
@@ -90,6 +91,7 @@ test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no 
 			modeInstructions: "message",
 			judgeModel: undefined,
 			ruleJudgeModels: {},
+			modeShortcuts: ["ctrl+shift+m", "alt+m"],
 			modeFlashSecs: 0,
 			modeStatus: true,
 			modeWorkingRow: false,
@@ -387,4 +389,23 @@ test("ruleJudgeModels: rule file to model; a bad entry is dropped with a warning
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("parseModeShortcuts: pi key ids, modifiers once, a plain key only for F1 to F12", () => {
+	assert.deepEqual(parseModeShortcuts("Ctrl+Shift+M, alt+m"), { keys: ["ctrl+shift+m", "alt+m"] });
+	assert.deepEqual(parseModeShortcuts("f6 super+pagedown ctrl++ alt+k alt+k"), { keys: ["f6", "super+pageDown", "ctrl++", "alt+k"] });
+	assert.deepEqual(parseModeShortcuts("default"), { keys: ["ctrl+shift+m", "alt+m"] });
+	for (const [typed, why] of [
+		["", /one or more keys/],
+		["m", /add ctrl, alt or super/],
+		["shift+tab", /add ctrl, alt or super/],
+		["ctrl+ctrl+m", /each once/],
+		["meta+m", /modifiers are/],
+		["ctrl+", /no key after/],
+		["ctrl+banana", /banana is not a key/],
+		["alt+a alt+b alt+c alt+d alt+e", /at most 4/],
+	] as const)
+		assert.match("problem" in parseModeShortcuts(typed) ? (parseModeShortcuts(typed) as { problem: string }).problem : "", why, typed);
+	assert.deepEqual(parseConfig('{"modeShortcuts": ["alt+k"]}').modeShortcuts, ["alt+k"]);
+	assert.ok(parseConfig('{"modeShortcuts": "alt+k"}').warnings.some((w) => /modeShortcuts must be a list/.test(w)));
 });

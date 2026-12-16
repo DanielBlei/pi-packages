@@ -10,6 +10,7 @@ plan`, or `/mode` (a selector; `/mode <name>` jumps), or `/plan
 with the kitty/CSI-u keyboard protocol (elsewhere it arrives as Enter —
 JetBrains IDE terminals among them). pi reserves Shift+Tab for thinking
 levels. A startup `[Extension issues]` warning means a key didn't register.
+Other keys: `/keeper` → **Mode shortcut** (below).
 A new session starts in `default`; the mode is restored per branch on
 resume.
 
@@ -1122,7 +1123,7 @@ shows an error and saves nothing until you fix or remove the file.
 
 The tabs are: **Settings**, with two headings — *Project approvals*
 (`project-command-approvals`, `project-read-approvals`, `project-exact-commands`) and
-*Dialog & mode line* (`command-colors`, `mode-flash`, `mode-status`, `mode-working-row`) — and
+*Dialog & mode line* (`command-colors`, `mode-flash`, `mode-status`, `mode-working-row`, `mode-shortcuts`) — and
 **Subagents** (`subagents-follow-auto`, `background-asks`, `background-auto-fallback`,
 `subagent-thinking`, `background-ask-popup`, `background-ask-timeout`). `readOnlyTools`
 and `modeInstructions` take lists and long strings, so you edit them in the file by hand.
@@ -1235,6 +1236,14 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
 
 - **Mode in the footer** (`mode-status`, file key `modeStatus`, default **on**): the mode in the
   footer status line. Turn it off to hide it; the mode still applies.
+
+- **Mode shortcut** (`mode-shortcuts`, file key `modeShortcuts`, default `ctrl+shift+m, alt+m`): the
+  keys that cycle the mode, typed comma-separated in pi's key names: `alt+k`, `ctrl+alt+p`, `f6`,
+  `super+pageDown`. A key needs ctrl, alt or super, except F1 to F12, so a letter, Enter or an arrow
+  stays the editor's. Up to four keys; `default` restores the pair. pi binds shortcuts when the
+  extension loads, so a change applies after `/reload` (the row says so until then). The plan review
+  and the other dialogs that answer the mode keys use the same keys. A key pi itself uses is skipped
+  with an `[Extension issues]` warning at start.
 
 Session grants (remembered commands, read directories, "all edits") stay in
 memory for the session and are never written to the project; foreground

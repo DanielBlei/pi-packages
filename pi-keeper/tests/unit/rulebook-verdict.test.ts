@@ -48,8 +48,15 @@ test("judge settings are checked: an unknown model, a model without credentials,
 	assert.deepEqual(judgeWarnings([judged], ctx, "openrouter/deepseek/deepseek-v4.1-flash"), []);
 	assert.match(judgeWarnings([judged], ctx, "nobody/knows").join("\n"), /judgeModel "nobody\/knows" is not a model pi knows/);
 	assert.match(judgeWarnings([judged], ctx, "acme/no-key").join("\n"), /judgeModel "acme\/no-key" has no credentials/);
-	assert.match(judgeWarnings([{ name: "lonely", file: "/rules/lonely.md", judge: "evidence" }], ctx, undefined).join("\n"), /lonely: judge: evidence has no effect without unless-ran/);
-	assert.deepEqual(judgeWarnings([{ name: "plain", file: "/rules/plain.md", judge: "off" }], ctx, "nobody/knows"), [], "no judged rule: the setting is not checked");
+	assert.match(
+		judgeWarnings([{ name: "lonely", file: "/rules/lonely.md", judge: "evidence" }], ctx, undefined).join("\n"),
+		/lonely: judge: evidence has no effect without unless-ran/,
+	);
+	assert.deepEqual(
+		judgeWarnings([{ name: "plain", file: "/rules/plain.md", judge: "off" }], ctx, "nobody/knows"),
+		[],
+		"no judged rule: the setting is not checked",
+	);
 });
 
 // RB-17
@@ -65,7 +72,10 @@ test("a rule's own judge model comes first; an own model pi does not know is no 
 			hasConfiguredAuth: (m: { id: string }) => m.id !== "qwen3:1.7b",
 		},
 	} as unknown as ExtensionContext;
-	const settings = { judgeModel: "openrouter/deepseek/deepseek-v4.1-flash", ruleJudgeModels: { "/r/own.md": "ollama/qwen3:1.7b", "/r/gone.md": "nobody/knows" } };
+	const settings = {
+		judgeModel: "openrouter/deepseek/deepseek-v4.1-flash",
+		ruleJudgeModels: { "/r/own.md": "ollama/qwen3:1.7b", "/r/gone.md": "nobody/knows" },
+	};
 	assert.equal(judgeModelFor(ctx, "/r/own.md", settings), local);
 	assert.equal(judgeModelFor(ctx, "/r/other.md", settings), flash, "no own entry: judgeModel");
 	assert.equal(judgeModelFor(ctx, "/r/other.md", { judgeModel: undefined, ruleJudgeModels: {} }), session, "then the session's model");
@@ -78,5 +88,9 @@ test("a rule's own judge model comes first; an own model pi does not know is no 
 	assert.match(lines, /own: its judge model "ollama\/qwen3:1.7b" has no credentials/);
 	assert.match(lines, /gone: its judge model "nobody\/knows" is not a model pi knows/);
 	assert.doesNotMatch(lines, /judgeModel "nobody\/global"/, "every judged rule has its own model: the global one is not used");
-	assert.deepEqual(judgeWarnings([off], ctx, undefined, settings.ruleJudgeModels), [], "an own model on a rule without a judge is not checked");
+	assert.deepEqual(
+		judgeWarnings([off], ctx, undefined, settings.ruleJudgeModels),
+		[],
+		"an own model on a rule without a judge is not checked",
+	);
 });

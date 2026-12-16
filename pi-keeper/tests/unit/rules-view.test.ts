@@ -53,7 +53,9 @@ test("rows: every rule first, then the files that need review or were skipped", 
 		}),
 	);
 	assert.deepEqual(
-		rows.map((row) => (row.kind === "rule" ? `${row.rule.name}:${row.fired}` : row.kind === "new" ? "new" : `${row.kind}:${row.file.split("/").pop()}`)),
+		rows.map((row) =>
+			row.kind === "rule" ? `${row.rule.name}:${row.fired}` : row.kind === "new" ? "new" : `${row.kind}:${row.file.split("/").pop()}`,
+		),
 		["no-claims:true", "no-scope:false", "untrusted:pending.md", "problem:broken.md"],
 	);
 });
@@ -210,7 +212,10 @@ test("with no rules the list says where they go and still offers New rule; every
 	const { component } = await openList(view());
 	for (const width of [10, 20, 80]) {
 		const lines = component.render(width);
-		assert.ok(lines.every((line) => strip(line).length <= width), `every line fits ${width}`);
+		assert.ok(
+			lines.every((line) => strip(line).length <= width),
+			`every line fits ${width}`,
+		);
 	}
 	const text = strip(component.render(200).join("\n"));
 	assert.match(text, /No rulebook rules yet/);

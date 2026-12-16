@@ -448,7 +448,7 @@ Two paths run constantly: a decision on every tool call, and a poll of the empty
 | `session_shutdown`, `mcp_servers_change` | Dispose registrations; stop the ask server (denying pending asks); drop cached MCP hints |
 | Tool `exit_plan_mode` | Plan approval (`defaultActive: false`; declared in every mode so the tool list never changes, denied by rule outside plan mode) |
 | Commands `/mode`, `/plan`, `/permissions`, `/rules`, `/keeper`, `/approvals` | Mode picker, plan file, rule management, the rulebook listing, settings (selector + `<setting> <value>`: on/off, a choice or a duration, persisted to the config file), open the waiting background asks (parent only) |
-| Shortcuts Alt+M, Ctrl+Shift+M | Cycle default → auto → plan |
+| Shortcuts Alt+M, Ctrl+Shift+M (`modeShortcuts`, `/keeper`) | Cycle default → auto → plan |
 | Flag `--enable-builtin-tools` | Bring back pi's grep/find/ls |
 
 ## State

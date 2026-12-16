@@ -18,6 +18,8 @@ import {
 	type PreviewTextColor,
 	CONFIG_FILE,
 	parseDuration,
+	parseModeShortcuts,
+	DEFAULT_MODE_SHORTCUTS,
 } from "../config.ts";
 import type { PanelSection, PanelItem, PanelResult } from "../settings-panel.ts";
 import { sanitizeForTerminal } from "../preview.ts";
@@ -50,6 +52,13 @@ export function createFlowSettings({
 	refreshStatus,
 	syncWorkingMessage,
 }: FlowSettingsDeps) {
+	// the keys registered when the extension loaded (keeper/shortcuts.ts): pi binds shortcuts once, so a change waits for /reload
+	const boundShortcuts = settingsState.config.modeShortcuts.join(", ");
+	function modeShortcutsNote(): string {
+		const now = settingsState.config.modeShortcuts.join(", ");
+		return now === boundShortcuts ? now : `${now} (after /reload; now ${boundShortcuts})`;
+	}
+
 	function modeFlashNote(): string {
 		const secs = settingsState.config.modeFlashSecs;
 		return secs <= 0 ? "off" : `${secs} s`;
@@ -315,6 +324,25 @@ export function createFlowSettings({
 				},
 			},
 			{
+				kind: "keys",
+				key: "mode-shortcuts",
+				presets: ["ctrl+shift+m, alt+m", "alt+k", "f6", "default"],
+				value: () => settingsState.config.modeShortcuts.join(", "),
+				name: () => "Mode shortcut",
+				label: () => `Mode shortcut: ${modeShortcutsNote()}`,
+				summary:
+					"The keys that cycle default → auto → plan, comma-separated: ctrl+shift+m, alt+m (the default), alt+k, f6. Use ctrl, alt or super with a key; F1 to F12 work alone. default restores the pair. Applies after /reload.",
+				set(value) {
+					const parsed = parseModeShortcuts(value);
+					if ("problem" in parsed) return parsed.problem;
+					const builtIn = parsed.keys.join(",") === DEFAULT_MODE_SHORTCUTS.join(",");
+					const problem = saveConfig(getAgentDir(), { modeShortcuts: builtIn ? null : parsed.keys });
+					if (problem !== undefined) return problem;
+					settingsState.config = { ...settingsState.config, modeShortcuts: parsed.keys };
+					return undefined;
+				},
+			},
+			{
 				kind: "choice",
 				key: "mode-flash",
 				choices: MODE_FLASH_CHOICES,
@@ -402,6 +430,12 @@ export function createFlowSettings({
 		}
 		const wanted = words[1];
 		const usage = (): void => ctx.ui.notify(sanitizeForTerminal(`Usage: /keeper ${setting.key} ${settingUsage(setting)}`), "error");
+		if (setting.kind === "keys") {
+			// "ctrl+shift+m, alt+m": the keys may be several words
+			if (wanted === undefined) return usage();
+			applyFlowSettingOutLoud(setting, words.slice(1).join(" "), ctx);
+			return;
+		}
 		if (words.length > 2 || (wanted === undefined && setting.kind !== "toggle")) return usage();
 		switch (setting.kind) {
 			case "toggle": {

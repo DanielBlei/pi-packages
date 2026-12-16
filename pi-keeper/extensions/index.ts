@@ -524,7 +524,12 @@ export default function keeperExtension(
 		setFlowSetting: (...args) => setFlowSetting(...args),
 	});
 
-	registerShortcuts({ pi, nextMode: (...args) => nextMode(...args), switchMode: (...args) => switchMode(...args) });
+	registerShortcuts({
+		pi,
+		keys: settingsState.config.modeShortcuts,
+		nextMode: (...args) => nextMode(...args),
+		switchMode: (...args) => switchMode(...args),
+	});
 
 	registerSessionEvents({
 		crossSession,

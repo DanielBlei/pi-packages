@@ -1,7 +1,7 @@
 /** Functions of the extension that need no session state. */
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { matchesKey, Key } from "@earendil-works/pi-tui";
+import { matchesKey, Key, type KeyId } from "@earendil-works/pi-tui";
 import { MODES } from "../modes/table.ts";
 import { verbatimKey } from "../rules/calls.ts";
 import { parseVerbatim, verbatimRuleFor } from "../project-rules/parse.ts";
@@ -70,8 +70,15 @@ export function secretCallLabel(key: string): { what: string; where: string } {
 	}
 }
 
+let modeKeys: readonly KeyId[] = [Key.ctrlShift("m"), Key.alt("m")];
+
+/** The keys bound to cycle the mode (keeper/shortcuts.ts sets them once at load, from `modeShortcuts`). */
+export function setModeShortcutKeys(keys: readonly string[]): void {
+	modeKeys = keys as readonly KeyId[];
+}
+
 /** The keys the mode shortcuts use, matched inside custom UI that replaces pi's editor. */
-export const isModeShortcut = (data: string): boolean => matchesKey(data, Key.alt("m")) || matchesKey(data, Key.ctrlShift("m"));
+export const isModeShortcut = (data: string): boolean => modeKeys.some((key) => matchesKey(data, key));
 
 export function deny(reason: string, terminate = false): ToolCallBlock {
 	return { block: true, reason, terminate };
