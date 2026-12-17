@@ -19,6 +19,8 @@ import { open, type FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
 import { commandOf, pathOf, type ToolCall } from "./rules/calls.ts";
 import { expandHome } from "./bash/paths.ts";
+import { editsOf, normalizeToLF, type Edit } from "./rulebook/edit-shape.ts";
+export { editsOf, type Edit };
 
 /** Commands longer than this are cut in the dialog title (see describe). */
 export const DESCRIBE_COMMAND_LIMIT = 300;
@@ -40,11 +42,6 @@ export type Preview =
 	| { kind: "diff"; diff: string; summary: string }
 	/** `lang` is the highlighter language of the text (`bash` for bash, `powershell`), when it is a command. */
 	| { kind: "text"; text: string; lang?: string };
-
-interface Edit {
-	oldText: string;
-	newText: string;
-}
 
 /** Preview for a tool call, or undefined when there is nothing to show. */
 export async function previewFor(call: ToolCall, cwd: string): Promise<Preview | undefined> {
@@ -168,33 +165,6 @@ export function boundedDiff(oldText: string, newText: string): { diff: string; n
 	return { diff: shown.join("\n"), note: `diff too large: −${removed} +${added} lines, showing the new text` };
 }
 
-/**
- * Edits of an edit call, in every shape pi's edit tool accepts: an
- * `edits` array, `edits` as a JSON string, a single edit object, or
- * legacy top-level `oldText`/`newText`.
- */
-export function editsOf(input: unknown): Edit[] | undefined {
-	if (input === null || typeof input !== "object") return undefined;
-	const args = input as { edits?: unknown; oldText?: unknown; newText?: unknown };
-	let raw: unknown = args.edits;
-	if (typeof raw === "string") {
-		try {
-			raw = JSON.parse(raw);
-		} catch {
-			return undefined;
-		}
-	}
-	const list: unknown[] = Array.isArray(raw) ? [...raw] : isEdit(raw) ? [raw] : [];
-	if (typeof args.oldText === "string" && typeof args.newText === "string") list.push({ oldText: args.oldText, newText: args.newText });
-	if (!list.every(isEdit)) return undefined;
-	return list.map((e) => ({ oldText: normalizeToLF(e.oldText), newText: normalizeToLF(e.newText) }));
-}
-
-function isEdit(value: unknown): value is Edit {
-	const edit = value as Partial<Edit> | null | undefined;
-	return typeof edit?.oldText === "string" && typeof edit.newText === "string";
-}
-
 type TextFile = { kind: "missing" } | { kind: "tooLarge"; bytes: number } | { kind: "text"; raw: string; text: string };
 
 /**
@@ -217,10 +187,6 @@ async function readTextFile(path: string): Promise<TextFile> {
 	} finally {
 		await handle?.close().catch(() => undefined);
 	}
-}
-
-function normalizeToLF(text: string): string {
-	return text.replace(/\r\n?/g, "\n");
 }
 
 function countChanges(diff: string): string {

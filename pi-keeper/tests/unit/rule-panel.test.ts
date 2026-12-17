@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyRuleChange, changeMatchPrompt, modelChoices, ruleValue, type RuleChangeEffects } from "../../extensions/keeper/rule-panel.ts";
 import { parseConfig } from "../../extensions/config.ts";
-import { parseRuleFile, type RulebookRule } from "../../extensions/rulebook.ts";
+import { parseRuleFile, type RulebookRule } from "../../extensions/rulebook/rulebook.ts";
 
 const TEXT = "---\ndescription: Claims need proof.\ncondition: (?i)\\ball tests pass\\b\n---\nRun them.\n";
 

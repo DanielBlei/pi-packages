@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_OUTCOME_ENTRY } from "../extensions/rulebook.ts";
+import { RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_OUTCOME_ENTRY } from "../extensions/rulebook/rulebook.ts";
 import { applyUpdate, emptyStats, statsLines, type RuleStats } from "../extensions/rulebook/stats.ts";
 
 const args = process.argv.slice(2);

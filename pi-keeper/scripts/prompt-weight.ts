@@ -10,7 +10,7 @@
 
 import { DEFAULT_READ_ONLY_TOOLS } from "../extensions/config.ts";
 import { estimateTokens } from "../extensions/prompt-blocks.ts";
-import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../extensions/rulebook.ts";
+import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../extensions/rulebook/rulebook.ts";
 import { makeSandbox, piKeeperSection, restoreBell, startPi, type Harness } from "../tests/mocks/pi.ts";
 
 const MODES = ["default", "auto", "plan"] as const;

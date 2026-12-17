@@ -14,9 +14,9 @@
 
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import { sha256 } from "./project-rules/files.ts";
+import { sha256 } from "../project-rules/files.ts";
 import { parseRuleFile, type RulebookRule } from "./rulebook.ts";
-import { writeFileAtomic } from "./secure-file.ts";
+import { writeFileAtomic } from "../secure-file.ts";
 
 /** The fields `/rules` changes, in panel order. */
 export const RULE_EDIT_KEYS = ["enabled", "judge", "refire", "description", "intent"] as const;

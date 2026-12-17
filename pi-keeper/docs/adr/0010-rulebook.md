@@ -6,7 +6,7 @@
   cannot tell a claim backed by a test run from an empty one. Negations needed
   lookbehinds that were hard to read and write. Nothing showed whether a fire
   changed what the model did next. A rule fires on the main session's finished
-  answer and sends one hidden correction (`extensions/rulebook.ts`).
+  answer and sends one hidden correction (`extensions/rulebook/rulebook.ts`).
 
 ## Decision
 
@@ -112,15 +112,18 @@ that you did not run it.
 
 ## Toward its own package
 
-The rulebook is no longer about permissions: it has its own events, files, judge, panel and statistics, and it would work without modes. Splitting it into its own package (working name `pi-rulebook`) is a likely next step. New rulebook code goes under `extensions/rulebook/`, and these are the ties to the rest of pi-keeper a split must cut or replace:
+The rulebook is no longer about permissions: it has its own events, files, judge, panel and statistics, and it would work without modes. The rulebook engine is a module of its own (`extensions/rulebook/session-events.ts`, registered by `registerRulebookEvents` between the probe and the permission events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that and the registration order. The remaining ties to the rest of pi-keeper, which a split must cut or replace:
 
-- `turn_end`, `tool_result`, `agent_settled`, `before_agent_start`, `session_*` handlers in `keeper/session-events.ts`; the rulebook part would move to the new package's own handlers.
-- `RulebookState` in `keeper/state.ts`.
-- `judgeModel` and `ruleJudgeModels` in `pi-keeper.json` (`config.ts`); the new package would read its own config file.
+- `syncRulebook` stays the keeper's closure (`keeper/rulebook-review.ts`, `createRulebookReview`), injected into the engine; the `/rules` command and the panel use it too. The new package needs its own rulebook reader.
+- `RulebookState` lives in `extensions/rulebook/state.ts`; the keeper constructs the object and passes it to both the engine and the panel.
+- The rulebook's prompts (`rule-warning.md`, `judge-evidence.md`) are loaded by `extensions/rulebook/prompts.ts`, mirroring `modes/prompts.ts`. The new package would ship its own loader.
+- `judgeModel` and `ruleJudgeModels` in `pi-keeper.json` (`config.ts`); the new package would read its own config file. The engine reads the live config through a getter, so a reload is honoured.
 - The project trust store (`project-rules/trust.ts`) and the review dialog (`keeper/rulebook-review.ts`). A project rule must stay behind a review, so the new package needs its own store or a shared one.
 - The dialog lock (`dialog-lock.ts`) and the settings panel (`settings-panel.ts`); both are generic and could be copied or shared.
-- The regex check in the approval dialog (RB-26) is the one place a permission dialog shows rulebook output. Without pi-keeper the check would only reach the model and the card.
-- Evidence (`rulebook-evidence.ts`) reads bash commands; it uses no permission code.
+- The regex check in the approval dialog (RB-26) is the one place a permission dialog shows rulebook output. Without pi-keeper the check would only reach the model and the card; `keeper/ask.ts` would call the new package for it.
+- Evidence (`rulebook/evidence.ts`) reads bash commands through the permission parser (`bash/lexer.ts`, `launchedCommand`, `lexLine`); a split must move or copy that parser.
+- Shared helpers in `project-rules/files.ts` (`findProjectRoot`, `sha256`) used by rulebook and permission project rules; a split needs its own or a shared home.
+- Type-only imports of `ChildMode` (`modes/prompts.ts`) and `KeeperConfig` (`config.ts`) in the engine module; they would become the new package's own types.
 
 ## Alternatives
 

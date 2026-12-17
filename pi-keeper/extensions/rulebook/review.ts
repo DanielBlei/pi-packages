@@ -5,8 +5,8 @@
  * regex check (RB-25) shows what starts and stops firing.
  */
 
-import type { RulebookRule } from "../rulebook.ts";
-import { fenced } from "../rulebook-verdict.ts";
+import type { RulebookRule } from "./rulebook.ts";
+import { fenced } from "./verdict.ts";
 import { statsLines, type RuleStats } from "./stats.ts";
 
 export function reviewPrompt(rule: RulebookRule, stats: RuleStats | undefined): string {

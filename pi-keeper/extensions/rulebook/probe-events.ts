@@ -11,9 +11,9 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { editsOf } from "../preview.ts";
+import { editsOf } from "./edit-shape.ts";
 import { findProjectRoot } from "../project-rules/files.ts";
-import { RULE_DIR, userRuleDir } from "../rulebook.ts";
+import { RULE_DIR, userRuleDir } from "./rulebook.ts";
 import { PROBE_SHOWN_TO_MODEL, probeLines, recentAnswers, ruleFileKind, textAfter, type ProbeResult } from "./probe.ts";
 
 /** `customType` of the card after a rule file was written (RB-26). */

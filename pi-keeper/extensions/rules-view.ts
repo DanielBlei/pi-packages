@@ -16,7 +16,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import { withDialogLock } from "./dialog-lock.ts";
-import type { RulebookRule } from "./rulebook.ts";
+import type { RulebookRule } from "./rulebook/rulebook.ts";
 import { sanitizeForTerminal } from "./preview.ts";
 
 /** The part of pi's theme this view uses; a fake object is enough to test it. */

@@ -35,13 +35,3 @@ export const CHILD_PROMPTS: Record<ChildMode, string> = {
  */
 export const CONTRACT = loadPrompt("contract.md");
 
-/**
- * The text injected when a rulebook rule fires (prompts/rule-warning.md): what
- * happened, what to do next, then the rule's name, description and body
- * (rulebook.ts fills in the `{{name}}`, `{{description}}` and `{{body}}` slots).
- * It is never part of the prompt or of the mode message — only a hidden message,
- * only on a fire — so it costs nothing on a run where no rule matches.
- */
-export const RULE_WARNING = loadPrompt("rule-warning.md");
-/** The rulebook's evidence judge (docs/adr/0010, RB-8): whether the command that ran proves a claim. */
-export const JUDGE_EVIDENCE = loadPrompt("judge-evidence.md");

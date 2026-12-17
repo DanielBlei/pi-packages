@@ -12,7 +12,7 @@
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { JUDGE_EVIDENCE } from "./modes/prompts.ts";
+import { JUDGE_EVIDENCE } from "./prompts.ts";
 
 export const JUDGE_TIMEOUT_MS = 10_000;
 /** A yes/no answer; room for a model that opens with a word or two. */

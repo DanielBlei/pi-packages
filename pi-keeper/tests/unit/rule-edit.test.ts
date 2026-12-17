@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { editRuleFile, setRuleField, valueProblem } from "../../extensions/rule-edit.ts";
+import { editRuleFile, setRuleField, valueProblem } from "../../extensions/rulebook/edit.ts";
 import { writeFileAtomic } from "../../extensions/secure-file.ts";
 import { sha256 } from "../../extensions/project-rules/files.ts";
-import { loadRulebook, parseRuleFile, findRuleMatches, type RulebookRule } from "../../extensions/rulebook.ts";
+import { loadRulebook, parseRuleFile, findRuleMatches, type RulebookRule } from "../../extensions/rulebook/rulebook.ts";
 
 const RULE = [
 	"---",

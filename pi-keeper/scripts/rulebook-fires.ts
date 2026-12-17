@@ -17,7 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { loadRulebook, ruleSentence } from "../extensions/rulebook.ts";
+import { loadRulebook, ruleSentence } from "../extensions/rulebook/rulebook.ts";
 
 const args = process.argv.slice(2);
 const dirArg = args.indexOf("--dir");

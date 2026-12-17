@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The rulebook engine is now its own module: `extensions/rulebook/session-events.ts` (`registerRulebookEvents`, called between the probe and the permission session events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that boundary and the registration order. No behavior change: same fires, same outcomes, same dialogs, in the same order.
+
 ## 0.2.3 - 2026-12-16
 
 The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/adr/0010-rulebook.md)).

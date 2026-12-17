@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantMessage, KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
-import { RULE_EDITED_ENTRY, RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook.ts";
+import { RULE_EDITED_ENTRY, RULE_FIRED_ENTRY, RULE_JUDGED_ENTRY, RULE_MESSAGE, RULE_OUTCOME_ENTRY } from "../../extensions/rulebook/rulebook.ts";
 import { sha256 } from "../../extensions/project-rules/files.ts";
 
 after(() => restoreBell());

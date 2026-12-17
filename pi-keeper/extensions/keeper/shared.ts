@@ -39,27 +39,6 @@ export function patternText(p: Pattern): string {
 	return p.exact ? `${p.tokens.join(" ")} (exact)` : `${p.tokens.join(" ")} *`;
 }
 
-/**
- * The text blocks of an assistant message, joined. pi exposes no extractor, so
- * this is the one place a `turn_end` payload turns into the text the rulebook
- * matches; anything that is not an assistant message yields "".
- */
-export function assistantText(message: unknown): string {
-	const content =
-		(message as { role?: unknown; content?: unknown }).role === "assistant" ? (message as { content?: unknown }).content : undefined;
-	if (!Array.isArray(content)) return "";
-	return content
-		.filter(
-			(block): block is { type: "text"; text: string } =>
-				typeof block === "object" &&
-				block !== null &&
-				(block as { type?: unknown }).type === "text" &&
-				typeof (block as { text?: unknown }).text === "string",
-		)
-		.map((block) => block.text)
-		.join("\n")
-		.trim();
-}
 
 /** A project rules file as last read, with the permissions it yields. */
 export interface ProjectState {

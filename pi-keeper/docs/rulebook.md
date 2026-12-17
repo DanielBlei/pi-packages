@@ -9,16 +9,16 @@ text catalogue; this file is the operator's view.
 
 | Piece | File | Job |
 |---|---|---|
-| The example rule and `/new-rule` | `ensureUserRuleDir` and `EXAMPLE_RULE` in `extensions/rulebook.ts` (from session start and `/rules`); `prompt-templates/new-rule.md` | one `example-rule.md` in the user folder, once (`.example-seeded` marker); the template has the model write a rule file and test its regex |
-| Rules: parse, discover, match, render, records | `extensions/rulebook.ts` | pi-free, unit-tested; `parseRuleFile`, `loadRulebook`, `matchRules`, `correctionText`, `firedFromBranch` |
+| The example rule and `/new-rule` | `ensureUserRuleDir` and `EXAMPLE_RULE` in `extensions/rulebook/rulebook.ts` (from session start and `/rules`); `prompt-templates/new-rule.md` | one `example-rule.md` in the user folder, once (`.example-seeded` marker); the template has the model write a rule file and test its regex |
+| Rules: parse, discover, match, render, records | `extensions/rulebook/rulebook.ts` | pi-free, unit-tested; `parseRuleFile`, `loadRulebook`, `matchRules`, `correctionText`, `firedFromBranch` |
 | The correction text | `prompts/rule-warning.md` (`RULE_WARNING`) | one header, `{{rules}}` slot |
-| The fire path | `extensions/keeper/session-events.ts`, `pi.on("turn_end")` | one hidden `pi-keeper-rule` message + one `pi-keeper-rule-fired` entry per rule; `continue` only when the turn had no tool results, at most `RULES_PER_RUN_CAP` per run |
+| The fire path | `extensions/rulebook/session-events.ts`, `pi.on("turn_end")` | one hidden `pi-keeper-rule` message + one `pi-keeper-rule-fired` entry per rule; `continue` only when the turn had no tool results, at most `RULES_PER_RUN_CAP` per run |
 | The card | `extensions/keeper/renderers.ts`, `pi.registerEntryRenderer` | `⚠ rule fired: <name> — <description>`; TUI only |
 | The view | `extensions/rules-view.ts` | `/rules` in theme colors, `Enter` hands a rule or "New rule" back; `rulesText` for no-TUI |
 | What rules did | `extensions/rulebook/stats.ts`, `scripts/rulebook-report.ts` | `rule-stats.json` (fires by cause and model, outcomes, judge answers and times, last ten fires); the Stats tab; the report reads the sessions |
 | The regex check | `extensions/rulebook/probe.ts`, `extensions/rulebook/probe-events.ts` | old vs new rule on recent answers, in the edit dialog, the edit's result and a `pi-keeper-rule-probed` card |
 | Review… | `extensions/rulebook/review.ts` | the request with the rule's figures and last fires |
-| One rule's settings | `extensions/keeper/rule-panel.ts`, `extensions/rule-edit.ts`, `extensions/settings-panel.ts` | the panel (Settings / Rule tabs); `setRuleField` rewrites one frontmatter line, `editRuleFile` checks the file and writes it; the judge model goes to `ruleJudgeModels` in `pi-keeper.json` |
+| One rule's settings | `extensions/keeper/rule-panel.ts`, `extensions/rulebook/edit.ts`, `extensions/settings-panel.ts` | the panel (Settings / Rule tabs); `setRuleField` rewrites one frontmatter line, `editRuleFile` checks the file and writes it; the judge model goes to `ruleJudgeModels` in `pi-keeper.json` |
 | Trust gate for project files | `project-rules/` (`trustedHash`, `recordTrust`) + `reviewRules` in `keeper/rulebook-review.ts` | one review per changed file set |
 | Tools | `scripts/rulebook-check.ts`, `scripts/rulebook-fires.ts` | intent check and corpus estimate |
 
@@ -33,11 +33,11 @@ policed**; the card needs a TUI. The rules behind all of this are
 
 | Piece (0.2.3) | File | Job |
 |---|---|---|
-| Sentence matching, `except`, the parse cache | `findRuleMatches` / `ruleSentence` in `extensions/rulebook.ts` | `condition` on the tail, each match grown to its sentence, `except` on that sentence; one parse per file content |
-| Re-arm after compaction | `firedInContext` in `extensions/rulebook.ts` | the rules whose correction is at or after the latest compaction's first kept entry |
-| Evidence and edits | `extensions/rulebook-evidence.ts`, recorded at `tool_result` as `pi-keeper-ran` | `provesClaim` (the match starts the command and decides the exit code), `bashEdits`, `evidenceSince` |
-| Outcomes | `agent_settled` in `extensions/keeper/session-events.ts` | one `pi-keeper-rule-outcome` per fire: `acted`, `no action`, `replied`, `no chance`, `aborted`; `acted` counted in `rule-fires.json` |
-| The evidence judge | `extensions/rulebook-verdict.ts`, `prompts/judge-evidence.md` | one yes/no request, only when a claim matched and a test passed after the last edit: does it prove the claim? `judgeModel` in `pi-keeper.json`, else the session's model |
+| Sentence matching, `except`, the parse cache | `findRuleMatches` / `ruleSentence` in `extensions/rulebook/rulebook.ts` | `condition` on the tail, each match grown to its sentence, `except` on that sentence; one parse per file content |
+| Re-arm after compaction | `firedInContext` in `extensions/rulebook/rulebook.ts` | the rules whose correction is at or after the latest compaction's first kept entry |
+| Evidence and edits | `extensions/rulebook/evidence.ts`, recorded at `tool_result` as `pi-keeper-ran` | `provesClaim` (the match starts the command and decides the exit code), `bashEdits`, `evidenceSince` |
+| Outcomes | `agent_settled` in `extensions/rulebook/session-events.ts` | one `pi-keeper-rule-outcome` per fire: `acted`, `no action`, `replied`, `no chance`, `aborted`; `acted` counted in `rule-fires.json` |
+| The evidence judge | `extensions/rulebook/verdict.ts`, `prompts/judge-evidence.md` | one yes/no request, only when a claim matched and a test passed after the last edit: does it prove the claim? `judgeModel` in `pi-keeper.json`, else the session's model |
 
 ## Debugging the 0.2.3 fields
 
@@ -67,7 +67,7 @@ npm run rulebook-report -- --rule <name>
 
 ## Fire counts
 
-`/rules` shows a lifetime count next to each rule, for example `12 fires · fired this session`, `12 fires` or `not fired yet`. A user rule shows its count across all projects. A project rule shows the count for this project only. The counts live in `<agent dir>/pi-keeper/rule-fires.json` (file mode 0600, keyed by the sha256 of the project root, written atomically by `extensions/rule-fires.ts`). A fire adds one; a resume, fork or branch switch adds nothing. A count that cannot be saved is skipped and never stops the fire.
+`/rules` shows a lifetime count next to each rule, for example `12 fires · fired this session`, `12 fires` or `not fired yet`. A user rule shows its count across all projects. A project rule shows the count for this project only. The counts live in `<agent dir>/pi-keeper/rule-fires.json` (file mode 0600, keyed by the sha256 of the project root, written atomically by `extensions/rulebook/fires.ts`). A fire adds one; a resume, fork or branch switch adds nothing. A count that cannot be saved is skipped and never stops the fire.
 
 ## Debugging: it does not fire
 

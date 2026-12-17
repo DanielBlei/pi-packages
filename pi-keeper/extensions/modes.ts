@@ -19,7 +19,7 @@ export {
 	BUILTIN_TOOLS_FLAG,
 } from "./modes/tool-names.ts";
 export { RTK_SEARCH_HINT, BUILTIN_SEARCH_HINT, rtkOnPath, RTK_INSTALLED, searchHint } from "./modes/hints.ts";
-export { CHILD_PROMPTS, CONTRACT, RULE_WARNING, type ChildMode } from "./modes/prompts.ts";
+export { CHILD_PROMPTS, CONTRACT, type ChildMode } from "./modes/prompts.ts";
 export {
 	MODES,
 	formatModeStatus,

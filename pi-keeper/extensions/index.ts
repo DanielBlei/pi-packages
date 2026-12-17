@@ -37,7 +37,7 @@ import { SessionGrants } from "./session-grant-store.ts";
 import type { CrossSessionState } from "./keeper/state.ts";
 import type { LaneState } from "./keeper/state.ts";
 import type { SettingsState } from "./keeper/state.ts";
-import type { RulebookState } from "./keeper/state.ts";
+import type { RulebookState } from "./rulebook/state.ts";
 import type { ProjectRulesState } from "./keeper/state.ts";
 import type { ModeState } from "./keeper/state.ts";
 import type { CallsState } from "./keeper/state.ts";
@@ -72,6 +72,7 @@ import { registerPermissionsCommand } from "./keeper/permissions-command.ts";
 import { registerKeeperCommand } from "./keeper/keeper-command.ts";
 import { registerShortcuts } from "./keeper/shortcuts.ts";
 import { dialogCheck, registerRuleProbe } from "./rulebook/probe-events.ts";
+import { registerRulebookEvents } from "./rulebook/session-events.ts";
 import { registerSessionEvents } from "./keeper/session-events.ts";
 import { registerCallEvents } from "./keeper/call-events.ts";
 
@@ -535,6 +536,15 @@ export default function keeperExtension(
 		switchMode: (...args) => switchMode(...args),
 	});
 
+	registerRulebookEvents({
+		pi,
+		childMode,
+		state: rulebookState,
+		syncRulebook: (...args) => syncRulebook(...args),
+		config: () => settingsState.config,
+		getAgentDir,
+	});
+
 	registerSessionEvents({
 		crossSession,
 		PROMPT_VERSION,
@@ -543,7 +553,6 @@ export default function keeperExtension(
 		modeState,
 		asksState,
 		projectRulesState,
-		rulebookState,
 		scratchState,
 		grantState,
 		publicationState,
@@ -554,7 +563,6 @@ export default function keeperExtension(
 		restoreScratch: (...args) => restoreScratch(...args),
 		laneLine: (...args) => laneLine(...args),
 		reviewProject: (...args) => reviewProject(...args),
-		syncRulebook: (...args) => syncRulebook(...args),
 		reviewRules: (...args) => reviewRules(...args),
 		syncGrants: (...args) => syncGrants(...args),
 		currentThinkingLevel: (...args) => currentThinkingLevel(...args),

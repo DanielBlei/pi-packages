@@ -16,7 +16,7 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { loadRulebook, ruleSentence, type RulebookRule } from "../extensions/rulebook.ts";
+import { loadRulebook, ruleSentence, type RulebookRule } from "../extensions/rulebook/rulebook.ts";
 
 interface Samples {
 	/** Sentences the rule must fire on. */

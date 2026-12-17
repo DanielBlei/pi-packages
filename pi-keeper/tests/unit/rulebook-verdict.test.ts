@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { judgeModelFor, judgeWarnings, readVerdict, resolveJudgeModel } from "../../extensions/rulebook-verdict.ts";
+import { judgeModelFor, judgeWarnings, readVerdict, resolveJudgeModel } from "../../extensions/rulebook/verdict.ts";
 
 // RB-8
 test("a reply is a verdict only when it starts with yes or no", () => {

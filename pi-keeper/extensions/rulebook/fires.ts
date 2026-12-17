@@ -14,7 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { findProjectRoot, sha256 } from "./project-rules/files.ts";
+import { findProjectRoot, sha256 } from "../project-rules/files.ts";
 
 interface Counts {
 	user: Record<string, number>;

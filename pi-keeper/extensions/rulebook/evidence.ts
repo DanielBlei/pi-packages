@@ -7,7 +7,7 @@
  * with confidence is no evidence and, if it may write, an edit.
  */
 
-import { launchedCommand, lexLine } from "./bash/lexer.ts";
+import { launchedCommand, lexLine } from "../bash/lexer.ts";
 
 /** `customType` of one tool call that ran: `{ command?, ok, edit }`, appended at `tool_result`. */
 export const RAN_ENTRY = "pi-keeper-ran";

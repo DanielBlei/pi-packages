@@ -11,7 +11,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { parseRuleFile, RULE_SCAN_CAP, ruleSentence, quoteSentence, type RulebookRule } from "../rulebook.ts";
+import { parseRuleFile, RULE_SCAN_CAP, ruleSentence, quoteSentence, type RulebookRule } from "./rulebook.ts";
 
 export const PROBE_SESSION_FILES = 100;
 export const PROBE_ANSWERS = 2_000;

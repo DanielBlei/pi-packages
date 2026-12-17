@@ -3,7 +3,7 @@ import { sanitizeForTerminal } from "../preview.ts";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth, Text } from "@earendil-works/pi-tui";
-import { RULE_FIRED_ENTRY, type RuleFireRecord } from "../rulebook.ts";
+import { RULE_FIRED_ENTRY, type RuleFireRecord } from "../rulebook/rulebook.ts";
 import { RULE_PROBED_ENTRY } from "../rulebook/probe-events.ts";
 import type { CallsState } from "./state.ts";
 

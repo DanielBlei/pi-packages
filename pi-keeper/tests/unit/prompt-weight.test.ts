@@ -11,7 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estimateTokens } from "../../extensions/prompt-blocks.ts";
-import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../../extensions/rulebook.ts";
+import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../../extensions/rulebook/rulebook.ts";
 import { makeSandbox, piKeeperSection, restoreBell, startPi } from "../mocks/pi.ts";
 
 /** Measured 2026-12: 2359 chars / 590 tokens. Headroom for a sentence, not for a section. */

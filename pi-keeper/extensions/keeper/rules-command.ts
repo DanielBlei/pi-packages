@@ -1,14 +1,15 @@
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
-import { ensureUserRuleDir, userRuleDir } from "../rulebook.ts";
+import { ensureUserRuleDir, userRuleDir } from "../rulebook/rulebook.ts";
 import { fireText, ruleFieldLines, rulesPanel, rulesText, type RulesViewInput } from "../rules-view.ts";
-import { ruleActedCounts, ruleFireCounts } from "../rule-fires.ts";
+import { ruleActedCounts, ruleFireCounts } from "../rulebook/fires.ts";
 import { sanitizeForTerminal } from "../preview.ts";
 import type { KeeperConfig } from "../config.ts";
 import { openRulePanel, sendToModel } from "./rule-panel.ts";
 import { readRuleStats } from "../rulebook/stats.ts";
-import type { RulebookState, PublicationState } from "./state.ts";
-import type { LoadedRulebook, RulebookRule } from "../rulebook.ts";
+import type { PublicationState } from "./state.ts";
+import type { RulebookState } from "../rulebook/state.ts";
+import type { LoadedRulebook, RulebookRule } from "../rulebook/rulebook.ts";
 
 export interface RulesCommandDeps {
 	pi: ExtensionAPI;

@@ -15,7 +15,7 @@ import {
 	type RulesTheme,
 	type RulesViewInput,
 } from "../../extensions/rules-view.ts";
-import { parseRuleFile, type RulebookRule } from "../../extensions/rulebook.ts";
+import { parseRuleFile, type RulebookRule } from "../../extensions/rulebook/rulebook.ts";
 
 /** Every colour becomes a tag, so the expected string reads like the screen. */
 const theme: RulesTheme = {

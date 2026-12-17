@@ -15,7 +15,7 @@ import {
 	ruleActedCounts,
 	ruleFireCounts,
 	ruleFiresFile,
-} from "../../extensions/rule-fires.ts";
+} from "../../extensions/rulebook/fires.ts";
 
 function dirs(): { agent: string; projA: string; projB: string; done: () => void } {
 	const base = mkdtempSync(join(tmpdir(), "rule-fires-"));

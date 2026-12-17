@@ -62,7 +62,7 @@ bypasses is worthless.
 
 ## The rulebook: project text that instructs the model
 
-A project rule file (`.pi/rules/*.md`) is the same threat as a project `allow` rule, aimed at the model, so it gets the same review gate: an unreviewed file is not even parsed into a rule. Code: `extensions/rulebook.ts`.
+A project rule file (`.pi/rules/*.md`) is the same threat as a project `allow` rule, aimed at the model, so it gets the same review gate: an unreviewed file is not even parsed into a rule. Code: `extensions/rulebook/rulebook.ts`.
 
 A rule's optional evidence judge ([0010](0010-rulebook.md)) sends the matched claim, the command that ran and the end of its output to the provider of the judge's model. That can be a different provider from the session's, so the model is named only in the user's own `pi-keeper.json`, never in a rule file. Command output is untrusted: it can try to steer the judge into answering "yes", which silences the fire. A judge that fails or replies unclearly never silences a rule: the rule fires. A steered "yes" can: that is accepted, because a rule only warns and never blocks.
 

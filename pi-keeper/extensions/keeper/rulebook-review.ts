@@ -3,14 +3,14 @@
 import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
 import { trustedHash, recordTrust } from "../project-rules/trust.ts";
-import { type LoadedRulebook, loadRulebook } from "../rulebook.ts";
-import { judgeWarnings } from "../rulebook-verdict.ts";
+import { type LoadedRulebook, loadRulebook } from "../rulebook/rulebook.ts";
+import { judgeWarnings } from "../rulebook/verdict.ts";
 import { countWork } from "../perf.ts";
 import { withDialogLock } from "../dialog-lock.ts";
 import { sanitizeForTerminal } from "../preview.ts";
 import { LOAD_RULES, IGNORE_RULES } from "./shared.ts";
 import { attention } from "./pure.ts";
-import type { RulebookState } from "./state.ts";
+import type { RulebookState } from "../rulebook/state.ts";
 
 export interface RulebookReviewDeps {
 	rulebookState: Pick<RulebookState, "approved" | "warnedKey" | "reviewKey" | "ignoredKey" | "judgeWarnedKey">;

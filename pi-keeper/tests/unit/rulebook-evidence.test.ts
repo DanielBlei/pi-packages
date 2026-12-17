@@ -12,7 +12,7 @@ import {
 	ranFromBranch,
 	ranRecord,
 	type RanRecord,
-} from "../../extensions/rulebook-evidence.ts";
+} from "../../extensions/rulebook/evidence.ts";
 
 const TESTS = /\b(pytest|npm (run )?test|make (check|test))\b/;
 
