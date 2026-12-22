@@ -8,8 +8,18 @@ Code and flows: `extensions/plan-approval.ts`, `prompts/plan-mode.md`, `tests/in
 
 - The plan renders in the transcript, not in a dialog, so it scrolls, is searchable and survives a resume.
 - `exit_plan_mode` is an approval tool: the model proposes, the user decides. Its result echoes the approved plan, because compaction can lose the incremental edits that built the file.
+- Models sometimes finish a plan, or ask for the go-ahead in text, without calling the tool. pi-keeper then opens the same review itself (PLAN-1 to PLAN-4, `keeper/plan-fallback.ts`). The trigger is the settled run and the plan file, never the wording of the answer: asking for approval can be phrased in any way or not at all. The tool stays, because it answers within the run and carries the commands to pre-approve. Codex CLI has no such tool: its client asks when a turn produced a plan (verified, `tui/src/chatwidget/turn_runtime.rs`).
 - Declining ends the turn, so the model cannot re-ask or push ahead; "keep planning" with feedback is the continue path.
 - The one plan file is the only project-adjacent file writable without a dialog, since the model ticks off steps there while executing.
+
+Putting the plan to the user, in plan mode only:
+
+| ID | Rule |
+|---|---|
+| **PLAN-1** | `exit_plan_mode` opens the review. A run that ends without it opens the same review when the run is over (settled, nothing queued, no background subagent running), the plan is complete (an open step and a verification or test heading, outside code fences) and the user has not decided on it (ticked boxes are no change). A plan sent back with a note is undecided until the next answer |
+| **PLAN-2** | It does not open by itself after an aborted, failed or cut-off run, after a rejected call, while the prompt editor holds text, without a UI, or in a subagent. One notice says why and names `/plan review` |
+| **PLAN-3** | A review pi-keeper opens shows the plan: a transcript row in the TUI, the dialog text elsewhere. It starts on the note field, so a stray Enter approves nothing |
+| **PLAN-4** | `/plan review` opens the review for any plan while no run is active |
 
 ## Why the prefix is frozen
 

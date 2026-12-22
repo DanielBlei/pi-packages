@@ -67,6 +67,8 @@ blocked, `no run` ask or deny.
 
 A secret ask offers a session "yes" for that same file or command (UI-1).
 
+When a plan is put to the user is PLAN-1 to PLAN-4 in [0008](0008-frozen-prompt-prefix.md).
+
 ## Limits
 
 pi-keeper reads a command before it runs, so it does not catch:

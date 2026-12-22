@@ -66,6 +66,7 @@ import { createPermissions } from "./keeper/permissions.ts";
 import { createFlowSettings } from "./keeper/flow-settings.ts";
 import { registerRenderers } from "./keeper/renderers.ts";
 import { registerExitPlanTool } from "./keeper/exit-plan-tool.ts";
+import { registerPlanFallback } from "./keeper/plan-fallback.ts";
 import { registerModeCommands } from "./keeper/mode-commands.ts";
 import { registerRulesCommand } from "./keeper/rules-command.ts";
 import { registerPermissionsCommand } from "./keeper/permissions-command.ts";
@@ -452,8 +453,9 @@ export default function keeperExtension(
 
 	registerRenderers({ pi, callsState });
 
-	registerExitPlanTool({
+	const { reviewPlan } = registerExitPlanTool({
 		pi,
+		onReviewed: (...args) => onReviewed(...args),
 		modeState,
 		pathContext: (...args) => pathContext(...args),
 		rememberForSession: (...args) => rememberForSession(...args),
@@ -472,6 +474,7 @@ export default function keeperExtension(
 		selectMode: (...args) => selectMode(...args),
 		showPlan: (...args) => showPlan(...args),
 		openPlan: (...args) => openPlan(...args),
+		reviewNow: (...args) => reviewNow(...args),
 	});
 
 	const { selectMode, showPlan, openPlan } = createPlanView({
@@ -576,5 +579,14 @@ export default function keeperExtension(
 		clearFlash: (...args) => clearFlash(...args),
 		restoreState: (...args) => restoreState(...args),
 		offerCcExtensionsFix: (...args) => offerCcExtensionsFix(...args),
+	});
+
+	// after the session events: it reads the plan file path they restore
+	const { onReviewed, reviewNow } = registerPlanFallback({
+		pi,
+		childMode,
+		modeState,
+		runState,
+		reviewPlan: (...args) => reviewPlan(...args),
 	});
 }

@@ -17,7 +17,7 @@ it names files and symbols, not line numbers, so it stays true longer.
 4. **Approved means unchanged.** After a dialog approves a call its input is
    locked (`lockApprovedInput`); another extension changing it fails the call.
 5. **Plan mode writes exactly one project file**, the session plan file;
-   `exit_plan_mode` reads that file and is the only approval path.
+   `exit_plan_mode` reads that file and asks for approval; when a planning run ends without it, `keeper/plan-fallback.ts` opens the same review.
 6. **Everything the model reads from us is catalogued below**
    ([Model-facing text](#model-facing-text)). Change those strings there, in
    the code and in the pinned tests together.
@@ -530,6 +530,7 @@ sentence followed by the plan, and a rejection that says "stop and wait"
 | Closing instruction | `MODE_ANNOUNCEMENTS`, last line of the mode message | On a mode switch | Names the next step ("Continue the task.", "Call `exit_plan_mode`…") |
 | Re-entry / left-plan note | `PLAN_REENTRY_NOTE` and the left-plan sentence, in the mode message | Second `/plan` with a plan on disk; leaving plan mode by hand | Read, then update or overwrite; where the plan file is |
 | `exit_plan_mode` description and `commands` parameter | `keeper/exit-plan-tool.ts` | In the tool list | When to use it, that it reads the file |
+| The answer to a review pi-keeper opened itself | `keeper/plan-fallback.ts` (`pi-keeper-plan-answer`, hidden, starts a run) | On approval or a note | The same text as the `exit_plan_mode` result |
 | Approval / feedback / reject / abort / superseded results | `keeper/exit-plan-tool.ts` | Tool result | Tell the model exactly what happens next. A "keep planning" note names both moves — an edit for a change request, a text answer for a question such as "where is the plan?" — and always asks for the tool again, because the review stays open until the user decides |
 | Deny reasons | `denyReason`, `PRIVILEGE_REASON`, `rejectionReason` | Tool result of a blocked call | Why, and the alternative |
 | Child prompts | `prompts/child-*.md` | Subagent system prompt | Permission behavior of a child |

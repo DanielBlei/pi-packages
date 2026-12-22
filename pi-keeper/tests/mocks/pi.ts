@@ -375,7 +375,12 @@ export interface Harness {
 		input?: Record<string, unknown>,
 		options?: { toolName?: string; isError?: boolean; parentToolCallId?: string; content?: Array<{ type: "text"; text: string }> },
 	): Promise<{ content: unknown[] } | undefined>;
-	agentEnd(): Promise<void>;
+	/** `stopReason` is that of the run's last assistant message. */
+	agentEnd(stopReason?: string): Promise<void>;
+	/** Emits on `pi.events`, as pi-subagents does. */
+	emit(channel: string, data: unknown): void;
+	/** `ctx.hasPendingMessages()`. */
+	pendingMessages: boolean;
 	/** Fires `agent_settled`: the run is over, with no retry or continuation left. */
 	settle(options?: { aborted?: boolean }): Promise<void>;
 	/**
@@ -477,6 +482,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		entries,
 		branch: undefined as SessionEntry[] | undefined,
 		idle: true,
+		pendingMessages: false,
 		notifications: [] as Harness["notifications"],
 		sessionModel: { provider: "test", id: "session-model" } as Harness["sessionModel"],
 		knownModels: [{ provider: "openrouter", id: "deepseek/deepseek-v4.1-flash" }] as Harness["knownModels"],
@@ -709,6 +715,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			},
 			signal,
 			isIdle: () => harness.idle,
+			hasPendingMessages: () => harness.pendingMessages,
 			isProjectTrusted: () => true,
 			getSystemPrompt: () => harness.systemPrompt,
 			get model() {
@@ -758,7 +765,17 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		},
 	};
 	const exec = options.exec ?? (() => undefined);
+	const listeners = new Map<string, Array<(data: unknown) => void>>();
 	const fakePi = {
+		events: {
+			on(channel: string, listener: (data: unknown) => void): () => void {
+				listeners.set(channel, [...(listeners.get(channel) ?? []), listener]);
+				return () => undefined;
+			},
+			emit(channel: string, data: unknown): void {
+				for (const listener of listeners.get(channel) ?? []) listener(data);
+			},
+		},
 		on(event: string, handler: Handler): () => void {
 			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
 			return () => undefined;
@@ -901,6 +918,12 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		set branch(value) {
 			harness.branch = value;
 		},
+		get pendingMessages() {
+			return harness.pendingMessages;
+		},
+		set pendingMessages(value) {
+			harness.pendingMessages = value;
+		},
 		get idle() {
 			return harness.idle;
 		},
@@ -1008,8 +1031,11 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 				.filter((result): result is { content: unknown[] } => (result as { content?: unknown } | undefined)?.content !== undefined)
 				.at(-1);
 		},
-		async agentEnd() {
-			await fire("agent_end", { messages: [] });
+		emit(channel, data) {
+			for (const listener of listeners.get(channel) ?? []) listener(data);
+		},
+		async agentEnd(stopReason) {
+			await fire("agent_end", { messages: stopReason === undefined ? [] : [{ role: "assistant", content: [], stopReason }] });
 		},
 		async settle(settleOptions = {}) {
 			await fire("agent_settled", { aborted: settleOptions.aborted ?? false });

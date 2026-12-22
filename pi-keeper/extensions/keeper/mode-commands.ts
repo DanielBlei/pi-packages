@@ -14,6 +14,7 @@ export interface ModeCommandsDeps {
 	selectMode: (ctx: ExtensionContext) => Promise<void>;
 	showPlan: (ctx: ExtensionContext) => void;
 	openPlan: (ctx: ExtensionContext) => Promise<void>;
+	reviewNow: (ctx: ExtensionContext) => Promise<void>;
 }
 
 export function registerModeCommands({
@@ -25,6 +26,7 @@ export function registerModeCommands({
 	selectMode,
 	showPlan,
 	openPlan,
+	reviewNow,
 }: ModeCommandsDeps) {
 	pi.registerCommand("mode", {
 		description: "Pick or switch pi-keeper mode (default | auto | plan)",
@@ -57,7 +59,7 @@ export function registerModeCommands({
 
 	pi.registerCommand("plan", {
 		description:
-			"Switch to plan mode, or show the plan when already planning; /plan <prompt> also sends the prompt; /plan open edits the plan file",
+			"Switch to plan mode, or show the plan when already planning; /plan <prompt> also sends the prompt; /plan open edits the plan file; /plan review asks for your approval of the plan",
 		handler: async (args, ctx) => {
 			const text = args.trim();
 			if (childMode !== undefined) {
@@ -65,6 +67,7 @@ export function registerModeCommands({
 				return;
 			}
 			if (text === "open") return openPlan(ctx);
+			if (text === "review" && modeState.current === "plan") return reviewNow(ctx);
 			if (text === "" && modeState.current === "plan") return showPlan(ctx);
 			switchMode("plan", ctx);
 			// busy agent: queue as a follow-up instead of failing

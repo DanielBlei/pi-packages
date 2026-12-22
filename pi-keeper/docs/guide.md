@@ -806,6 +806,16 @@ only tools whose annotations say read-only, as before. Auto mode is unchanged.
    never asks, in any mode (only that exact file, not its neighbours in the
    plans dir).
 
+If the model ends its run without calling `exit_plan_mode`, for example because it
+asked "shall I go ahead?" in text, pi-keeper shows the plan and opens the same
+selector itself. It never does so while the model is working: the run and any
+background subagents must be over, and the plan must be complete (an open step and
+a verification or test section) and not yet decided on. The selector then starts on
+the note field, so a key meant for the prompt approves nothing. When it holds back
+(an interrupted run, an unfinished plan, text in the prompt editor), one notice says
+why. `/plan review` opens the selector whenever no run is active. There is no
+command to pre-approve here, since the model listed none.
+
 Re-entering plan mode in the same session reuses the plan file (the model is
 told to read it first and refine or overwrite it). Leaving by hand with
 `/mode` or a shortcut tells the model where the plan file is. The plan

@@ -166,8 +166,8 @@ export type PlanChoice =
 	| { kind: "edit"; feedback: string; row: number }
 	/** Esc */
 	| { kind: "reject" }
-	/** The signal fired while the selector was open, or ctrl+c. */
-	| { kind: "abort" }
+	/** The signal fired while the selector was open, or ctrl+c. An automatic review keeps the typed note for the next one. */
+	| { kind: "abort"; feedback?: string }
 	/** A mode-switch shortcut was pressed; the caller performs the switch. The draft is carried, so a refused switch (a child) restores it. */
 	| { kind: "mode-switch"; feedback: string; row: number };
 
@@ -191,6 +191,12 @@ export interface PlanSelectorOptions {
 	notice?: string;
 	/** Matches the mode-switch shortcut keys (isModeShortcut in keeper/pure.ts, so the key definitions live in one place); pressed inside the selector it finishes with a `mode-switch` choice. */
 	isModeShortcut?: (data: string) => boolean;
+	/** The review opened by itself, so keys meant for the prompt editor may land here: shift+tab needs a note, and an abort returns the draft. */
+	automatic?: boolean;
+	/** Runs once the dialog slot is free, just before opening; false = do not open. */
+	recheck?: () => boolean;
+	/** The plan, for a surface that has no transcript row to show it. */
+	planText?: string;
 }
 
 /**
@@ -205,7 +211,8 @@ export interface PlanSelectorOptions {
  */
 export async function selectPlanAction(ctx: ExtensionContext, selector: PlanSelectorOptions): Promise<PlanChoice> {
 	// one dialog at a time (dialog-lock.ts); aborted while waiting for the slot = aborted
-	return (await withDialogLock(() => openPlanSelector(ctx, selector), selector.signal)) ?? { kind: "abort" };
+	const open = async (): Promise<PlanChoice> => (selector.recheck?.() === false ? { kind: "abort" } : openPlanSelector(ctx, selector));
+	return (await withDialogLock(open, selector.signal)) ?? { kind: "abort" };
 }
 
 async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOptions): Promise<PlanChoice> {
@@ -223,8 +230,6 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 				settled = true;
 				finish(result);
 			};
-			onAbort = () => done({ kind: "abort" });
-			signal?.addEventListener("abort", onAbort, { once: true });
 
 			const fieldRow = options.length;
 			let selected = Math.max(0, Math.min(selector.initialRow ?? 0, fieldRow));
@@ -235,6 +240,8 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 			// restored as a paste, so the cursor lands after the draft (setValue leaves it at 0)
 			if (selector.initialFeedback) input.handleInput(`\x1b[200~${selector.initialFeedback}\x1b[201~`);
 			input.focused = selected === fieldRow;
+			onAbort = () => done({ kind: "abort", ...(selector.automatic === true ? { feedback: input.getValue() } : {}) });
+			signal?.addEventListener("abort", onAbort, { once: true });
 
 			const title = dialogTitle([
 				[seg("Plan ready", "bold")],
@@ -270,6 +277,7 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 				}
 				if (matchesKey(data, "shift+tab")) {
 					const text = feedback();
+					if (selector.automatic === true && text === "") return;
 					return done({ kind: "approve", row: MANUAL_ROW, ...(text === "" ? {} : { feedback: text }) });
 				}
 				if (keybindings.matches(data, "app.editor.external")) return done({ kind: "edit", feedback: input.getValue(), row: selected });
@@ -342,7 +350,7 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 async function selectPlanActionPlain(ctx: ExtensionContext, selector: PlanSelectorOptions): Promise<PlanChoice> {
 	const { options, signal } = selector;
 	const commands = selector.commandSegments?.map((s) => s.text).join("") ?? "";
-	const title = `Plan ready\n${SELECTOR_QUESTION}${commands === "" ? "" : `\nCommands to allow for the session if you choose that option: ${commands}`}`;
+	const title = `Plan ready\n${selector.planText === undefined ? "" : `${selector.planText}\n\n`}${SELECTOR_QUESTION}${commands === "" ? "" : `\nCommands to allow for the session if you choose that option: ${commands}`}`;
 	const choice = await ctx.ui.select(title, [...options, PLAN_KEEP], { signal });
 	if (signal?.aborted) return { kind: "abort" };
 	if (choice === undefined) return { kind: "reject" };

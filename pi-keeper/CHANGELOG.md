@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- A planning run that ends without `exit_plan_mode` no longer leaves the plan unseen: pi-keeper shows the plan and opens the same approval dialog ([ADR 0008](docs/adr/0008-frozen-prompt-prefix.md), PLAN-1 to PLAN-4). It waits for the end of the run and for background subagents, needs a complete plan the user has not decided on, and starts on the note field so a stray Enter approves nothing. Otherwise one notice says why. `exit_plan_mode` itself is unchanged.
+- `/plan review` opens that dialog by hand.
+
 ### Changed
 
 - The rulebook engine is now its own module: `extensions/rulebook/session-events.ts` (`registerRulebookEvents`, called between the probe and the permission session events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that boundary and the registration order. No behavior change: same fires, same outcomes, same dialogs, in the same order.
