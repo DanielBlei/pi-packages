@@ -95,7 +95,8 @@ export function checkText(text: string): void {
 	if (text.includes("$'") || text.includes('$"')) throw new Refusal(PROBLEMS.dollarQuote);
 	if (/\$\{(?![A-Za-z_][A-Za-z0-9_]*\})/.test(text)) throw new Refusal(PROBLEMS.braceOperator);
 	if (/[(){}]/.test(unquoted(text.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "")))) throw new Refusal(PROBLEMS.brackets);
-	if (/(?:^|[^A-Za-z0-9_])ifs\+?=/i.test(text)) throw new Refusal(PROBLEMS.ifs);
+	// `IFS=` in front of `read` holds for that `read` alone
+	if (/(?:^|[^A-Za-z0-9_])ifs\+?=/i.test(text.replace(/(^|[\s;|])while IFS= read /g, "$1while read "))) throw new Refusal(PROBLEMS.ifs);
 }
 
 /** One expansion. `bound`: every name the text assigns or loops over; `everBound`: those rendered so far (a second assignment is refused); `bodies`: loop bodies emitted. */
@@ -112,18 +113,38 @@ export interface Cx {
 
 export interface Mode {
 	body: boolean;
-	noCd: boolean;
+	/** Inside an `if`. */
+	branch?: boolean;
+	/** Why no command may change the directory here. */
+	noCd: false | "piped" | "branch";
 }
 
 export function rawOf(c: { text: string }, w: Word): string {
 	return c.text.slice(w.start, w.end);
 }
 
-export function firstKind(c: Cx, u: Unit): "for" | "done" | "other" {
+/** The keyword a unit starts with, or "". */
+export function firstKind(c: { text: string }, u: Unit): string {
 	const w = u.words[0];
-	if (w === undefined) return "other";
-	const raw = rawOf(c, w);
-	return raw === "for" ? "for" : raw === "done" ? "done" : "other";
+	const raw = w === undefined ? "" : rawOf(c, w);
+	return KEYWORDS.has(raw) ? raw : "";
+}
+
+/** The index of the `done` that closes a loop whose body starts at `from`, or -1. */
+export function matchingDone(c: Cx, from: number, to: number): number {
+	let depth = 1;
+	for (let j = from; j < to; j++) {
+		const kind = firstKind(c, c.units[j] as Unit);
+		if (kind === "for" || kind === "while" || kind === "until") depth++;
+		else if (kind === "done" && --depth === 0) return j;
+	}
+	return -1;
+}
+
+/** How many keywords stand in front of the command of a unit: 1 for `then ls`. */
+export function keywordsBefore(u: Unit): number {
+	const at = u.words.findIndex((w) => !["do", "if", "then", "elif", "else"].includes(w.cooked));
+	return at === -1 ? u.words.length : at;
 }
 
 export function leadingAssignments(raws: readonly string[]): number {
@@ -205,9 +226,22 @@ export function renderUnit(c: Cx, u: Unit, from: number, bindings: ReadonlyMap<s
 	});
 	c.assignWords += leadingAssignments(rendered);
 	if (mode.body) {
-		const root = unquote(rendered[0] ?? "");
+		const root = unquote((rendered[0] === "!" ? rendered[1] : rendered[0]) ?? "");
 		if (root === "break" || root === "continue") throw new Refusal(PROBLEMS.loopJump(root));
-		if (mode.noCd && DIR_BUILTINS.has(root)) throw new Refusal(PROBLEMS.loopPipeCd(root));
+		if (mode.noCd !== false && DIR_BUILTINS.has(root))
+			throw new Refusal(mode.noCd === "piped" ? PROBLEMS.loopPipeCd(root) : PROBLEMS.branchCd(root));
 	}
 	return text;
 }
+
+/** Renders units [from, to) with `bindings`; `renderSeq` in glob-loops.ts, handed to the blocks it holds. */
+export type RenderSeq = (
+	c: Cx,
+	from: number,
+	to: number,
+	bindings: Map<string, string>,
+	mode: Mode,
+	firstPrevOp: string,
+	forcedGap: string | undefined,
+	dropLast: boolean,
+) => string;

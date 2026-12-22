@@ -197,8 +197,8 @@ table("builtins that can bind or change the shell", [
 	["x=a; y=1 read z", { problem: PROBLEMS.rootBuiltin("read") }],
 	["x=a; printf -v y %s z", { problem: PROBLEMS.printfV }],
 	["x=a; printf %s $x", { text: "printf %s a" }],
-	["x=a; if true; then y=1; fi", { problem: PROBLEMS.keyword("if") }],
-	["x=a; while true; do cat $x; done", { problem: PROBLEMS.keyword("while") }],
+	["x=a; if true; then y=1; fi", { problem: PROBLEMS.branchAssign }],
+	["x=a; while true; do cat $x; done", { problem: PROBLEMS.whileForm }],
 ]);
 
 table("for loops: expansion", [
@@ -237,7 +237,8 @@ table("for loops: trailers", [
 	["for f in a b; do wc -l $f; done | sort | head > " + SCRATCH + "/o", { text: "wc -l a; wc -l b | sort | head > " + SCRATCH + "/o" }],
 	["for f in a b; do wc -l $f; done | sort | head && echo ok", { text: "wc -l a; wc -l b | sort | head && echo ok" }],
 	["for f in a b; do wc -l $f; done | sort | head &", { problem: PROBLEMS.loopPipeTail }],
-	["for f in a b; do wc -l $f; done | sort | while read l; do echo $l; done", { problem: PROBLEMS.keyword("while") }],
+	["for f in a b; do wc -l $f; done | sort | while read l; do echo $l; done", { text: "wc -l a; wc -l b | sort | cat; echo COMMAND_OUTPUT" }],
+	["for f in a b; do wc -l $f; done | sort | while read l; do cat $l; done", { problem: PROBLEMS.whileBody("cat") }],
 	["for f in a b; do wc -l $f; done | sort | for g in c; do cat $g; done", { problem: PROBLEMS.loopPosition("|") }],
 	["for f in a b; do wc -l $f; done | sort | done", { problem: PROBLEMS.loopTrailer }],
 	["for f in a b; do wc -l $f; done | sort | x=a", { problem: PROBLEMS.position("x", "|") }],
@@ -312,8 +313,8 @@ table("for loops: rules on the loop itself", [
 	["for f in a b; do continue; done", { problem: PROBLEMS.loopJump("continue") }],
 	["for f in a b; do cat $f && break; done", { problem: PROBLEMS.loopJump("break") }],
 	["for f in a b; do echo break; done", { text: "echo break; echo break" }],
-	["for f in a b; do if true; then cat $f; fi; done", { problem: PROBLEMS.keyword("if") }],
-	["for f in a b; do while true; do cat $f; done; done", { problem: PROBLEMS.keyword("while") }],
+	["for f in a b; do if true; then cat $f; fi; done", { text: "true; cat a; true; cat b" }],
+	["for f in a b; do while true; do cat $f; done; done", { problem: PROBLEMS.whileForm }],
 	["for f in a b; do read x; done", { problem: PROBLEMS.rootBuiltin("read") }],
 	["for f in a b; do $f; done", { text: "a; b" }],
 	// position of a loop relative to assignments
@@ -389,8 +390,8 @@ table("input redirect: near-miss and twin per rule", [
 	["for f in a b; do cat $f; done | wc -l < c", { problem: PROBLEMS.inputPipe }],
 	["wc -l < a & wc -l < b", { text: "cat a | wc -l & cat b | wc -l" }],
 	// the root is not a compound keyword, builtin or loop trailer
-	["while read x; do wc -l; done < f", { problem: PROBLEMS.keyword("while") }],
-	["if true; then wc -l < a; fi", { problem: PROBLEMS.keyword("if") }],
+	["while read x; do wc -l; done < f", { problem: PROBLEMS.whileBody("wc") }],
+	["if true; then wc -l < a; fi", { text: "true; cat a | wc -l" }],
 	["for f in a b; do cat $f; done < in", { problem: PROBLEMS.loopTrailer }],
 	["for f in a b < in; do cat $f; done", { problem: PROBLEMS.loopSyntax }],
 	["read x < f", { problem: PROBLEMS.rootBuiltin("read") }],

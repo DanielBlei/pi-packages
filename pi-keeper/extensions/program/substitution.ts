@@ -14,9 +14,9 @@ import { basename, join } from "node:path";
 import { gitRepoRootOf } from "../bash/paths.ts";
 import { lex, type Unit } from "./lex.ts";
 import { PROBLEMS, Refusal, type ExpandOptions } from "./limits.ts";
-import { ASSIGN_WORD, DIR_BUILTINS, KEYWORDS } from "./render.ts";
+import { ASSIGN_WORD, DIR_BUILTINS, KEYWORDS, keywordsBefore } from "./render.ts";
 
-const OUTPUT = "COMMAND_OUTPUT";
+export const OUTPUT = "COMMAND_OUTPUT";
 const MAX_DEPTH = 4;
 const PRINTERS = new Set(["echo", "printf"]);
 /** What may read printed output from a pipe: none of these takes file names or commands from its input. */
@@ -176,13 +176,13 @@ export function foldSubstitutions(command: string, options: ExpandOptions, depth
 
 	const lexed = lex(text, false);
 	if (lexed === null) return undefined;
-	const loops = lexed.units.some((u) => u.words.some((w) => w.cooked === "for"));
+	const loops = lexed.units.some((u) => u.words.some((w) => w.cooked === "for" || w.cooked === "while"));
 	const edits: { start: number; end: number; text: string }[] = [];
 	for (const [index, unit] of lexed.units.entries()) {
 		const inside = placed.filter((p) => p.at >= unit.start && p.at < unit.end);
 		if (inside.length === 0) continue;
 		// `do echo …`: the body starts after the keyword
-		const first = unit.words[0]?.cooked === "do" ? unit.words[1] : unit.words[0];
+		const first = unit.words[keywordsBefore(unit)];
 		if (first === undefined) return undefined;
 		const moved = lexed.units.some((u, k) => k !== index && (k < index || loops) && u.words.some((w) => DIR_BUILTINS.has(w.cooked)));
 		const before: string[] = [];
@@ -220,12 +220,25 @@ function printsOutput(units: readonly Unit[], k: number): boolean {
 	// `printf -v name` sets a variable, and the option may be what was printed
 	if (root.cooked === "printf" && (format === undefined || format.cooked.includes(OUTPUT) || format.cooked.startsWith("-"))) return false;
 	if (unit.redirs.some((r) => r.kind === "in" || (r.kind === "out" && r.target?.cooked !== "/dev/null"))) return false;
+	return pipedIntoReaders(units, k);
+}
+
+/** True when every stage after `units[k]` in its pipe only reads text. */
+export function pipedIntoReaders(units: readonly Unit[], k: number): boolean {
 	for (let j = k; units[j]?.sepOp === "|"; j++) {
 		const next = units[j + 1];
 		if (next === undefined || !TEXT_READERS.has(next.words[0]?.cooked ?? "")) return false;
 		if (next.words.some((w) => /^--files0/.test(w.cooked)) || next.redirs.some((r) => r.kind === "out" && r.target?.cooked !== "/dev/null")) return false;
 	}
 	return true;
+}
+
+/** The first command of `text` that does more than print, or undefined. */
+export function otherThanPrinting(text: string): string | undefined {
+	const units = lex(text, true)?.units ?? [];
+	// a stage after `|` is checked with the command that feeds it
+	const k = units.findIndex((_, n) => units[n - 1]?.sepOp !== "|" && !printsOutput(units, n));
+	return k === -1 ? undefined : basename(units[k]?.words[0]?.cooked ?? "");
 }
 
 /** Output in a script's source could be any code, so none may get there. */

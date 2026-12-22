@@ -3,10 +3,11 @@
  * and `for` loops into the straight-line text `P` that the rules judge.
  *
  *   x=docs; for f in a b; do wc -l $x/$f; done   ->   wc -l docs/a; wc -l docs/b
+ *   if [ -f a ]; then cat a; else ls; fi         ->   [ -f a ]; cat a; ls
  *
  * This is a security boundary: `P` is read by the permission rules, so every
  * doubt is a refusal. A refusal returns the ORIGINAL text plus a `problem`, so
- * callers judge the command as typed. A command without a `for` loop or a
+ * callers judge the command as typed. A command without a block or a
  * standalone assignment is returned untouched and without a problem.
  *
  * The expander has its own small lexer (`tokenize` drops the quote context it
@@ -26,14 +27,14 @@ import { tokenize } from "../bash/tokenizer.ts";
 import { PROBLEMS, Refusal, type ExpandOptions, type Program } from "./limits.ts";
 import { lex, type Lexed, type Unit } from "./lex.ts";
 import { ASSIGN_WORD, DIR_BUILTINS, checkText, hasOwn, leadingAssignments, rawOf, type Cx } from "./render.ts";
-import { checkExpanded, renderSeq, splitDo } from "./glob-loops.ts";
+import { checkExpanded, renderSeq, splitKeywords } from "./glob-loops.ts";
 import { scanPython, type PySegment } from "./python-scan.ts";
 import { checkOutput, checkScripts, foldSubstitutions } from "./substitution.ts";
 import { isConstruct, isFileRun, placePython, withPlaces } from "./python-place.ts";
 
-/** A loop may run python again after a later `cd`: then no directory change is allowed anywhere. The problem, if there is one. */
+/** A loop may run python again after a later `cd`, and a branch may skip one: then no directory change is allowed anywhere. The problem, if there is one. */
 function loopDirProblem(lexed: Lexed): string | undefined {
-	if (!lexed.units.some((u) => u.words[0]?.cooked === "for")) return undefined;
+	if (!lexed.units.some((u) => ["for", "if", "while"].includes(u.words[0]?.cooked ?? ""))) return undefined;
 	const word = lexed.units.flatMap((u) => u.words).find((w) => DIR_BUILTINS.has(w.cooked));
 	return word === undefined ? undefined : PROBLEMS.pyDir(word.cooked);
 }
@@ -54,6 +55,8 @@ function expandStrict(
 	const lexed = lex(command, true) as Lexed;
 	const moves = segments.length > 0 || lexed.units.some((u) => isFileRun(command, u)) ? loopDirProblem(lexed) : undefined;
 	if (moves !== undefined && segments.length > 0) throw new Refusal(moves);
+	// a script written in a branch may not be the one that runs
+	if (segments.some((segment) => segment.writes) && lexed.units.some((u) => u.words[0]?.cooked === "if")) throw new Refusal(PROBLEMS.pyOther);
 
 	// `tokenize` must see the same simple commands the expander sees.
 	const original = tokenize(command, options.scratch);
@@ -67,7 +70,7 @@ function expandStrict(
 		if (!same) throw new Refusal(PROBLEMS.mismatch);
 	}
 
-	const units = splitDo({ text: command }, lexed.units);
+	const units = splitKeywords({ text: command }, lexed.units);
 	const bound = new Set<string>();
 	const c: Cx = { text: command, opts: options, units, bound, env: options.env, bodies: 0, assignWords: 0, everBound: new Set() };
 	for (const u of units) {
@@ -75,7 +78,8 @@ function expandStrict(
 		for (const raw of raws.slice(0, leadingAssignments(raws))) {
 			bound.add((ASSIGN_WORD.exec(raw) as RegExpExecArray)[1] ?? "");
 		}
-		if (raws[0] === "for" && u.words[1] !== undefined) bound.add(u.words[1].cooked);
+		const name = raws[0] === "for" ? u.words[1] : raws[0] === "while" ? u.words.at(-1) : undefined;
+		if (name !== undefined) bound.add(name.cooked);
 	}
 
 	const body = renderSeq(c, 0, units.length, new Map(), { body: false, noCd: false }, "", undefined, false);

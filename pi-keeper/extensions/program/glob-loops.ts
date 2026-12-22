@@ -4,6 +4,7 @@ import { tokenize } from "../bash/tokenizer.ts";
 import { MAX_COMMAND_LENGTH, isInsideScratch, isKeeperTempPath, type Scratch } from "../bash/paths.ts";
 import { isReadOnlyCommand } from "../bash/verdict.ts";
 import { MAX_GLOB_WORDS, MAX_LOOP_BODIES, MAX_LOOP_WORDS, PROBLEMS, Refusal } from "./limits.ts";
+import { renderIf, renderWhileRead } from "./blocks.ts";
 import { lex, sitesIn, type Lexed, type Redirect, type Unit, type Word } from "./lex.ts";
 import {
 	ASSIGN_NEXT_OPS,
@@ -19,6 +20,7 @@ import {
 	firstKind,
 	leadingAssignments,
 	literalOf,
+	matchingDone,
 	rawOf,
 	renderSpan,
 	renderUnit,
@@ -51,8 +53,12 @@ export function renderSeq(
 		const head = u.words[0] as Word;
 		const headCooked = head.cooked;
 
-		if (firstKind(c, u) === "for") {
-			const loop = renderLoop(c, k, to, bindings, mode, prevOp, dropLast);
+		const kind = firstKind(c, u);
+		if (kind === "for" || kind === "if" || kind === "while") {
+			const loop =
+				kind === "for"
+					? renderLoop(c, k, to, bindings, mode, prevOp, dropLast)
+					: (kind === "if" ? renderIf : renderWhileRead)(c, k, to, bindings, mode, prevOp, dropLast, renderSeq);
 			out += gap + loop.text;
 			k = loop.next;
 			first = false;
@@ -65,7 +71,7 @@ export function renderSeq(
 		const assigns = leadingAssignments(raws);
 		if (assigns > 0 && assigns === u.words.length) {
 			// a standalone assignment
-			if (mode.body) throw new Refusal(PROBLEMS.bodyAssign);
+			if (mode.body) throw new Refusal(mode.branch ? PROBLEMS.branchAssign : PROBLEMS.bodyAssign);
 			if (assigns > 1 || u.redirs.length > 0) throw new Refusal(PROBLEMS.assignMany);
 			const m = ASSIGN_WORD.exec(raws[0] ?? "") as RegExpExecArray;
 			const name = m[1] ?? "";
@@ -82,7 +88,7 @@ export function renderSeq(
 			k++;
 			continue;
 		}
-		if (assigns > 0 && mode.body) throw new Refusal(PROBLEMS.bodyAssign);
+		if (assigns > 0 && mode.body) throw new Refusal(mode.branch ? PROBLEMS.branchAssign : PROBLEMS.bodyAssign);
 
 		const text = renderUnit(c, u, u.start, bindings, mode, prevOp);
 		const closing = dropLast && k === to - 1 ? "" : c.text.slice(u.end, u.sepEnd);
@@ -95,17 +101,6 @@ export function renderSeq(
 
 /** A word of a loop's list: its value, or a glob to expand. */
 type LoopItem = { value: string } | { pattern: string };
-
-/** The index of the `done` that closes a loop whose body starts at `from`, or -1. */
-function matchingDone(c: Cx, from: number, to: number): number {
-	let depth = 1;
-	for (let j = from; j < to; j++) {
-		const kind = firstKind(c, c.units[j] as Unit);
-		if (kind === "for") depth++;
-		else if (kind === "done" && --depth === 0) return j;
-	}
-	return -1;
-}
 
 function globValues(c: Cx, items: readonly LoopItem[], name: string, k: number, doneIdx: number, nested: boolean): string[] {
 	const spaceOk = usesAreDoubleQuoted(c, name, k + 2, doneIdx);
@@ -169,8 +164,8 @@ function renderLoop(
 	});
 
 	const marker = k + 1 < to ? (units[k + 1] as Unit) : undefined;
-	if (marker === undefined || marker.doMarker !== true) throw new Refusal(PROBLEMS.loopSyntax);
-	if (marker.doBody !== true && marker.sepOp !== "\n") throw new Refusal(PROBLEMS.loopSyntax);
+	if (marker === undefined || firstKind(c, marker) !== "do") throw new Refusal(PROBLEMS.loopSyntax);
+	if (marker.glued !== true && marker.sepOp !== "\n") throw new Refusal(PROBLEMS.loopSyntax);
 
 	const doneIdx = matchingDone(c, k + 2, to);
 	if (doneIdx < 0 || doneIdx === k + 2) throw new Refusal(PROBLEMS.loopSyntax);
@@ -202,7 +197,7 @@ function renderLoop(
 
 	const values = hasGlob ? globValues(c, items, name, k, doneIdx, mode.body) : items.map((item) => (item as { value: string }).value);
 
-	const bodyMode: Mode = { body: true, noCd: mode.noCd || piped };
+	const bodyMode: Mode = { ...mode, body: true, noCd: piped ? "piped" : mode.noCd };
 	const copies: string[] = [];
 	for (const value of values) {
 		if (++c.bodies > MAX_LOOP_BODIES) throw new Refusal(PROBLEMS.loopBodies);
@@ -295,10 +290,10 @@ function usesAreDoubleQuoted(c: Cx, name: string, from: number, to: number): boo
 
 /** The text of a unit as the read-only check should see it: structure and input redirects left out. */
 function judgedText(c: Cx, u: Unit): string | null {
-	if (u.doMarker === true || u.words.length === 0) return null;
+	if (u.marker === true || u.words.length === 0) return null;
 	const kind = firstKind(c, u);
-	if (kind === "for") return null;
-	if (kind === "done") return u.redirs.length === 0 ? null : "true " + c.text.slice((u.redirs[0] as Redirect).start, u.end);
+	if (kind === "for" || kind === "while") return null;
+	if (kind === "done" || kind === "fi") return u.redirs.length === 0 ? null : "true " + c.text.slice((u.redirs[0] as Redirect).start, u.end);
 	const raws = u.words.map((w) => rawOf(c, w));
 	if (leadingAssignments(raws) === raws.length) return null;
 	const input = u.redirs.find((r) => r.kind === "in");
@@ -357,36 +352,35 @@ function expandGlobWord(c: Cx, pattern: string, spaceOk: boolean): string[] {
 	return matches;
 }
 
-/** Split `do cmd` into a `do` marker and the first body unit. */
-export function splitDo(c: { text: string }, units: readonly Unit[]): Unit[] {
-	const out: Unit[] = [];
-	for (const u of units) {
-		const w = u.words[0] as Word;
-		if (rawOf(c, w) !== "do" || u.start !== w.start) {
-			out.push(u);
-			continue;
+/** Keywords that a command may follow in the same unit. */
+const LEADING_WORDS = new Set(["do", "if", "then", "elif", "else"]);
+
+/** Split `do cmd`, `if cmd`, … into the keyword as a marker and the command after it. */
+export function splitKeywords(c: { text: string }, units: readonly Unit[]): Unit[] {
+	return units.flatMap((unit) => {
+		const out: Unit[] = [];
+		let u = unit;
+		for (;;) {
+			const w = u.words[0];
+			if (w === undefined || !LEADING_WORDS.has(rawOf(c, w)) || u.start !== w.start) return [...out, u];
+			const rest = u.words.slice(1);
+			const tokenStarts = [...rest.map((x) => x.start), ...u.redirs.map((r) => r.start)];
+			if (tokenStarts.length === 0) return [...out, { ...u, marker: true, glued: false }];
+			out.push({
+				...u,
+				words: [w],
+				redirs: [],
+				targets: [],
+				end: w.end,
+				sepOp: rawOf(c, w),
+				sepStart: w.end,
+				sepEnd: w.end,
+				marker: true,
+				glued: true,
+			});
+			u = { ...u, words: rest, gap: "", start: Math.min(...tokenStarts) };
 		}
-		const rest = u.words.slice(1);
-		const tokenStarts = [...rest.map((x) => x.start), ...u.redirs.map((r) => r.start)];
-		if (tokenStarts.length === 0) {
-			out.push({ ...u, doMarker: true, doBody: false });
-			continue;
-		}
-		out.push({
-			...u,
-			words: [w],
-			redirs: [],
-			targets: [],
-			end: w.end,
-			sepOp: "do",
-			sepStart: w.end,
-			sepEnd: w.end,
-			doMarker: true,
-			doBody: true,
-		});
-		out.push({ ...u, words: rest, gap: "", start: Math.min(...tokenStarts) });
-	}
-	return out;
+	});
 }
 
 /** `text` without its output redirects, for the tokenizer check of a hazard-only expansion. */

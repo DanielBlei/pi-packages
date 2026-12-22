@@ -38,10 +38,10 @@ export interface Unit {
 	sepOp: string;
 	sepStart: number;
 	sepEnd: number;
-	/** Set by `splitDo` on the lone `do` of `do\n body`. */
-	doMarker?: boolean;
-	/** True when the unit that held `do` also held the first body words. */
-	doBody?: boolean;
+	/** Set by `splitKeywords` on a unit that is only a keyword (`do`, `if`, `then`, …). */
+	marker?: boolean;
+	/** True when a command followed the keyword in the same unit (`do ls`). */
+	glued?: boolean;
 }
 
 export interface Lexed {

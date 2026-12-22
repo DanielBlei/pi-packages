@@ -1830,6 +1830,27 @@ export const CASES: Case[] = [
 		expect: dap("ask", "run", "no-run"),
 	},
 	{
+		id: "run-1/if-reads",
+		covers: ["RUN-1"],
+		files: { "{project}/notes.txt": "x\n" },
+		steps: [bash("if [ -f notes.txt ]; then cat notes.txt; else ls; fi")],
+		expect: all("run"),
+	},
+	{
+		id: "sec-1/if-branch-secret",
+		covers: ["SEC-1"],
+		files: { "{project}/.env": "KEY=1\n" },
+		steps: [bash("f=.env; if [ -f notes.txt ]; then ls; else cat $f; fi")],
+		expect: all("ask"),
+	},
+	{
+		id: "sec-1/while-read-secret",
+		covers: ["SEC-1"],
+		files: { "{project}/.env": "KEY=1\n" },
+		steps: [bash('while IFS= read -r line; do echo "$line"; done < .env')],
+		expect: all("ask"),
+	},
+	{
 		id: "sec-1/env-chdir-secret",
 		covers: ["SEC-1"],
 		files: { "{home}/.netrc": "x\n" },

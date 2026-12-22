@@ -216,6 +216,6 @@ test("a multi-stage pipe tail after done: read-only stages allow, a dangerous st
 		const dangerous = decide(MODES[mode].permissions, `${loop} | sort | sh`);
 		assert.equal(dangerous.action, mode === "plan" ? "deny" : "ask", mode);
 		assert.equal(dangerous.rule?.match, "dangerousBash", mode);
-		assert.equal(decide(MODES[mode].permissions, `${loop} | sort | while read l; do echo $l; done`).action, "ask", mode);
+		assert.equal(decide(MODES[mode].permissions, `${loop} | sort | while read l; do cat $l; done`).action, "ask", mode);
 	}
 });

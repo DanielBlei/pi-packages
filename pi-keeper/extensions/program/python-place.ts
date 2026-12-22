@@ -11,7 +11,7 @@ import { isSecretCommand } from "../bash/secrets.ts";
 import { PROBLEMS, Refusal, type ExpandOptions } from "./limits.ts";
 import { lex, type Lexed, type Unit, type Word } from "./lex.ts";
 import { ENV_CHDIR, PYTHON_WORD, allMoves, looseScripts, pythonDirs } from "./loose.ts";
-import { ASSIGN_WORD, DIR_BUILTINS, hasOwn, rawOf } from "./render.ts";
+import { ASSIGN_WORD, DIR_BUILTINS, hasOwn, keywordsBefore, rawOf } from "./render.ts";
 import {
 	MAX_SCRIPT_BYTES,
 	PLACE_RUN,
@@ -170,15 +170,15 @@ function scriptFiles(command: string, cwd: string): FileRun[] {
  */
 const asProjectTarget = (line: string): string => line.replace(/"\$PK_UNRESOLVED"|\$PK_UNRESOLVED/g, "pk-computed");
 
-/** A unit (also behind `do`) that runs a python script file. */
+/** A unit (also behind `do`, `then`, …) that runs a python script file. */
 export function isFileRun(text: string, u: Unit): boolean {
-	return fileRunAt(text, u.words[0]?.cooked === "do" ? u.words.slice(1) : u.words) !== undefined;
+	return fileRunAt(text, u.words.slice(keywordsBefore(u))) !== undefined;
 }
 
 export function isConstruct(c: { text: string }, u: Unit): boolean {
 	if (u.words.length === 0) return false;
 	if (isFileRun(c.text, u)) return true;
-	if (rawOf(c, u.words[0] as Word) === "for") return true;
+	if (["for", "if", "while"].includes(rawOf(c, u.words[0] as Word))) return true;
 	if (u.redirs.some((r) => r.kind === "in")) return true;
 	return u.words.every((w) => ASSIGN_WORD.test(rawOf(c, w)));
 }

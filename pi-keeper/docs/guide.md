@@ -60,6 +60,12 @@ what always asks, and what is denied.
 - **Small shell programs**, read as the shell would run them:
   - a `for` loop over up to 16 literal words:
     `for f in a.txt b.txt; do wc -l "$f"; done`
+  - an `if` whose conditions and branches may all run:
+    `if [ -f a.txt ]; then cat a.txt; else ls; fi`. A `cd` or a variable set in
+    a branch asks, unless it is a `cd` in the last branch of a block that ends the
+    command
+  - a `while read` that only prints what it reads:
+    `git ls-files | while read -r f; do echo "$f"; done`, or `done < a.txt`
   - a literal lowercase variable: `dir=src; ls "$dir"`, or a redirect into the
     scratch dir through one: `out=<scratch>/n.txt; sort a.txt > "$out"` (a
     redirect into the project still asks)
@@ -187,8 +193,9 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
 
 ### Always asks, and why
 
-- **Shell control flow:** `while`, `if`, `case` and functions (pi-keeper does not
-  follow them), `$( )` and backticks (the output can become options or
+- **Shell control flow:** a `while read` that hands what it reads to a command
+  (the names may be a secret's), any other `while` and `until` (they may never
+  end), `case` and functions (pi-keeper does not follow them), `$( )` and backticks (the output can become options or
   commands), a variable set after `&&` or `||` (it may not be set), and
   non-ASCII text in an expanded command (the shell's reading is
   not certain).
