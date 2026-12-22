@@ -61,7 +61,8 @@ export interface BridgeOptions {
 /** The child mode that follows a parent mode. An auto parent gives auto only with `subagentsFollowAuto`; child-auto.ts may still fall back (relaylessChildMode). */
 export function childModeFor(mode: ModeName, subagentsFollowAuto = false): ChildMode {
 	if (mode === "plan") return "plan";
-	if (mode === "auto" && subagentsFollowAuto) return "auto";
+	// a default-lane child would have every edit blocked in agentic mode, so the setting does not apply (AGENT-9)
+	if (mode === "agentic" || (mode === "auto" && subagentsFollowAuto)) return "auto";
 	return "default";
 }
 

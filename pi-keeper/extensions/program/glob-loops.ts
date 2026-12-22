@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { tokenize } from "../bash/tokenizer.ts";
 import { MAX_COMMAND_LENGTH, isInsideScratch, isKeeperTempPath, type Scratch } from "../bash/paths.ts";
 import { isReadOnlyCommand } from "../bash/verdict.ts";
-import { MAX_GLOB_WORDS, MAX_LOOP_BODIES, MAX_LOOP_WORDS, PROBLEMS, Refusal } from "./limits.ts";
+import { MAX_GLOB_WORDS, MAX_LOOP_BODIES, MAX_LOOP_WORDS, MAX_ROOMY_BODIES, OversizeRefusal, PROBLEMS, Refusal } from "./limits.ts";
 import { renderIf, renderWhileRead } from "./blocks.ts";
 import { lex, sitesIn, type Lexed, type Redirect, type Unit, type Word } from "./lex.ts";
 import {
@@ -118,7 +118,8 @@ function globValues(c: Cx, items: readonly LoopItem[], name: string, k: number, 
 		}
 		values.push(...expandGlobWord(c, item.pattern, spaceOk));
 	}
-	if (values.length > MAX_GLOB_WORDS) throw new Refusal(PROBLEMS.globMany(values.length));
+	if (values.length > (c.opts.roomy === true ? MAX_ROOMY_BODIES : MAX_GLOB_WORDS))
+		throw new OversizeRefusal(PROBLEMS.globMany(values.length));
 	return values;
 }
 
@@ -154,7 +155,8 @@ function renderLoop(
 	if (wordList.length === 0) throw new Refusal(PROBLEMS.loopEmpty);
 	const hasGlob = wordList.some((w) => isGlobWord(c, w));
 	if (hasGlob && c.opts.globs !== true) throw new Refusal(PROBLEMS.globNeedsGrant);
-	if (!hasGlob && wordList.length > MAX_LOOP_WORDS) throw new Refusal(PROBLEMS.loopMany(wordList.length));
+	if (!hasGlob && wordList.length > (c.opts.roomy === true ? MAX_ROOMY_BODIES : MAX_LOOP_WORDS))
+		throw new OversizeRefusal(PROBLEMS.loopMany(wordList.length));
 	// a glob word stays as its pattern until the loop's extent is known
 	const items = wordList.map((w): LoopItem => {
 		if (isGlobWord(c, w)) return { pattern: renderWord(c, w, bindings) };
@@ -200,7 +202,7 @@ function renderLoop(
 	const bodyMode: Mode = { ...mode, body: true, noCd: piped ? "piped" : mode.noCd };
 	const copies: string[] = [];
 	for (const value of values) {
-		if (++c.bodies > MAX_LOOP_BODIES) throw new Refusal(PROBLEMS.loopBodies);
+		if (++c.bodies > (c.opts.roomy === true ? MAX_ROOMY_BODIES : MAX_LOOP_BODIES)) throw new OversizeRefusal(PROBLEMS.loopBodies);
 		const inner = new Map(bindings);
 		inner.set(name, value);
 		copies.push(renderSeq(c, k + 2, doneIdx, inner, bodyMode, ";", "", true));

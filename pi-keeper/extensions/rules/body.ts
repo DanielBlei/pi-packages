@@ -30,6 +30,7 @@ const NEVER_READ_ONLY_TOOLS = new Set([
 	"edit",
 	"write",
 	"exit_plan_mode",
+	"ask_approval",
 	"mcp",
 	"mcpScript",
 	"subagent",
@@ -183,6 +184,7 @@ export function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolea
 		case "childCwdLocked":
 			return false;
 		case "launchNested":
+		case "oversize":
 			return false;
 	}
 }

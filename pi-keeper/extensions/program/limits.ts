@@ -16,12 +16,16 @@ export interface ExpandOptions {
 	busyDirs?: readonly (string | undefined)[];
 	/** The text is only for hazard checks: output redirects are kept, so `d=.git; echo > $d/x` expands. Allow rules never read it. */
 	hazard?: boolean;
+	/** Unroll loops up to `MAX_ROOMY_BODIES` rounds: nobody reads the result, it is only judged. */
+	roomy?: boolean;
 }
 
 export interface Program {
 	text: string;
 	changed: boolean;
 	problem?: string;
+	/** The problem is the size of a loop: nothing in it was judged. */
+	oversize?: boolean;
 	/** Directories whose files the analyzed python would load: a write there while it runs is not judged by this text. */
 	modules?: readonly string[];
 }
@@ -29,6 +33,9 @@ export interface Program {
 export const MAX_LOOP_WORDS = 16;
 
 export const MAX_LOOP_BODIES = 64;
+
+/** The rounds a loop may have when no user is there to read it (AGENT-11). */
+export const MAX_ROOMY_BODIES = 1024;
 
 /** A loop over a glob may have this many words in all. */
 export const MAX_GLOB_WORDS = 64;
@@ -138,3 +145,6 @@ export const PROBLEMS = {
 };
 
 export class Refusal extends Error {}
+
+/** A loop with too many words or rounds to unroll. */
+export class OversizeRefusal extends Refusal {}

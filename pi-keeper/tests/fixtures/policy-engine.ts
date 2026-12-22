@@ -12,7 +12,8 @@
 import { homedir } from "node:os";
 import type { Action, EvalContext, Matcher } from "../../extensions/rules/types.ts";
 import type { evaluate as Evaluate } from "../../extensions/rules/evaluate.ts";
-import type { MODES as Modes, GLOBAL_RULES as GlobalRules, ModeName } from "../../extensions/modes/table.ts";
+import type { MODES as Modes, GLOBAL_RULES as GlobalRules } from "../../extensions/modes/table.ts";
+import type { ChildMode } from "../../extensions/modes/prompts.ts";
 import type { bashWhy as BashWhy } from "../../extensions/rules/why.ts";
 import type {
 	approvalBreakdown as ApprovalBreakdown,
@@ -36,11 +37,11 @@ export interface Entry {
 	/** Default "bash". */
 	tool?: string;
 	ctx?: Partial<EvalContext>;
-	expect: Record<ModeName, Expect>;
+	expect: Record<ChildMode, Expect>;
 	/** Today's decision where it disagrees with `expect`. */
-	bug?: Partial<Record<ModeName, Expect>>;
+	bug?: Partial<Record<ChildMode, Expect>>;
 	/** Must never loosen: in every mode (`true`), or only in the listed ones. */
-	guard?: true | ModeName[];
+	guard?: true | ChildMode[];
 	/** Id of its near-miss / positive pair. */
 	twin?: string;
 }
@@ -64,7 +65,7 @@ export interface Judged {
 const AGENT_DIR = `${homedir()}/.pi/agent`;
 const PLAN_FILE = `${AGENT_DIR}/plans/project-2026-10-04-120000-ab12.md`;
 
-export function judge(entry: Entry, mode: ModeName, api: DecisionApi, env: FixtureEnv): Judged {
+export function judge(entry: Entry, mode: ChildMode, api: DecisionApi, env: FixtureEnv): Judged {
 	const command = entry.command(env);
 	const toolName = entry.tool ?? "bash";
 	const ctx: EvalContext = {
@@ -92,7 +93,7 @@ export function judge(entry: Entry, mode: ModeName, api: DecisionApi, env: Fixtu
 }
 
 /** The decision to assert now: today's on a known gap, else the rule's. `strict` ignores known gaps. */
-export function expected(entry: Entry, mode: ModeName, strict = false): Expect {
+export function expected(entry: Entry, mode: ChildMode, strict = false): Expect {
 	return (strict ? undefined : entry.bug?.[mode]) ?? entry.expect[mode];
 }
 

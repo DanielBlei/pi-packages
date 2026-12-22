@@ -1,6 +1,6 @@
 # pi-keeper
 
-Permission modes and a project rulebook for pi: `default`, `auto` and `plan`, per-project rules, and a plan → execute handoff. Each mode decides which tool calls run, which ask you, and which are blocked.
+Permission modes and a project rulebook for pi: `default`, `auto`, `agentic` and `plan`, per-project rules, and a plan → execute handoff. Each mode decides which tool calls run, which ask you, and which are blocked.
 
 **Mission:** keep a well-meaning agent inside what you handed it: ask before it loses, leaks, reaches or disarms something you did not hand over, and otherwise stay out of the way ([why](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/adr/0001-ground-rules.md)).
 
@@ -22,6 +22,7 @@ pi install npm:pi-keeper
 |---|---|---|---|---|
 | `default` (blue) | everyday work: you approve changes | reads, searches, read-only bash (loops and inline python included), anything your rules cover, read-only tools | edits, other bash, other tools | `sudo` & co |
 | `auto` (yellow) | a trusted task you are watching | almost everything, including deletes inside the project (its git repository) and temp the session created | dangerous commands, protected paths, writes, deletes and runs elsewhere, secrets, the first outside read | `sudo` & co |
+| `agentic` (red) | a goal carried to the end without you watching; `/mode agentic` only | what `auto` runs, and ordinary outside reads | nothing by itself; the model may escalate one blocked call | what `auto` asks about, with a reason, and what is too large to check; `/blocked` lists and approves it ([compared to auto](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#agentic-mode)) |
 | `plan` (green) | researching and writing a plan | reads, read-only bash, the plan file, the scratch dir | other bash | edits, other tools, dangerous commands, `sudo` & co |
 
 In `default` and `auto`, creating and writing under a `/tmp/pi-keeper-*` dir runs without asking, for the agent and its subagents, when the dir is yours, not group or world writable and reached through no link. Deleting inside the session's own scratch dir also runs (the dir itself is never removed). Removals and moves in other such dirs, secret files and protected names still ask: see [temp dirs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#pi-keeper-temp-dirs).
@@ -55,7 +56,7 @@ Without them pi-keeper works standalone.
 
 pi-keeper decides from the command text and tool arguments. A shell is too flexible for that to be complete, so it does not guarantee a harmful command is caught.
 
-- No mode is bulletproof; `auto` lets the most through. Prefer `plan` or `default` and add the narrowest rule that works.
+- No mode is bulletproof; `auto` and `agentic` let the most through, and `agentic` does it with nobody watching. Prefer `plan` or `default` and add the narrowest rule that works.
 - Read each dialog before you approve it, and review changes before you commit, push or deploy.
 - For untrusted code or unattended runs, isolate with a container, a VM or a separate user without your credentials.
 

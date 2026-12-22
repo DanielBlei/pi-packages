@@ -1,7 +1,7 @@
 {
 	"name": "pi-keeper",
-	"version": "0.2.4",
-	"description": "Permission modes for pi (default, auto and plan) with per-project allow, ask and deny rules and a plan you approve before any edit.",
+	"version": "0.3.0",
+	"description": "Permission modes for pi (default, auto, agentic and plan) with per-project allow, ask and deny rules and a plan you approve before any edit.",
 	"license": "Apache-2.0",
 	"author": "Daniel Blei",
 	"bugs": {

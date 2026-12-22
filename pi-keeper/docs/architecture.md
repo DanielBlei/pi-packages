@@ -31,7 +31,7 @@ it names files and symbols, not line numbers, so it stays true longer.
 | Wiring | `extensions/index.ts` | Default export `keeperExtension(pi, {childMode})`: creates the state objects of the session and wires the `keeper/` modules, in registration order |
 | Wiring | `extensions/keeper/` | `state.ts` (the state interfaces), `create*` factories (grants, modes, lanes, project and rulebook review, background asks, `ask.ts`, `judge.ts`, `/permissions` and `/keeper` logic) and `register*` functions (events, `exit_plan_mode`, commands, shortcuts). Each gets only the state and functions it uses; none holds module-level state |
 | Wiring | `extensions/child-plan.ts`, `child-default.ts`, `child-auto.ts` | Entry shims for subagent children (`childMode` forced; `child-auto` picks auto or default by whether the child's asks can reach a user: a UI relay, or the parent's mailbox); not in the pi manifest |
-| Data | `extensions/modes/` | `MODES` (default/auto/plan: tools, rules, fallback, badge, prompt), `GLOBAL_RULES`, `MODE_CYCLE`, `MODE_ANNOUNCEMENTS`, `PRIVILEGE_REASON`, every command/path table |
+| Data | `extensions/modes/` | `MODES` (default/auto/agentic/plan: tools, rules, fallback, badge, prompt), `GLOBAL_RULES`, `MODE_CYCLE` (the shortcut), `MODE_NAMES` (`/mode`), `MODE_ANNOUNCEMENTS`, `PRIVILEGE_REASON`, every command/path table |
 | Analysis | `extensions/python-hazard.ts`, `script-hazard.ts` | Visible effects of inline code as shell lines for the hazard checks |
 | Decision | `extensions/rules/` | `evaluate`, the `Matcher` union, `lockApprovedInput`, `commandOf`/`pathOf` |
 | Shells | `extensions/utils.ts`, `modes.ts`, `rules.ts`, `project-rules.ts` | Re-export `bash/`, `modes/`, `rules/` and `project-rules/`: `scripts/replay.ts` loads these paths from every tree it compares. New code imports the real files |
@@ -56,7 +56,7 @@ it names files and symbols, not line numbers, so it stays true longer.
 | Background asks | `extensions/secure-file.ts` | Shared hardened I/O: `writeFileAtomic` (0600, O_EXCL|O_NOFOLLOW, rename), `ensureSecureDir` (0700, ours, symlink walk), `readJsonFile` (lstat, O_NOFOLLOW, owner, size cap), `isPidAlive` |
 | Integration | `extensions/rtk-rewrite.ts` | Optional `rtk rewrite` of approved bash |
 | Observability | `extensions/telemetry.ts` | `pi-keeper-permission` session entries (never sent to the model) |
-| Prompts | `prompts/contract.md`, `plan-mode.md`, `auto-mode.md`, `default-mode.md`, `child-plan.md`, `child-default.md`, `child-auto.md` | `contract.md` is the constant system-prompt section; the mode prompts are the first part of the mode message; none load as commands; the one template is `prompt-templates/new-rule.md` (`/new-rule`) |
+| Prompts | `prompts/contract.md`, `plan-mode.md`, `auto-mode.md`, `agentic-mode.md`, `default-mode.md`, `child-plan.md`, `child-default.md`, `child-auto.md` | `contract.md` is the constant system-prompt section; the mode prompts are the first part of the mode message; none load as commands; the one template is `prompt-templates/new-rule.md` (`/new-rule`) |
 | Prompt blocks | `extensions/prompt-blocks.ts` | Composes the constant section (with its `{{placement}}` paragraph), the mode message and a child's rules message, and decides what still needs sending (`nextDelivery`: the whole block on any change, a grant included, the context lines' `context` fingerprint); pure, unit-tested |
 | Context lines | `extensions/context-line.ts` | The git and date lines for the mode/rules messages: `readGitState` walks up to the first `.git` (a worktree's `gitdir` file and its `commondir` included, never crossing the home directory), `todayLine` states the local date; fail-soft — every git file is read capped and regular-only (`readCappedText`: a FIFO or a link to a device is refused, never read), and a name git could not have written (`isPlausibleBranch`, which also refuses a reftable repo's `.invalid` placeholder) means the part is left out; unit-tested |
 | Rulebook | `extensions/rulebook/rulebook.ts` | Behavior rules that fire on the model's finished answer: rule files (`description` + `condition` + body), discovery (user `<agent dir>/pi-keeper/rules`, project `.pi/rules` behind the trust gate), matching the last `RULE_SCAN_CAP` chars (each match grown to its sentence, `except` on it, once while the correction is in context, `firedInContext`), the correction text from `prompts/rule-warning.md`, the fired records read back from the branch, the example rule `ensureUserRuleDir` seeds once (`.example-seeded` marker), and the skip reasons; free of pi types, unit-tested |
@@ -232,7 +232,7 @@ asks, and rules you approved cover bash.
 flowchart TD
     d_call(["tool call<br/>the global rules also apply"]) --> d_deny
     subgraph d_deny["1. Deny layer"]
-        d_deny_exit["Ending plan mode while not planning<br/>tool: exit_plan_mode"]
+        d_deny_exit["Tools of another mode: ending plan mode, escalating a blocked call<br/>tool: exit_plan_mode<br/>tool: ask_approval"]
     end
     d_deny -- match --> d_r_deny(["DENY"])
     d_deny -- none --> d_ask
@@ -264,7 +264,7 @@ flowchart TD
     class d_allow,d_r_allow allowC
 ```
 
-**auto** (fallback: allow): nearly everything runs; a fixed list asks.
+**auto** (fallback: allow): nearly everything runs; a fixed list asks. **agentic** uses the same rules object, so it has no chart: `judge.ts` blocks where auto asks ([Agentic mode](#agentic-mode)).
 
 ```mermaid
 %% chart: auto
@@ -422,6 +422,17 @@ Auto is "allow everything, except a fixed ask list": the `ask` rules of `MODES.a
 - **Inline code:** `python-hazard.ts` (python's `ast`, never run) and `script-hazard.ts` (a text scan of `node`, `deno`, `perl`, `ruby` one-liners) turn visible effects into shell lines (`rm -r -- 'p'`, `touch -- 'p'`, `cat -- 'p'`, `env`, the command itself) that only the hazard checks read; `dangerousBash` reads them in every mode. A delete with an unknown target becomes one on `"$PK_UNRESOLVED"`; other unread code is left out. Extracting a zip or tar archive in python is a write to the target directory, and in a place nobody knows (`cd "$X"`, `env -C "$X"`, `os.chdir` to a computed path) each visible effect is judged there too, so a delete or rename asks as the shell's would. With no `python3`, python code asks. Python script files are read the same way (`scriptFiles`); for one of the project, lines with an unresolved target are dropped (RUN-2). Other script files are not read.
 - **Secret session "yes":** `secretCallKey` (tool, directory and command, or file); `evaluate` then skips the secret asks for that exact call.
 
+## Agentic mode
+
+The rules are [ADR 0011](adr/0011-agentic-mode.md). `evaluate` still answers `ask`; `unattended()` (`keeper/blocked.ts`) says that nobody is asked, from the parent's mode or, in a child, from the `unattended` flag of the relay or the grants snapshot.
+
+- **Block:** `judge.ts` records the call and returns the block text before the dialog queue, and again after waiting in it, since the mode may have changed. `sudo` and project `deny` are recorded too, marked as never approvable.
+- **Escalation:** `ask_approval` (`keeper/ask-approval-tool.ts`) runs `ask()` in the dialog queue, releases the queue, then runs the stored input with pi's `ctx.executeTool`. That nested call passes the gate again: `takeApproval` accepts it once, by parent tool call id and input, and a rule that denies by then wins.
+- **Outside reads:** `readUnattended` (`keeper/subject.ts`) and `secretUnderRead` (`keeper/outside-read.ts`): the directories are scanned, then granted for that one judgement. Never `outsideReadsAllowed`, which skips every outside check.
+- **Size limits:** `measure` (`keeper/oversize.ts`) looks again at a bash command the rules allow: `programOf(…, roomy)` unrolls loops up to `MAX_ROOMY_BODIES` and the rules judge the result; a larger loop, a python file `unreadScript` finds too large or not read to its end, or a command over `MAX_CHECKED_BYTES` is an ask with the matcher `oversize`.
+- **Limits:** `withLimit` (`keeper/blocked.ts`) adds the texts of AGENT-7 (turns in a row, settled at `turn_end`) and AGENT-12 (one reminder per run) to a block, in children too.
+- **Subagents:** a foreground child blocks itself and lists the call through `noteBlocked` on the relay; a background child's request is denied and listed by `judgeRemote`.
+
 ## Dialog behavior worth knowing
 
 "Why it asks" is built from the same blockers that make a command not read-only (from the expanded program when there is one, or the reason the expansion was refused), so the explanation and the decision cannot drift. *No* ends the turn and queued parallel calls are rejected until the next input; *No, and tell pi* returns your text as the reason so the model keeps working. Code: `extensions/preview.ts` (sanitised, bounded previews), `extensions/attention.ts`.
@@ -449,6 +460,8 @@ Two paths run constantly: a decision on every tool call, and a poll of the empty
 | `session_start` / `session_tree` | Restore mode and plan file from the branch, reset per-session flags, restore the session's recorded scratch dir (a continuation reuses it; a branch switch keeps the live dir), schedule the scratch sweep (parent only, once per process, on a timer after the restore), sync bridge/relay, (re)start the ask server (parent only) |
 | `session_shutdown`, `mcp_servers_change` | Dispose registrations; stop the ask server (denying pending asks); drop cached MCP hints |
 | Tool `exit_plan_mode` | Plan approval (`defaultActive: false`; declared in every mode so the tool list never changes, denied by rule outside plan mode) |
+| Tool `ask_approval` | Escalates one blocked call in agentic mode (`defaultActive: false`; declared in every mode so the tool list never changes; default and plan deny it, auto answers that it works only in agentic) |
+| Command `/blocked`, `agent_settled` | Lists and approves blocked calls; the row at the end of a run (`keeper/blocked-command.ts`) |
 | Commands `/mode`, `/plan`, `/permissions`, `/rules`, `/keeper`, `/approvals` | Mode picker, plan file, rule management, the rulebook listing, settings (selector + `<setting> <value>`: on/off, a choice or a duration, persisted to the config file), open the waiting background asks (parent only) |
 | Shortcuts Alt+M, Ctrl+Shift+M (`modeShortcuts`, `/keeper`) | Cycle default → auto → plan |
 | Flag `--enable-builtin-tools` | Bring back pi's grep/find/ls |
@@ -464,6 +477,7 @@ Two paths run constantly: a decision on every tool call, and a poll of the empty
 | `readOnlyTools` | closure, from `<agent dir>/pi-keeper.json` | Re-read on `session_start` |
 | Allow-all-edits flag | closure | Reset when a new session starts (`/new`, `/resume`, fork) |
 | Workflow-command grant | closure | One run |
+| Blocked calls | `blockedState`; session entries `pi-keeper-blocked` (redacted, no input) and `pi-keeper-blocked-row` | Restored per branch; inputs, approvals and counts only in memory |
 | Project rules | `<project>/.pi/settings.local.json` | Persistent; allow rules need the trust hash |
 | Rulebook rules fired this session | `pi-keeper-rule-fired` session entries, read back on `session_start`/`session_tree` (`firedFromBranch`); the ones still in context (`firedInContext`) also on `session_compact` | In the session file; a resume or a fork cannot re-fire one while its correction is in context |
 | `unless-ran` fires of this prompt, fires waiting for an outcome | `rulebookState.runFired`, `rulebookState.pending` | Reset by a user prompt (`runFired`) and at `agent_settled` (`pending`) |
@@ -533,6 +547,9 @@ sentence followed by the plan, and a rejection that says "stop and wait"
 | `exit_plan_mode` description and `commands` parameter | `keeper/exit-plan-tool.ts` | In the tool list | When to use it, that it reads the file |
 | The answer to a review pi-keeper opened itself | `keeper/plan-fallback.ts` (`pi-keeper-plan-answer`, hidden, starts a run) | On approval or a note | The same text as the `exit_plan_mode` result |
 | Approval / feedback / reject / abort / superseded results | `keeper/exit-plan-tool.ts` | Tool result | Tell the model exactly what happens next. A "keep planning" note names both moves — an edit for a change request, a text answer for a question such as "where is the plan?" — and always asks for the tool again, because the review stays open until the user decides |
+| Block texts | `keeper/blocked.ts` (`SAFER_ROUTES` and the other texts) | Tool result in agentic mode | The reason, a safer route by matcher, and "don't reach the same effect another way" |
+| `ask_approval` description | `keeper/ask-approval-tool.ts` | In the tool list | Last resort, one exact call |
+| `/blocked` message | `resumeText` (`keeper/blocked.ts`), hidden, starts a run | After an approval in `/blocked` | Which ids to call `ask_approval` for |
 | Deny reasons | `denyReason`, `PRIVILEGE_REASON`, `rejectionReason` | Tool result of a blocked call | Why, and the alternative |
 | Child prompts | `prompts/child-*.md` | Subagent system prompt | Permission behavior of a child |
 | Rule warning | `prompts/rule-warning.md` via `RULE_WARNING`, filled in by `correctionText()` (`rulebook.ts`) | A hidden `pi-keeper-rule` message, only when a rule fires, once per rule per session | What happened (a rule matched your last message; a warning, not a block), what to do (fix a real violation in your next message, otherwise continue), then the rule's name, description and body |

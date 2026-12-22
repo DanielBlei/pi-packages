@@ -92,6 +92,10 @@ export function modeFlashChoice(secs: number): string {
 	);
 }
 
+/** The panel's choices for the Agentic settings; the file takes other values within the bounds in config.ts. */
+export const AGENTIC_WAIT_CHOICES = ["off", "15s", "30s", "1m", "2m", "5m", "10m"] as const;
+export const AGENTIC_ROW_CHOICES = ["off", "2", "3", "5", "10"] as const;
+
 /** Whether pi-shell-highlight's highlighter is registered now (read at each use, so a later load counts). */
 export const highlighterLoaded = (): boolean => commandHighlighter() !== undefined;
 
@@ -126,6 +130,11 @@ export function flowSections(): { id: string; label: string; groups: { label: st
 					],
 				},
 			],
+		},
+		{
+			id: "agentic",
+			label: "Agentic",
+			groups: [{ label: "", keys: ["agentic-ask-timeout", "agentic-blocks-in-a-row"] }],
 		},
 	];
 }

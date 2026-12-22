@@ -300,7 +300,7 @@ describe("flow 6: /permissions and /mode", () => {
 		assert.match(text, /Current mode: default/);
 		assert.match(text, /deny 1/);
 		assert.match(text, /deny: Bash\(git push \*\)/);
-		assert.match(text, /Usage: \/mode \[default\|auto\|plan\]/);
+		assert.match(text, /Usage: \/mode \[default\|auto\|agentic\|plan\]/);
 
 		// with a UI: a selector, not the text dump
 		const notesBefore = h.notifications.length;
@@ -331,7 +331,7 @@ describe("flow 6: /permissions and /mode", () => {
 		);
 		assert.deepEqual(
 			h.complete("mode", "")?.map((c) => c.value),
-			["default", "auto", "plan"],
+			["default", "auto", "agentic", "plan"],
 		);
 		assert.equal(h.complete("mode", "z"), null);
 	});
@@ -619,7 +619,7 @@ describe("flow 13: mode persistence", () => {
 
 	it("Alt+M cycles default, auto, plan and back; each change is persisted and shown", async () => {
 		await h.shortcut("alt+m");
-		assert.match(lastStatus(h), /» auto/);
+		assert.match(lastStatus(h), /^»\s+auto/);
 		await h.shortcut("alt+m");
 		assert.match(lastStatus(h), /≡ plan/);
 		await h.shortcut("alt+m");
@@ -645,16 +645,16 @@ describe("flow 13: mode persistence", () => {
 	it("/mode without arguments opens a selector: a pick switches, Esc keeps the mode", async () => {
 		const h = await startPi({ sandbox: sb });
 		await h.session();
-		h.answer(/Current mode: ● default/, /» auto/);
+		h.answer(/Current mode: ● default/, /^»\s+auto/);
 		await h.command("mode", "");
-		assert.match(lastStatus(h), /» auto/);
+		assert.match(lastStatus(h), /^»\s+auto/);
 		assert.ok(notes(h).includes("Mode: auto"));
 		assert.equal(h.sentMessages.length, 0, "an idle switch sends nothing: the next prompt carries the mode");
 		const dialog = h.dialogs.at(-1);
 		assert.equal(dialog?.kind, "custom");
-		assert.equal(dialog?.options.length, 3, "default, auto and plan");
+		assert.equal(dialog?.options.length, 4, "default, auto, agentic and plan");
 		const rows = (dialog?.title ?? "").split("\n").filter((l) => / — /.test(l));
-		assert.equal(rows.length, 3);
+		assert.equal(rows.length, 4);
 		assert.deepEqual(
 			rows.filter((l) => l.includes("(current)")),
 			rows.slice(0, 1),
@@ -667,7 +667,7 @@ describe("flow 13: mode persistence", () => {
 		);
 		h.answer(/Current mode: » auto/, "esc");
 		await h.command("mode", "");
-		assert.match(lastStatus(h), /» auto/);
+		assert.match(lastStatus(h), /^»\s+auto/);
 		assert.equal(h.sentMessages.length, 0, "Esc changed nothing");
 		h.assertNoPendingAnswers();
 	});

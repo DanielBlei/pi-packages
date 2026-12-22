@@ -1,10 +1,11 @@
 /**
  * pi-keeper
  *
- * Permission modes for Pi, cycled with Ctrl+Shift+M (or Alt+M): default -> auto -> plan -> default
+ * Permission modes for Pi, cycled with Ctrl+Shift+M (or Alt+M): default -> auto -> plan -> default. Agentic is entered with /mode only.
  *
  * - default: reads, read-only bash and read-only tools run; everything else asks
  * - auto:    everything runs, except dangerous commands, protected paths, secrets and paths outside the cwd, which ask
+ * - agentic: like auto, but what auto asks about is blocked with a reason and listed (docs/adr/0011-agentic-mode.md)
  * - plan:    read-only allowlist; only the session plan file is writable; exit_plan_mode asks for approval
  *
  * Privilege escalation (sudo, su, doas, ...) is denied in every mode.
@@ -24,7 +25,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "./modes/prompts.ts";
 import { BASH_SHELL_FACT } from "./prompt-blocks.ts";
-import { MODE_CYCLE, MODES } from "./modes/table.ts";
+import { MODE_NAMES, MODES } from "./modes/table.ts";
 import type { ToolHints } from "./rules/types.ts";
 import { skillDirsFromPrompt } from "./bash/outside-reads.ts";
 import { sha256 } from "./project-rules/files.ts";
@@ -47,6 +48,7 @@ import type { PublicationState } from "./keeper/state.ts";
 import type { ScratchState } from "./keeper/state.ts";
 import type { AsksState } from "./keeper/state.ts";
 import type { DialogsState } from "./keeper/state.ts";
+import type { BlockedState } from "./keeper/state.ts";
 import { createLane } from "./keeper/lane.ts";
 import { createThinkingLevel } from "./keeper/thinking-level.ts";
 import { createRulebookReview } from "./keeper/rulebook-review.ts";
@@ -61,6 +63,10 @@ import { createSubjects } from "./keeper/subject.ts";
 import { createRemoteAsks } from "./keeper/remote-asks.ts";
 import { createDenials } from "./keeper/denials.ts";
 import { createAsk } from "./keeper/ask.ts";
+import { createBlocked } from "./keeper/blocked.ts";
+import { registerAskApprovalTool } from "./keeper/ask-approval-tool.ts";
+import { registerBlockedCommand } from "./keeper/blocked-command.ts";
+import { findUiRelay } from "./ui-relay.ts";
 import { createJudge } from "./keeper/judge.ts";
 import { createPermissions } from "./keeper/permissions.ts";
 import { createFlowSettings } from "./keeper/flow-settings.ts";
@@ -85,7 +91,7 @@ const crossSession: CrossSessionState = { rewriter: null, runSystemPrompt: undef
  * once per session, so runs can be told apart after a prompt edit (also a prompt-cache event).
  */
 const PROMPT_VERSION = sha256(
-	[CONTRACT, ...MODE_CYCLE.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS), BASH_SHELL_FACT].join("\n"),
+	[CONTRACT, ...MODE_NAMES.map((mode) => MODES[mode].prompt), ...Object.values(CHILD_PROMPTS), BASH_SHELL_FACT].join("\n"),
 ).slice(0, 12);
 
 /** The skill directories named by `prompt`, recomputed only when the prompt text changes. */
@@ -208,12 +214,24 @@ export default function keeperExtension(
 		cwdCheck: undefined,
 		line: undefined,
 		hint: undefined,
+		unattended: undefined,
 		realCwds: new Map<string, string>(),
 	};
 
 	const runState: RunState = {
 		rejectedThisRun: false,
 		commandGrant: undefined,
+	};
+
+	const blockedState: BlockedState = {
+		calls: new Map(),
+		next: 1,
+		thisRun: new Set<string>(),
+		streak: 0,
+		turn: { calls: 0, blocked: 0 },
+		run: { blocked: 0, reminded: false },
+		unanswered: false,
+		inUse: undefined,
 	};
 
 	const callsState: CallsState = {
@@ -228,6 +246,16 @@ export default function keeperExtension(
 	};
 
 	setPreviewTextColor(settingsState.config.commandColors);
+
+	const blocked = createBlocked({
+		pi,
+		childMode,
+		modeState,
+		settingsState,
+		blockedState,
+		parentUnattended: () => sharedRules()?.unattended === true,
+		tellParent: (...args) => findUiRelay()?.noteBlocked?.(...args),
+	});
 
 	const { selfSubject, pathContext, scratchLine, restoreScratch, evalContext, hintsOf, decide } = createSubjects({
 		skillDirsOf,
@@ -244,6 +272,7 @@ export default function keeperExtension(
 		sharedRules: (...args) => sharedRules(...args),
 		grantPatterns: (...args) => grantPatterns(...args),
 		ctxUi: (...args) => ctxUi(...args),
+		unattended: blocked.unattended,
 		writesUnderRunningScript: (...args) => writesUnderRunningScript(...args),
 	});
 
@@ -283,7 +312,7 @@ export default function keeperExtension(
 		addToolGrant,
 		rememberVerbatim,
 		rememberForSession,
-	} = createGrants({ crossSession, childMode, grantState, publicationState, runState });
+	} = createGrants({ crossSession, childMode, modeState, grantState, publicationState, runState });
 
 	const { currentThinkingLevel, applyChildThinking } = createThinkingLevel({
 		pi,
@@ -301,6 +330,12 @@ export default function keeperExtension(
 		grantState,
 		settingsState,
 		decide: (...args) => decide(...args),
+		unattended: blocked.unattended,
+		recordBlocked: (call, decision, why, label) => {
+			const { entry, repeated } = blocked.record(call, decision, why, label);
+			return { id: entry.id, repeated };
+		},
+		pathContext: (...args) => pathContext(...args),
 		realCwdOf: (...args) => realCwdOf(...args),
 		ownScratchDir: () => scratchState.dir,
 		ownGrants: (...args) => ownGrants(...args),
@@ -356,6 +391,8 @@ export default function keeperExtension(
 		syncWorkingMessage: (...args) => syncWorkingMessage(...args),
 		flashMode: (...args) => flashMode(...args),
 		switchNote: (...args) => switchNote(...args),
+		syncGrants: (...args) => syncGrants(...args),
+		dropBlockedState: blocked.modeChanged,
 	});
 
 	const { denyReason, relaylessChildDeny, askTheParent, rejectionReason } = createDenials({
@@ -366,6 +403,8 @@ export default function keeperExtension(
 		asksState,
 		projectRulesState,
 		settingsState,
+		blockedText: (call, decision, ctx) =>
+			blocked.unattended() ? blocked.withLimit(blocked.block(call, decision, pathContext(ctx), ctx)) : undefined,
 	});
 
 	const { ask } = createAsk({
@@ -438,8 +477,29 @@ export default function keeperExtension(
 		allowNote: (...args) => allowNote(...args),
 		denyReason: (...args) => denyReason(...args),
 		rejectionReason: (...args) => rejectionReason(...args),
+		blocked,
+		asksByMail: () => childMode !== undefined && asksState.parentAsks && findUiRelay() === undefined,
+		pathContext: (...args) => pathContext(...args),
 		ask: (...args) => ask(...args),
 	});
+
+	const { askAbout } = registerAskApprovalTool({
+		pi,
+		childMode,
+		modeState,
+		settingsState,
+		dialogsState,
+		blockedState,
+		blocked,
+		selfSubject: (...args) => selfSubject(...args),
+		decide: (...args) => decide(...args),
+		denyReason: (...args) => denyReason(...args),
+		runModeShortcut: (...args) => runModeShortcut(...args),
+		ask: (...args) => ask(...args),
+	});
+
+	if (childMode === undefined)
+		registerBlockedCommand({ pi, modeState, blockedState, blocked, decide: (...args) => decide(...args), askAbout });
 
 	registerCallEvents({
 		pi,
@@ -578,6 +638,7 @@ export default function keeperExtension(
 		currentDelivery: (...args) => currentDelivery(...args),
 		clearFlash: (...args) => clearFlash(...args),
 		restoreState: (...args) => restoreState(...args),
+		restoreBlocked: blocked.restore,
 		offerCcExtensionsFix: (...args) => offerCcExtensionsFix(...args),
 	});
 

@@ -153,6 +153,15 @@ export const DEFAULT_MODE_FLASH_SECS = 0;
 export const MIN_MODE_FLASH_SECS = 0.1;
 export const MAX_MODE_FLASH_SECS = 10;
 
+/** How long agentic mode's escalation dialog waits (ms); 0 never opens one. */
+export const DEFAULT_AGENTIC_ASK_TIMEOUT_MS = 120_000;
+export const MIN_AGENTIC_ASK_TIMEOUT_MS = 5_000;
+export const MAX_AGENTIC_ASK_TIMEOUT_MS = 30 * 60_000;
+
+/** Fully blocked turns in a row before agentic mode tells the model to move on; 0 never does. */
+export const DEFAULT_AGENTIC_BLOCKS_IN_A_ROW = 3;
+export const MAX_AGENTIC_BLOCKS_IN_A_ROW = 50;
+
 /**
  * Read-only tools of the packages in use (web access, code overview, LSP, ast
  * search, MCP resources) when the file doesn't say. `bg_wait` (pi-subagents)
@@ -248,6 +257,10 @@ export interface KeeperConfig {
 	subagentThinking: SubagentThinkingMode;
 	/** Theme slot for the full-command text in the permission dialog, or a syntax renderer. Undefined when unset: see `effectiveCommandColors`. */
 	commandColors: PreviewTextColor | undefined;
+	/** How long agentic mode's escalation dialog waits, in ms; 0 = never ask. Default 120000. */
+	agenticAskTimeoutMs: number;
+	/** Fully blocked turns in a row before the model is told to move on; twice that ends the run; 0 = off. Default 3. */
+	agenticBlocksInARow: number;
 	/** One line per problem (unreadable file, wrong shape, rejected name); empty when the file is fine or absent. */
 	warnings: string[];
 }
@@ -259,6 +272,7 @@ export const UNLISTABLE_TOOLS: ReadonlySet<string> = new Set([
 	"edit",
 	"write",
 	"exit_plan_mode",
+	"ask_approval",
 	"mcp",
 	"mcpScript",
 	"subagent",
@@ -279,6 +293,19 @@ function parseToolNames(listed: unknown, warnings: string[]): Set<string> {
 		else warnings.push(`readOnlyTools: ignored ${JSON.stringify(entry)} (not a plain tool name)`);
 	}
 	return names;
+}
+
+/** A number where 0 means off: kept as it is, since clamping it would turn the setting back on at the next start. */
+function parseOffOr(raw: unknown, key: string, unit: string, bounds: { min: number; max: number; or: number }, warnings: string[]): number {
+	if (raw === undefined) return bounds.or;
+	if (typeof raw !== "number" || !Number.isFinite(raw)) {
+		warnings.push(`${key} must be ${unit}; using ${bounds.or}`);
+		return bounds.or;
+	}
+	if (raw === 0) return 0;
+	const value = Math.min(bounds.max, Math.max(bounds.min, Math.round(raw)));
+	if (value !== raw) warnings.push(`${key} must be 0 (off) or a whole number from ${bounds.min} to ${bounds.max}; using ${value}`);
+	return value;
 }
 
 function parseFlashSecs(rawFlash: unknown, warnings: string[]): number {
@@ -391,6 +418,21 @@ export function parseConfig(text: string): KeeperConfig {
 	else if (rawPreviewColor !== undefined)
 		warnings.push(`commandColors must be "dim", "muted", "text", "builtin-syntax" or "shell-highlight"; using the default`);
 	const backgroundAskTimeoutMs = parseAskTimeout((value as { backgroundAskTimeoutMs?: unknown }).backgroundAskTimeoutMs, warnings);
+	const { agenticAskTimeoutMs: rawAgenticWait, agenticBlocksInARow: rawInARow } = value as Record<string, unknown>;
+	const agenticAskTimeoutMs = parseOffOr(
+		rawAgenticWait,
+		"agenticAskTimeoutMs",
+		"a number of milliseconds",
+		{ min: MIN_AGENTIC_ASK_TIMEOUT_MS, max: MAX_AGENTIC_ASK_TIMEOUT_MS, or: DEFAULT_AGENTIC_ASK_TIMEOUT_MS },
+		warnings,
+	);
+	const agenticBlocksInARow = parseOffOr(
+		rawInARow,
+		"agenticBlocksInARow",
+		"a number of turns",
+		{ min: 1, max: MAX_AGENTIC_BLOCKS_IN_A_ROW, or: DEFAULT_AGENTIC_BLOCKS_IN_A_ROW },
+		warnings,
+	);
 	// readOnlyTools absent or unusable: the defaults; a valid list (empty included) replaces them
 	return {
 		readOnlyTools: Array.isArray(listed) ? names : new Set(DEFAULT_READ_ONLY_TOOLS),
@@ -412,6 +454,8 @@ export function parseConfig(text: string): KeeperConfig {
 		backgroundAskPopup,
 		subagentThinking,
 		commandColors,
+		agenticAskTimeoutMs,
+		agenticBlocksInARow,
 		warnings,
 	};
 }
@@ -438,6 +482,8 @@ function fallback(warnings: string[]): KeeperConfig {
 		backgroundAskPopup: "always",
 		subagentThinking: "follow",
 		commandColors: undefined,
+		agenticAskTimeoutMs: DEFAULT_AGENTIC_ASK_TIMEOUT_MS,
+		agenticBlocksInARow: DEFAULT_AGENTIC_BLOCKS_IN_A_ROW,
 		warnings,
 	};
 }
@@ -482,6 +528,8 @@ export function saveConfig(
 		modeFlashSecs?: number;
 		modeStatus?: boolean;
 		modeWorkingRow?: boolean;
+		agenticAskTimeoutMs?: number;
+		agenticBlocksInARow?: number;
 		/** The mode keys; `null` removes the entry (the built-in pair). */
 		modeShortcuts?: readonly string[] | null;
 		/** One rule's own judge model; `model: undefined` removes the entry. */
@@ -524,6 +572,8 @@ export function saveConfig(
 	if (update.modeFlashSecs !== undefined) value.modeFlashSecs = update.modeFlashSecs;
 	if (update.modeStatus !== undefined) value.modeStatus = update.modeStatus;
 	if (update.modeWorkingRow !== undefined) value.modeWorkingRow = update.modeWorkingRow;
+	if (update.agenticAskTimeoutMs !== undefined) value.agenticAskTimeoutMs = update.agenticAskTimeoutMs;
+	if (update.agenticBlocksInARow !== undefined) value.agenticBlocksInARow = update.agenticBlocksInARow;
 	if (update.modeShortcuts === null) delete value.modeShortcuts;
 	else if (update.modeShortcuts !== undefined) value.modeShortcuts = [...update.modeShortcuts];
 	if (update.ruleJudgeModel !== undefined) {

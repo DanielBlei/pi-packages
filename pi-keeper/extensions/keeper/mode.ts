@@ -23,6 +23,10 @@ export interface ModesDeps {
 	syncWorkingMessage: (ctx: ExtensionContext, force?: boolean) => void;
 	flashMode: (mode: ModeName, ctx: ExtensionContext) => void;
 	switchNote: (previousMode: ModeName, mode: ModeName) => string;
+	/** Children read the mode's "asks are blocked" with the grants. */
+	syncGrants: () => void;
+	/** Approvals and counts of blocked calls belong to the mode they were given in. */
+	dropBlockedState: () => void;
 }
 
 export function createModes({
@@ -36,6 +40,8 @@ export function createModes({
 	syncWorkingMessage,
 	flashMode,
 	switchNote,
+	syncGrants,
+	dropBlockedState,
 }: ModesDeps) {
 	function persistState(): void {
 		const state: KeeperState = { mode: modeState.current, planFilePath: modeState.planFilePath };
@@ -68,6 +74,8 @@ export function createModes({
 		refreshStatus(ctx);
 		persistState();
 		syncBridge(ctx);
+		syncGrants();
+		if (previousMode !== mode) dropBlockedState();
 		syncWorkingMessage(ctx);
 		if (previousMode !== mode) flashMode(mode, ctx);
 
@@ -112,6 +120,11 @@ export function createModes({
 			return;
 		}
 		applyMode(mode, ctx, { announce: options.announce ?? true });
+		if (MODES[mode].unattended === true && !settingsState.config.subagentsFollowAuto)
+			ctx.ui.notify(
+				"subagents-follow-auto is off, but in agentic mode subagents run in the auto lane; what they would ask about is blocked.",
+				"info",
+			);
 		ctx.ui.notify(`Mode: ${MODES[mode].badge}`, "info");
 	}
 

@@ -2,7 +2,7 @@
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
-import { MODES, MODE_CYCLE, type ModeName } from "../modes/table.ts";
+import { MODES, MODE_NAMES, type ModeName } from "../modes/table.ts";
 import { selectModeDialog } from "../dialog.ts";
 import { sanitizeForTerminal } from "../preview.ts";
 import { patternText, hasContent } from "./shared.ts";
@@ -66,14 +66,14 @@ export function createPlanView({
 				session.push(`${grantState.grants.verbatim.length} exact command${grantState.grants.verbatim.length === 1 ? "" : "s"}`);
 			if (session.length > 0) lines.push(`Session rules: ${session.join(", ")}`);
 			lines.push("/permissions lists, removes and adds rules");
-			lines.push(`Usage: /mode [${MODE_CYCLE.join("|")}]`);
+			lines.push(`Usage: /mode [${MODE_NAMES.join("|")}]`);
 			ctx.ui.notify(sanitizeForTerminal(lines.join("\n")), "info");
 			return;
 		}
 		const index = await userDialog(ctx, () =>
 			selectModeDialog(
 				ctx,
-				MODE_CYCLE.map((m) => ({
+				MODE_NAMES.map((m) => ({
 					icon: MODES[m].icon,
 					badge: MODES[m].badge,
 					color: MODES[m].color,
@@ -85,7 +85,7 @@ export function createPlanView({
 				(data) => runModeShortcut(data, ctx),
 			),
 		);
-		const mode = index === undefined ? undefined : MODE_CYCLE[index];
+		const mode = index === undefined ? undefined : MODE_NAMES[index];
 		if (mode !== undefined) switchMode(mode, ctx);
 	}
 

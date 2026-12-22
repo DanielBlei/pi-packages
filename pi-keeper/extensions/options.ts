@@ -3,6 +3,7 @@
  * secondary list behind "More…". Pure, so the shape per kind of ask is tested.
  */
 
+import { type ModeName, runsFreely } from "./modes/table.ts";
 import { sanitizeForTerminal } from "./preview.ts";
 
 export const ALLOW_ONCE = "Yes";
@@ -83,7 +84,7 @@ export const OTHER_PATTERN = "Allow a different command pattern…";
 export const MORE = "More…";
 
 export interface DialogOptionsInput {
-	mode: "default" | "auto" | "plan";
+	mode: ModeName;
 	toolName: string;
 	/** `decision.rule?.match`: undefined = the mode's fallback decided. */
 	ruleMatch: string | undefined;
@@ -158,9 +159,9 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.ruleMatch === "outsideCwdRead") primary.push(ALLOW_OUTSIDE_READS);
 	if (input.toolGrantLabel !== undefined) primary.push(input.toolGrantLabel);
 	if (input.projectToolGrantLabel !== undefined) primary.push(input.projectToolGrantLabel);
-	if (input.loopGlobsGrant === true && input.mode !== "auto")
+	if (input.loopGlobsGrant === true && !runsFreely(input.mode))
 		primary.push(input.sharedEdits === true ? ALLOW_LOOP_GLOBS_SHARED : ALLOW_LOOP_GLOBS);
-	if (input.pythonWhileGrant === true && input.mode !== "auto")
+	if (input.pythonWhileGrant === true && !runsFreely(input.mode))
 		primary.push(input.sharedEdits === true ? ALLOW_PYTHON_WHILE_SHARED : ALLOW_PYTHON_WHILE);
 	if (canAllowEdits) primary.push(input.sharedEdits === true ? ALLOW_EDITS_SHARED : ALLOW_EDITS);
 	primary.push(REJECT);

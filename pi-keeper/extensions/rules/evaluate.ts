@@ -60,6 +60,7 @@ export const MATCHER_KIND: Record<Matcher, MatcherKind> = {
 	secretFile: "blind",
 	childCwdLocked: "blind",
 	launchNested: "blind",
+	oversize: "blind",
 };
 
 /**
@@ -92,7 +93,7 @@ export type ExpandContext = PathContext & {
 };
 
 /** The expanded program `P` of a bash command in this context (never cached: `process.env` is read each time). */
-export function programOf(command: string, ctx: ExpandContext, hazard = false): Program {
+export function programOf(command: string, ctx: ExpandContext, hazard = false, roomy = false): Program {
 	const options: ExpandOptions & { globs?: boolean } = {
 		cwd: ctx.cwd,
 		scratch: scratchOf(ctx),
@@ -103,6 +104,7 @@ export function programOf(command: string, ctx: ExpandContext, hazard = false): 
 		allReads: ctx.outsideReadsAllowed === true,
 		busyDirs: ctx.busyDirs,
 		hazard,
+		roomy,
 	};
 	return expandCommand(command, options);
 }

@@ -2,7 +2,8 @@
 
 import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
-import type { ToolCall } from "../rules/calls.ts";
+import { type ToolCall, commandOf } from "../rules/calls.ts";
+import type { PathContext } from "../bash/scan.ts";
 import type { Decision } from "../rules/types.ts";
 import { childModeFor, registerChildMode } from "../subagents-bridge.ts";
 import { type AskRequest, askDirFor } from "../ask-mailbox.ts";
@@ -25,7 +26,7 @@ import { registerUiRelay } from "../ui-relay.ts";
 import { type DialogTitle, titleFromPlain, prefixTitle } from "../title.ts";
 import { logDecision, logRemoteMode, type ChoiceOutcome, logChoice, targetOf } from "../telemetry.ts";
 import { sanitizeForTerminal } from "../preview.ts";
-import { WAITING_MESSAGE, type AskUI, type AskSubject, ASKS_STATUS_KEY, type Pattern, type ToolCallBlock } from "./shared.ts";
+import { askHint, WAITING_MESSAGE, type AskUI, type AskSubject, ASKS_STATUS_KEY, type Pattern, type ToolCallBlock } from "./shared.ts";
 import { attention } from "./pure.ts";
 import type { ModeState, AsksState, GrantedState, SettingsState } from "./state.ts";
 import type { SessionGitRules } from "../session-grants.ts";
@@ -39,6 +40,10 @@ export interface RemoteAsksDeps {
 	grantState: GrantedState;
 	settingsState: Pick<SettingsState, "config">;
 	decide: (call: ToolCall, ctx: ExtensionContext, subject?: AskSubject) => Decision;
+	unattended: () => boolean;
+	/** Lists a call a subagent was refused because this session is in agentic mode. */
+	recordBlocked: (call: ToolCall, decision: Decision, why: string, label: string) => { id: string; repeated: boolean };
+	pathContext: (ctx: ExtensionContext, subject?: AskSubject) => PathContext;
 	realCwdOf: (cwd: string) => string;
 	/** This session's own scratch dir, when it has one (a claim of it is dropped). */
 	ownScratchDir: () => string | undefined;
@@ -73,6 +78,9 @@ export function createRemoteAsks({
 	grantState,
 	settingsState,
 	decide,
+	unattended,
+	recordBlocked,
+	pathContext,
 	realCwdOf,
 	ownScratchDir,
 	ownGrants,
@@ -181,6 +189,7 @@ export function createRemoteAsks({
 				syncGrants();
 			},
 			grantTool: (key) => addToolGrant(key),
+			noteBlocked: recordBlocked,
 			rememberSession: (patterns) => rememberForSession(patterns),
 			setSessionFlag: (flag) => {
 				if (flag === "edits") grantState.edits = true;
@@ -246,9 +255,16 @@ export function createRemoteAsks({
 		const ctx = asksState.ctx;
 		const mode = bgChildMode(request);
 		if (ctx === undefined) return { action: "deny", mode, matcher: null };
-		const decision = remoteDecision(request, ctx, remoteSubject(request, mode));
+		const subject = remoteSubject(request, mode);
+		const decision = remoteDecision(request, ctx, subject);
+		const blocks = decision.action === "ask" && unattended();
+		if (blocks) {
+			const call: ToolCall = { toolName: request.call.toolName, input: request.call.input };
+			const why = askHint(decision.rule?.match, commandOf(call.input), pathContext(ctx, subject), decision.detail) ?? "It needs approval.";
+			recordBlocked(call, decision, why, sanitizeForTerminal(request.childLabel));
+		}
 		return {
-			action: decision.action,
+			action: blocks ? "deny" : decision.action,
 			mode,
 			matcher: decision.rule?.match ?? null,
 			...(request.childMode !== mode ? { claimed: request.childMode } : {}),

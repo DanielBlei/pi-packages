@@ -368,7 +368,9 @@ export interface Harness {
 	/** Appends a compaction entry and fires `session_compact`. Keeps nothing before it (pi's worst case) unless `keptFrom` names the first kept entry id. */
 	compact(options?: { reason?: "manual" | "threshold" | "overflow"; willRetry?: boolean; keptFrom?: string }): Promise<void>;
 	/** Fires `tool_call`. */
-	tool(toolName: string, input: Record<string, unknown>, options?: { id?: string }): Promise<ToolOutcome>;
+	tool(toolName: string, input: Record<string, unknown>, options?: { id?: string; parentToolCallId?: string }): Promise<ToolOutcome>;
+	/** Calls a registered tool made with `ctx.executeTool()` that got past the gate, with the input that would run. */
+	readonly executed: Array<{ toolName: string; input: Record<string, unknown> }>;
 	/** The `tool_result` pi sends once call `id` has run. */
 	toolResult(
 		id: string,
@@ -502,6 +504,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		sentMessages: [] as Harness["sentMessages"],
 		userMessages: [] as Harness["userMessages"],
 		execCalls: [] as Harness["execCalls"],
+		executed: [] as Harness["executed"],
 		systemPrompt: options.systemPrompt ?? "BASE",
 		thinkingLevel: options.thinkingLevel ?? "medium",
 		thinkingLevelCalls: [] as string[],
@@ -1006,7 +1009,13 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		async tool(toolName, input, opts = {}) {
 			const id = opts.id ?? `call-${++idCounter}`;
 			let outcome: ToolOutcome = { blocked: false, input };
-			const event = { type: "tool_call", toolCallId: id, toolName, input };
+			const event = {
+				type: "tool_call",
+				toolCallId: id,
+				toolName,
+				input,
+				...(opts.parentToolCallId === undefined ? {} : { parentToolCallId: opts.parentToolCallId }),
+			};
 			for (const handler of handlers.get("tool_call") ?? []) {
 				const result = (await handler(event, makeContext())) as { block?: boolean; reason?: string; terminate?: boolean } | undefined;
 				if (result?.block === true) {
@@ -1153,7 +1162,16 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			assert.ok(tool, `tool ${name} is not registered`);
 			const updates: ToolRun["updates"] = [];
 			const onUpdate = (partial: ToolRun["updates"][number]): void => void updates.push(partial);
-			const result = await tool.execute(opts.id ?? `call-${++idCounter}`, params, signal, onUpdate, makeContext());
+			const callId = opts.id ?? `call-${++idCounter}`;
+			let nested = 0;
+			// pi gives a tool's execute() this; a nested call passes the same tool_call handlers
+			const executeTool = async (toolName: string, args: Record<string, unknown>) => {
+				const outcome = await api.tool(toolName, args, { id: `${callId}/${++nested}`, parentToolCallId: callId });
+				if (!outcome.blocked) harness.executed.push({ toolName, input: { ...outcome.input } });
+				const text = outcome.blocked ? (outcome.reason ?? "") : `output of ${toolName}`;
+				return { result: { content: [{ type: "text", text }], details: {} }, isError: outcome.blocked };
+			};
+			const result = await tool.execute(callId, params, signal, onUpdate, Object.assign(makeContext(), { executeTool }));
 			return {
 				text: result.content.map((c) => c.text).join("\n"),
 				isError: result.isError === true,
@@ -1236,6 +1254,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		sentMessages: harness.sentMessages,
 		userMessages: harness.userMessages,
 		execCalls: harness.execCalls,
+		executed: harness.executed,
 	});
 	return api;
 }

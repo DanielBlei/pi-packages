@@ -43,12 +43,19 @@ export function createLane({ pi, childMode, modeState, asksState, laneState, set
 			return `Your lane: locked. ${problem[0].toUpperCase()}${problem.slice(1)}, so every tool call is denied except contact_supervisor and your report artifact: do not retry, and do not probe another tool or another path. Report this, and ask the parent to relaunch you inside its project.`;
 		}
 		const relay = findUiRelay() !== undefined;
+		laneState.unattended ??= sharedRules()?.unattended === true;
 		const tools = pi.getActiveTools();
 		const key = `${childMode}:${relay}:${asksState.parentAsks}:${tools.join(",")}`;
 		if (laneState.line?.key !== key)
 			laneState.line = {
 				key,
-				line: childLaneLine({ mode: childMode, relay, parentAsks: !relay && asksState.parentAsks, activeTools: tools }),
+				line: childLaneLine({
+					mode: childMode,
+					relay,
+					parentAsks: !relay && asksState.parentAsks,
+					activeTools: tools,
+					unattended: laneState.unattended,
+				}),
 			};
 		return laneState.line.line;
 	}

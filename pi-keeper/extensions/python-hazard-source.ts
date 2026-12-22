@@ -5,6 +5,8 @@ import sys
 import ast, json, re
 
 UNKNOWN = '"$PK_UNRESOLVED"'
+# the scan stopped before the end (UNREAD in python-hazard.ts)
+UNREAD = 'rm -- "$PK_UNREAD"'
 ARCHIVES = ("zipfile.ZipFile", "tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open")
 
 def quote(v):
@@ -527,7 +529,7 @@ try:
         # an unknown one also hides where a relative cwd= lies
         out += ["cd " + move + " && " + line for line in scan.lines if move == UNKNOWN or not line.startswith("cd ")]
     if scan.overflow or len(scan.moves) > 4:
-        out.append("rm -- " + UNKNOWN)
+        out.append(UNREAD)
 except (SyntaxError, ValueError, RecursionError, MemoryError):
     # python cannot run it either
     out = []

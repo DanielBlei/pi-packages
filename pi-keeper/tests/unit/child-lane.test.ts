@@ -92,6 +92,20 @@ test("auto child: inside the project runs unasked, the guarded list depends on t
 	assert.match(relayless, /contact_supervisor \(reason "need_decision"\)/);
 });
 
+test("under an agentic parent the lane says blocked, never ask, with and without a relay", () => {
+	for (const relay of [true, false]) {
+		const line = childLaneLine({ mode: "auto", relay, activeTools: WORKER_TOOLS, unattended: true });
+		assert.match(line, /blocked, not asked/);
+		assert.match(line, /say in your report what you skipped and why/);
+		assert.doesNotMatch(line, /asks? (your|the) user|contact_supervisor|  /);
+	}
+	for (const asks of [true, false]) {
+		const hint = parentLaneHint("agentic", asks, asks);
+		assert.doesNotMatch(hint, /ask the user|asks the user/);
+		assert.equal((hint.match(/\./g) ?? []).length, 1, "one sentence");
+	}
+});
+
 test("parent hint: one sentence per mode, reflecting backgroundAutoFallback", () => {
 	assert.match(parentLaneHint("plan", true), /stay read-only like you/);
 	assert.match(parentLaneHint("default", true), /background \(async\) children run in the auto lane and can write inside this directory/);

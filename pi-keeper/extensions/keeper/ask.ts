@@ -2,7 +2,7 @@
 
 import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
-import { MODES, GLOBAL_RULES, type ModeName } from "../modes/table.ts";
+import { MODES, GLOBAL_RULES, runsFreely, type ModeName } from "../modes/table.ts";
 import { programOf, evaluate, asksForSecret, secretCallKey, coversCommand } from "../rules/evaluate.ts";
 import { bashWhy } from "../rules/why.ts";
 import { type ToolCall, commandOf } from "../rules/calls.ts";
@@ -124,6 +124,9 @@ export interface AskDeps {
 	saveFetchHostsToProject: (where: { cwd: string }, ui: AskUI, hosts: readonly string[]) => void;
 }
 
+/** Longest reason of the model's own shown in an escalation dialog. */
+const CLAIM_LIMIT = 600;
+
 interface Settled {
 	block: ToolCallBlock | undefined | Promise<ToolCallBlock | undefined>;
 }
@@ -174,7 +177,7 @@ export function createAsk({
 	 * either changes the problem or keeps the dry run from allowing, so the option never appears for them.
 	 */
 	function offerLoopGlobs(call: ToolCall, decision: Decision, ctx: ExtensionContext, subject: AskSubject): boolean {
-		if (call.toolName !== "bash" || subject.mode === "auto" || decision.action !== "ask") return false;
+		if (call.toolName !== "bash" || runsFreely(subject.mode) || decision.action !== "ask") return false;
 		try {
 			const evalCtx = evalContext(ctx, subject);
 			if (evalCtx.loopGlobs === true) return false;
@@ -208,7 +211,7 @@ export function createAsk({
 	 * PYTHON_PROBLEMS.whileNeedsGrant() (judged WITHOUT the grant), and whose dry run WITH the grant would allow.
 	 */
 	function offerPythonWhile(call: ToolCall, decision: Decision, ctx: ExtensionContext, subject: AskSubject): boolean {
-		if (call.toolName !== "bash" || subject.mode === "auto" || decision.action !== "ask") return false;
+		if (call.toolName !== "bash" || runsFreely(subject.mode) || decision.action !== "ask") return false;
 		try {
 			const evalCtx = evalContext(ctx, subject);
 			if (evalCtx.pythonWhile === true) return false;
@@ -310,7 +313,7 @@ export function createAsk({
 				: undefined;
 		const gitRoots = gitContext ? gitGrantRoots(commandOf(call.input), subject.cwd, scratchOf(gitContext), gitContext.gitRepos) : undefined;
 		// running, writing or deleting in another directory (auto): offer to work in it for the session
-		const runDirs = subject.mode === "auto" ? workGrantOffer(call, decision.rule?.match, pathContext(ctx, subject)) : undefined;
+		const runDirs = runsFreely(subject.mode) ? workGrantOffer(call, decision.rule?.match, pathContext(ctx, subject)) : undefined;
 		// a `for` loop over a glob that only the loop-glob grant keeps from running: offer the grant when a dry run with it would allow
 		const loopGlobsOffer = offerLoopGlobs(call, decision, ctx, subject);
 		const pythonWhileOffer = offerPythonWhile(call, decision, ctx, subject);
@@ -672,6 +675,9 @@ export function createAsk({
 		const hints = [...why, askHint(decision.rule?.match, commandOf(call.input), explained, decision.detail), ...ruleLines].filter(
 			(line) => line !== undefined,
 		);
+		// the model's words, marked as its claim and on one line, so they can't pass for pi-keeper's own reason
+		const claim = subject.escalation?.reason?.replace(/\s+/g, " ").trim().slice(0, CLAIM_LIMIT);
+		if (claim) hints.push(`The model says: ${claim}`);
 		// The command/path is model-controlled: segments are sanitized for the terminal (title.ts)
 		const { label, main, lang } = describeParts(call);
 		const title = dialogTitle([
@@ -733,6 +739,7 @@ export function createAsk({
 				});
 				return;
 			}
+			const refused = outcome === "reject" || outcome === "reject-feedback";
 			logChoice(pi, {
 				toolCallId,
 				tool: call.toolName,
@@ -741,7 +748,14 @@ export function createAsk({
 				matcher,
 				options: { primary, secondary },
 				choice: choice ?? null,
-				outcome,
+				outcome:
+					subject.escalation === undefined || outcome === "covered"
+						? outcome
+						: !refused
+							? "escalated-allowed"
+							: subject.signal?.aborted === true
+								? "escalated-unanswered"
+								: "escalated-denied",
 				waitMs,
 				...(childMode !== undefined ? { via: "child-relay" as const } : {}),
 				...extra,
@@ -756,6 +770,7 @@ export function createAsk({
 			// With feedback the agent continues with it; without, a plain reject
 			if (feedback !== undefined && feedback !== "") {
 				report("reject-feedback", { feedback });
+				subject.escalation?.onNote(feedback);
 				return deny(`The user rejected "${description}" and said: ${feedback}\nFollow this instead of retrying the same call.`);
 			}
 		}
@@ -771,7 +786,7 @@ export function createAsk({
 		if (remembered !== undefined) return remembered.block;
 		report("reject");
 		// a background child's No ends that call only: it has no run of the parent's to stop
-		if (subject.remote === undefined) runState.rejectedThisRun = true;
+		if (subject.remote === undefined && subject.escalation === undefined) runState.rejectedThisRun = true;
 		return deny(rejectionReason(description, subject.child), true);
 	}
 

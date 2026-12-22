@@ -129,7 +129,7 @@ test("Path() starts over at an absolute part", () => {
 test("a script with more effects than the scan lists asks", () => {
 	const reads = Array.from({ length: 70 }, (_, k) => `open("f${k}")`).join("\n");
 	const lines = pythonHazardLines(py(`import os\n${reads}\nos.remove("${other}/keep.txt")`), { cwd, env: process.env });
-	assert.ok(lines.includes('rm -- "$PK_UNRESOLVED"'), "the effects past the limit are not dropped silently");
+	assert.ok(lines.includes('rm -- "$PK_UNREAD"'), "the effects past the limit are not dropped silently");
 });
 
 test("subprocess cwd and chdir move where the effects are judged", () => {

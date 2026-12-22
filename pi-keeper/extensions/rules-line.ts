@@ -13,8 +13,7 @@
  * Free of pi types so it is testable (like child-lane.ts).
  */
 
-import { GLOBAL_RULES, MODES } from "./modes/table.ts";
-import type { ChildMode } from "./modes/prompts.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "./modes/table.ts";
 import type { ProjectPermissions } from "./project-rules/parse.ts";
 import type { UiRelaySessionRules } from "./ui-relay.ts";
 
@@ -22,13 +21,13 @@ import type { UiRelaySessionRules } from "./ui-relay.ts";
 export const RULES_LINE_CAP = 20;
 
 export interface RulesLineInput {
-	readonly mode: ChildMode;
+	readonly mode: ModeName;
 	readonly project: ProjectPermissions;
 	/** The session grants: the parent's own, or the parent's as a child sees them; undefined when there are none. */
 	readonly session: UiRelaySessionRules | undefined;
 }
 
-function honours(mode: ChildMode, matcher: string): boolean {
+function honours(mode: ModeName, matcher: string): boolean {
 	return [...GLOBAL_RULES, ...MODES[mode].permissions.rules].some((rule) => rule.match === matcher && rule.action !== "deny");
 }
 

@@ -23,7 +23,16 @@ import {
 } from "../config.ts";
 import type { PanelSection, PanelItem, PanelResult } from "../settings-panel.ts";
 import { sanitizeForTerminal } from "../preview.ts";
-import { highlighterLoaded, type FlowSetting, MODE_FLASH_CHOICES, modeFlashChoice, flowSections, settingUsage } from "./settings-values.ts";
+import {
+	AGENTIC_ROW_CHOICES,
+	AGENTIC_WAIT_CHOICES,
+	highlighterLoaded,
+	type FlowSetting,
+	MODE_FLASH_CHOICES,
+	modeFlashChoice,
+	flowSections,
+	settingUsage,
+} from "./settings-values.ts";
 import type { CrossSessionState, SettingsState } from "./state.ts";
 import type { ThinkingLevelName } from "../thinking.ts";
 
@@ -63,6 +72,14 @@ export function createFlowSettings({
 		const secs = settingsState.config.modeFlashSecs;
 		return secs <= 0 ? "off" : `${secs} s`;
 	}
+
+	/** The wait in the form of its choices, so a listed value matches one of them; a hand-edited one shows as it is. */
+	function agenticWait(): string {
+		const ms = settingsState.config.agenticAskTimeoutMs;
+		return ms === 0 ? "off" : (AGENTIC_WAIT_CHOICES.find((choice) => parseDuration(choice) === ms) ?? formatDuration(ms));
+	}
+	const agenticRow = (): string =>
+		settingsState.config.agenticBlocksInARow === 0 ? "off" : String(settingsState.config.agenticBlocksInARow);
 
 	/** The command color as the panel and the listings show it: the value in effect, and how it got there. */
 	function commandColorsNote(): string {
@@ -357,6 +374,40 @@ export function createFlowSettings({
 					if (problem !== undefined) return problem;
 					settingsState.config = { ...settingsState.config, modeFlashSecs: secs }; // the next switch uses it, no reload
 					syncWorkingMessage(ctx); // the working row follows at once
+					return undefined;
+				},
+			},
+			{
+				kind: "choice",
+				key: "agentic-ask-timeout",
+				choices: AGENTIC_WAIT_CHOICES,
+				value: agenticWait,
+				name: () => "Wait for an answer",
+				label: () => `Agentic, wait for an answer: ${agenticWait()}`,
+				summary:
+					"In agentic mode, how long a call the model escalates waits for you before it stays blocked and the work goes on. off: never ask; /blocked still approves it later. For another length between 5 seconds and 30 minutes, set agenticAskTimeoutMs in the file.",
+				set(value) {
+					const ms = value === "off" ? 0 : (parseDuration(value) ?? settingsState.config.agenticAskTimeoutMs);
+					const problem = saveConfig(getAgentDir(), { agenticAskTimeoutMs: ms });
+					if (problem !== undefined) return problem;
+					settingsState.config = { ...settingsState.config, agenticAskTimeoutMs: ms };
+					return undefined;
+				},
+			},
+			{
+				kind: "choice",
+				key: "agentic-blocks-in-a-row",
+				choices: AGENTIC_ROW_CHOICES,
+				value: agenticRow,
+				name: () => "Blocked turns in a row",
+				label: () => `Agentic, blocked turns in a row: ${agenticRow()}`,
+				summary:
+					"In agentic mode, after this many turns in which every call was blocked the model is told to stop trying variants; after twice as many the run ends. For another number up to 50, set agenticBlocksInARow in the file.",
+				set(value) {
+					const turns = value === "off" ? 0 : Number(value);
+					const problem = saveConfig(getAgentDir(), { agenticBlocksInARow: turns });
+					if (problem !== undefined) return problem;
+					settingsState.config = { ...settingsState.config, agenticBlocksInARow: turns };
 					return undefined;
 				},
 			},

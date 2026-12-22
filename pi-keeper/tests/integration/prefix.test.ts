@@ -43,6 +43,8 @@ describe("the request prefix is constant", () => {
 		await record(); // default again: a second run in the same mode
 		await h.command("mode", "auto");
 		await record();
+		await h.command("mode", "agentic");
+		await record();
 		await h.command("mode", "plan");
 		await record();
 		await h.command("mode", "auto");
@@ -75,7 +77,7 @@ describe("the request prefix is constant", () => {
 		await h.session();
 		await h.command("mode", "plan");
 		const { systemPrompt } = await h.prompt("go");
-		for (const mode of ["default", "auto", "plan"] as const) {
+		for (const mode of ["default", "auto", "agentic", "plan"] as const) {
 			assert.ok(!systemPrompt.includes(MODES[mode].prompt), `prompts/${mode}-mode.md is in the prompt`);
 		}
 		assert.ok(!systemPrompt.includes("Your user's rules:"), "the rules line is in the prompt");

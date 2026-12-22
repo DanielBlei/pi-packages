@@ -4,7 +4,7 @@ import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil
 import { mkdirSync, utimesSync } from "node:fs";
 import { LAUNCH_TOOLS } from "../modes/tool-names.ts";
 import type { ChildMode } from "../modes/prompts.ts";
-import { MODES, GLOBAL_RULES } from "../modes/table.ts";
+import { MODES, GLOBAL_RULES, runsFreely } from "../modes/table.ts";
 import { evaluate } from "../rules/evaluate.ts";
 import { type ToolCall, pathOf } from "../rules/calls.ts";
 import { launchNestedCalls, launchNestedHazards } from "../rules/launch.ts";
@@ -14,7 +14,9 @@ import { readGrantDir } from "../bash/outside-reads.ts";
 import type { PathContext } from "../bash/scan.ts";
 import type { ProjectPermissions } from "../project-rules/parse.ts";
 import { findUiRelay } from "../ui-relay.ts";
-import { type AskSubject, describe, type AskUI, SCRATCH_ENTRY } from "./shared.ts";
+import { type AskSubject, describe, type AskUI, readGrantDirsOf, SCRATCH_ENTRY } from "./shared.ts";
+import { secretUnderRead } from "./outside-read.ts";
+import { measure, TOO_LONG, tooLongToCheck } from "./oversize.ts";
 import { relayUi } from "./pure.ts";
 import type { ModeState, AsksState, ScratchState, GrantedState, CallsState, SettingsState } from "./state.ts";
 import type { ProjectState } from "./shared.ts";
@@ -35,6 +37,8 @@ export interface SubjectsDeps {
 	sharedRules: () => SessionGitRules | undefined;
 	grantPatterns: () => { prefixes: string[][]; exact: string[][] };
 	ctxUi: (ctx: ExtensionContext) => AskUI;
+	/** Asks are blocked now (agentic mode). */
+	unattended: () => boolean;
 	writesUnderRunningScript: (call: ToolCall, ctx: ExtensionContext) => boolean;
 }
 
@@ -53,6 +57,7 @@ export function createSubjects({
 	sharedRules,
 	grantPatterns,
 	ctxUi,
+	unattended,
 	writesUnderRunningScript,
 }: SubjectsDeps) {
 	/** This session's own subject (live: the mode and scratch dir may change while a dialog is open). */
@@ -279,14 +284,52 @@ export function createSubjects({
 		return settingsState.hintsCache.get(toolName);
 	}
 
+	/**
+	 * Agentic: an outside read runs when its directories can be named and hold no secret (AGENT-2). They are granted for
+	 * this one judgement, so everything else the call does is still judged.
+	 */
+	function readUnattended(call: ToolCall, decision: Decision, evalCtx: EvalContext, subject: AskSubject): Decision {
+		const dirs = readGrantDirsOf(call, evalCtx);
+		if (dirs === undefined) return { ...decision, detail: "Reads home, a directory above it, or a file directly in home." };
+		const secret = secretUnderRead(call, evalCtx);
+		if (secret !== undefined) return { ...decision, detail: secret };
+		return evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, {
+			...evalCtx,
+			outsideReadDirs: [...(evalCtx.outsideReadDirs ?? []), ...dirs],
+		});
+	}
+
+	const tooLarge = (call: ToolCall, detail: string): Decision => ({
+		action: "ask",
+		rule: { tools: [call.toolName], match: "oversize", action: "ask" },
+		detail,
+	});
+
+	/** Agentic: the rules, and for what they allow, whether they could read all of it (AGENT-2, AGENT-11). */
+	function evaluateUnattended(call: ToolCall, evalCtx: EvalContext, subject: AskSubject): Decision {
+		if (tooLongToCheck(call)) return tooLarge(call, TOO_LONG);
+		const rules = (judged: ToolCall): Decision => {
+			const decision = evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, judged, evalCtx);
+			return decision.action === "ask" && decision.rule?.match === "outsideCwdRead"
+				? readUnattended(judged, decision, evalCtx, subject)
+				: decision;
+		};
+		const decision = rules(call);
+		if (decision.action !== "allow") return decision;
+		const { tooLarge: detail, unrolled } = measure(call, evalCtx);
+		if (detail !== undefined) return tooLarge(call, detail);
+		return unrolled === undefined ? decision : rules({ toolName: call.toolName, input: { command: unrolled } });
+	}
+
 	/** The one decision: the rules, then the write-beside-a-running-script check, then a launch's nested calls. Strictest wins. */
 	function decide(call: ToolCall, ctx: ExtensionContext, subject: AskSubject = selfSubject(ctx)): Decision {
 		const evalCtx = evalContext(ctx, subject);
 		const mode = MODES[subject.mode].permissions;
-		const judged = evaluate(mode, GLOBAL_RULES, call, evalCtx);
+		const strict = runsFreely(subject.mode) && unattended();
+		const judged = strict ? evaluateUnattended(call, evalCtx, subject) : evaluate(mode, GLOBAL_RULES, call, evalCtx);
 		// auto runs unread code by design; elsewhere a write beside a running analyzed script asks (ADR 0006)
 		const decision: Decision =
-			judged.action === "allow" && subject.mode !== "auto" && subject.remote === undefined && writesUnderRunningScript(call, ctx)
+			judged.action === "allow" && !runsFreely(subject.mode) && subject.remote === undefined && writesUnderRunningScript(call, ctx)
 				? { action: "ask" }
 				: judged;
 		if (!LAUNCH_TOOLS.includes(call.toolName)) return decision;

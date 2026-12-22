@@ -9,6 +9,11 @@ import { type ToolCallBlock, describe } from "./shared.ts";
 import { deny, rewritableBashInput } from "./pure.ts";
 import type { CrossSessionState, ModeState, DialogsState, RunState } from "./state.ts";
 import type { AskSubject } from "./shared.ts";
+import type { Blocked } from "./blocked.ts";
+import type { PathContext } from "../bash/scan.ts";
+
+/** Denials that agentic mode lists with an id, although no approval can lift them. */
+const ESCALATION_CANT_HELP: ReadonlySet<string> = new Set(["privilegedBash", "projectDeny", "projectDenyTool"]);
 
 export interface JudgeDeps {
 	crossSession: Pick<CrossSessionState, "rewriter">;
@@ -22,6 +27,10 @@ export interface JudgeDeps {
 	allowNote: (call: ToolCall, decision: Decision, ctx: ExtensionContext) => string | undefined;
 	denyReason: (call: ToolCall, decision: Decision) => string;
 	rejectionReason: (description: string, child?: boolean) => string;
+	blocked: Pick<Blocked, "unattended" | "block" | "takeApproval" | "countCall" | "withLimit">;
+	/** A background child whose asks go to its parent: the parent blocks and lists them (remote-asks.ts). */
+	asksByMail: () => boolean;
+	pathContext: (ctx: ExtensionContext) => PathContext;
 	ask: (
 		call: ToolCall,
 		decision: Decision,
@@ -44,10 +53,61 @@ export function createJudge({
 	allowNote,
 	denyReason,
 	rejectionReason,
+	blocked,
+	asksByMail,
+	pathContext,
 	ask,
 }: JudgeDeps) {
-	/** Decide; for an ask, wait for the dialog queue, decide again, ask, then rewrite (rtk) and lock the approved input. */
+	/** Agentic: blocks and lists a call instead of asking about it (AGENT-1, AGENT-5). */
+	function blockCall(event: ToolCallEvent, call: ToolCall, decision: Decision, ctx: ExtensionContext): ToolCallBlock {
+		logChoice(pi, {
+			toolCallId: event.toolCallId,
+			tool: call.toolName,
+			mode: modeState.current,
+			target: targetOf(call),
+			matcher: decision.rule?.match ?? null,
+			options: { primary: [], secondary: [] },
+			choice: null,
+			outcome: "blocked",
+			waitMs: 0,
+		});
+		const { text, terminate } = blocked.withLimit(blocked.block(call, decision, pathContext(ctx), ctx));
+		return deny(text, terminate);
+	}
+
+	/**
+	 * rtk's version of an approved bash command, looked up while the dialog is open, so it adds no latency; it is
+	 * applied only after approval. The rules and the dialog saw the original command: what the user approved.
+	 */
+	function rewriteOf(event: ToolCallEvent, call: ToolCall, ctx: ExtensionContext): Promise<string | null> | null {
+		return crossSession.rewriter !== null && call.toolName === "bash" && rewritableBashInput(event.input)
+			? crossSession.rewriter.rewrite(commandOf(call.input), ctx.signal).catch(() => null)
+			: null;
+	}
+
+	/**
+	 * What the user approved is what runs: the input is locked against later tool_call handlers. The only change
+	 * allowed is this package's own rtk rewrite, applied before the lock (ADR 0007).
+	 */
+	async function lockIn(event: ToolCallEvent, call: ToolCall, rewrite: Promise<string | null> | null): Promise<void> {
+		if (call.toolName === "bash") noteCall(event.toolCallId, "approved");
+		if (!LOCKABLE_TOOLS.has(call.toolName)) return;
+		// captured before the rewrite: call.input and event.input are the same object
+		const approvedDescription = describe(call);
+		const rewritten = rewrite === null ? null : await rewrite;
+		if (rewritten !== null && rewritten !== commandOf(call.input)) (event.input as { command?: unknown }).command = rewritten;
+		lockApprovedInput(event.input, approvedDescription);
+	}
+
 	const judgeToolCall = async (event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallBlock | undefined> => {
+		const verdict = await judge(event, ctx);
+		// what a tool calls while it runs is part of that call
+		if (event.parentToolCallId === undefined) blocked.countCall(verdict !== undefined);
+		return verdict;
+	};
+
+	/** Decide; for an ask, wait for the dialog queue, decide again, ask, then rewrite (rtk) and lock the approved input. */
+	const judge = async (event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallBlock | undefined> => {
 		const call: ToolCall = { toolName: event.toolName, input: event.input };
 		const decideAt = performance.now();
 		const decided = decide(call, ctx);
@@ -56,6 +116,7 @@ export function createJudge({
 		// the escalation channel is matched by name: auto mode allows it by fallback, with no childSession rule
 		const escapeHatch = CHILD_PROTOCOL_TOOLS.includes(call.toolName) || decided.rule?.match === "subagentArtifact";
 		const lockedOut = locked !== undefined && !(decided.action === "allow" && escapeHatch);
+		const approval = blocked.takeApproval(call, event.parentToolCallId);
 		const decision: Decision = lockedOut
 			? { action: "deny", rule: { tools: [call.toolName], match: "childCwdLocked", action: "deny" } }
 			: decided;
@@ -65,15 +126,25 @@ export function createJudge({
 				`"${describe(call)}" is denied: you are locked — ${locked}. Do not retry it or probe another tool or path. Report this, and ask the parent to relaunch you inside its project (contact_supervisor, reason "need_decision", if it is available).`,
 			);
 		}
+		// a rule that denies the call by now beats the approval
+		if (approval !== undefined && decision.action !== "deny") {
+			approval.ran = true;
+			await lockIn(event, call, rewriteOf(event, call, ctx));
+			return;
+		}
 		if (decision.action === "allow") {
 			const note = allowNote(call, decision, ctx);
 			if (note !== undefined) noteCall(event.toolCallId, note);
 			return;
 		}
+		const unattended = (): boolean => blocked.unattended() && !asksByMail();
 		if (decision.action === "deny") {
+			if (blocked.unattended() && ESCALATION_CANT_HELP.has(decision.rule?.match ?? "")) return blockCall(event, call, decision, ctx);
 			if (ctx.hasUI) ctx.ui.notify(sanitizeForTerminal(`Blocked in ${modeState.current}: ${describe(call)}`), "warning");
 			return deny(denyReason(call, decision), decision.rule?.match === "privilegedBash");
 		}
+
+		if (unattended()) return blockCall(event, call, decision, ctx);
 
 		// Serialize dialogs; re-decide after waiting (an earlier answer may
 		// have switched mode or remembered a command).
@@ -90,6 +161,8 @@ export function createJudge({
 				return undefined;
 			}
 			if (current.action === "deny") return deny(denyReason(call, current), current.rule?.match === "privilegedBash");
+			// the mode was switched while this call waited
+			if (unattended()) return blockCall(event, call, current, ctx);
 			// No stops the turn: parallel calls queued behind it get no dialog
 			if (runState.rejectedThisRun) {
 				logChoice(pi, {
@@ -105,13 +178,7 @@ export function createJudge({
 				});
 				return deny(rejectionReason(describe(call)), true);
 			}
-			// rtk rewrite runs concurrently with the dialog, so it adds no
-			// latency; it is applied only after approval. The rules and the
-			// dialog itself saw the original command — what the user approved.
-			const rewrite =
-				crossSession.rewriter !== null && call.toolName === "bash" && rewritableBashInput(event.input)
-					? crossSession.rewriter.rewrite(commandOf(call.input), ctx.signal).catch(() => null)
-					: null;
+			const rewrite = rewriteOf(event, call, ctx);
 			// Inside the dialog lock, a parallel call (a child's, relayed here) may have just been granted
 			// for this session or project: judge again, and skip the dialog when it is now allowed.
 			const recheck = (): boolean => {
@@ -121,21 +188,7 @@ export function createJudge({
 				return true;
 			};
 			const verdict = await ask(call, current, ctx, event.toolCallId, undefined, recheck);
-			// What the user approved is what runs: the input is locked against later tool_call handlers. The only change
-			// allowed is this package's own rtk rewrite, applied before the lock (ADR 0007).
-			if (verdict === undefined && call.toolName === "bash") noteCall(event.toolCallId, "approved");
-			if (verdict === undefined && LOCKABLE_TOOLS.has(call.toolName)) {
-				// Description of what the user approved (captured before the
-				// rewrite, since call.input and event.input are the same object)
-				const approvedDescription = describe(call);
-				if (rewrite !== null) {
-					const rewritten = await rewrite;
-					if (rewritten !== null && rewritten !== commandOf(call.input)) {
-						(event.input as { command?: unknown }).command = rewritten;
-					}
-				}
-				lockApprovedInput(event.input, approvedDescription);
-			}
+			if (verdict === undefined) await lockIn(event, call, rewrite);
 			return verdict;
 		});
 		dialogsState.queue = run.catch(() => undefined);

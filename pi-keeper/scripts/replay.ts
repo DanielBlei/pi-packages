@@ -27,7 +27,7 @@ import type { EvalContext, ToolCall } from "../extensions/rules.ts";
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TELEMETRY_TYPE = "pi-keeper-permission";
 const DECISION_PHASES = new Set(["decide", "redecide"]);
-const MODE_NAMES: readonly string[] = ["default", "auto", "plan"];
+const MODE_NAMES: readonly string[] = ["default", "auto", "agentic", "plan"];
 
 type Rec = Record<string, unknown>;
 type Origin = "parent" | "fg-child" | "bg-child";

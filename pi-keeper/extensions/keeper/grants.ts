@@ -12,17 +12,19 @@ import { parseGrantKey } from "../tool-grants.ts";
 import { findUiRelay } from "../ui-relay.ts";
 import type { Pattern } from "./shared.ts";
 import { shareGrant } from "./pure.ts";
-import type { CrossSessionState, GrantedState, PublicationState, RunState } from "./state.ts";
+import { MODES } from "../modes/table.ts";
+import type { CrossSessionState, GrantedState, ModeState, PublicationState, RunState } from "./state.ts";
 
 export interface GrantsDeps {
 	crossSession: Pick<CrossSessionState, "parentThinking">;
 	childMode: ChildMode | undefined;
+	modeState: Pick<ModeState, "current">;
 	grantState: GrantedState;
 	publicationState: PublicationState;
 	runState: Pick<RunState, "commandGrant">;
 }
 
-export function createGrants({ crossSession, childMode, grantState, publicationState, runState }: GrantsDeps) {
+export function createGrants({ crossSession, childMode, modeState, grantState, publicationState, runState }: GrantsDeps) {
 	/**
 	 * The parent session's grants for a child: live through the UI relay in
 	 * the parent's process (foreground), else the snapshot the parent publishes
@@ -54,6 +56,7 @@ export function createGrants({ crossSession, childMode, grantState, publicationS
 			loopGlobs: grantState.grants.loopGlobs,
 			pythonWhile: grantState.grants.pythonWhile,
 			tools: grantState.grants.tools,
+			...(MODES[modeState.current].unattended === true ? { unattended: true } : {}),
 			...(cwd !== undefined ? { cwd } : {}),
 			...(crossSession.parentThinking !== undefined ? { thinking: crossSession.parentThinking } : {}),
 		};

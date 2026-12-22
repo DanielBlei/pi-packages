@@ -1,14 +1,14 @@
 import { accessSync, constants, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { PYTHON_PROBLEMS, analyzePythonScript, hazardInterpreter, type PythonEffects } from "../python.ts";
-import { pythonHazards } from "../python-hazard.ts";
+import { pythonHazards, UNREAD } from "../python-hazard.ts";
 import { gitRepoRootOf, isKeeperTempPath, isSharedScratchPath, realpathLoose } from "../bash/paths.ts";
 import { isInTempDir, unitsWithDirs } from "../bash/walk.ts";
 import { runsElsewhere } from "../modes/command-names.ts";
 import { stripPrefixes } from "../bash/prefix.ts";
 import { isReadOnlyCommand } from "../bash/verdict.ts";
 import { isSecretCommand } from "../bash/secrets.ts";
-import { PROBLEMS, Refusal, type ExpandOptions } from "./limits.ts";
+import { PROBLEMS, OversizeRefusal, Refusal, type ExpandOptions } from "./limits.ts";
 import { lex, type Lexed, type Unit, type Word } from "./lex.ts";
 import { ENV_CHDIR, PYTHON_WORD, allMoves, looseScripts, pythonDirs } from "./loose.ts";
 import { ASSIGN_WORD, DIR_BUILTINS, hasOwn, keywordsBefore, rawOf } from "./render.ts";
@@ -83,6 +83,8 @@ export function pythonHazardLines(command: string, options: Pick<ExpandOptions, 
 }
 
 interface FileRun {
+	/** As the command names it. */
+	name: string;
 	script: string;
 	dir: string;
 	/** A script of the project. */
@@ -124,8 +126,24 @@ function heredocFiles(command: string): Array<{ target: string; script: string; 
 	return found;
 }
 
-/** The python script files `command` runs, with the directories they run in. One that can't be read is left out (UNKNOWN-2). */
-function scriptFiles(command: string, cwd: string): FileRun[] {
+/** The first python script file `command` runs that was not read to its end, and why; undefined when all were. */
+export function unreadScript(
+	command: string,
+	{ cwd, env }: Pick<ExpandOptions, "cwd" | "env">,
+): { name: string; large: boolean } | undefined {
+	const large: string[] = [];
+	const files = scriptFiles(command, cwd, large);
+	if (large[0] !== undefined) return { name: large[0], large: true };
+	const pathEnv = env.PATH ?? "";
+	const interpreter = files.length === 0 ? undefined : hazardInterpreter(pathEnv, cwd);
+	if (interpreter === undefined) return undefined;
+	// the same scans the rules judged: `pythonHazards` keeps its answers, a failed one included
+	const unread = files.find(({ script, argv }) => pythonHazards(script, interpreter, pathEnv, argv).includes(UNREAD));
+	return unread === undefined ? undefined : { name: unread.name, large: false };
+}
+
+/** The python script files `command` runs, with the directories they run in. One that can't be read is left out (UNKNOWN-2); the names of those too large go to `large`. */
+function scriptFiles(command: string, cwd: string, large?: string[]): FileRun[] {
 	if (!/python/.test(command)) return [];
 	const written = heredocFiles(command);
 	const found: FileRun[] = [];
@@ -155,20 +173,22 @@ function scriptFiles(command: string, cwd: string): FileRun[] {
 		if (!made.some(({ target, sure }) => sure && resolve(dir, target) === file && surelyWritten(file)))
 			try {
 				scripts.push(readScript(realpathSync(file)));
-			} catch {
+			} catch (error) {
 				// not there yet, or not a script that can be read
+				if (error instanceof OversizeRefusal) large?.push(name);
 			}
 		const argv = words.slice(k).map(argument);
-		for (const script of scripts) found.push({ script, dir, own: isProjectDir(dirname(file), cwd), argv });
+		for (const script of scripts) found.push({ name, script, dir, own: isProjectDir(dirname(file), cwd), argv });
 	}
 	return found;
 }
 
 /**
  * A line of a project script whose target the script computes: judged as if the target were a file of the project, so
- * only a danger the line names counts (RUN-2).
+ * only a danger the line names counts (RUN-2). That covers a script the scan did not finish too: agentic mode asks
+ * `unreadScript` about it (AGENT-11).
  */
-const asProjectTarget = (line: string): string => line.replace(/"\$PK_UNRESOLVED"|\$PK_UNRESOLVED/g, "pk-computed");
+const asProjectTarget = (line: string): string => line.replace(/"\$PK_(?:UNRESOLVED|UNREAD)"|\$PK_UNRESOLVED/g, "pk-computed");
 
 /** A unit (also behind `do`, `then`, …) that runs a python script file. */
 export function isFileRun(text: string, u: Unit): boolean {
@@ -399,7 +419,7 @@ function readScript(path: string): string {
 	}
 	if (!st.isFile()) return refuse("not a regular file");
 	if (process.getuid !== undefined && st.uid !== process.getuid()) return refuse("the file belongs to another user");
-	if (st.size > MAX_SCRIPT_BYTES) return refuse(`larger than ${MAX_SCRIPT_BYTES / 1024} KB`);
+	if (st.size > MAX_SCRIPT_BYTES) throw new OversizeRefusal(`larger than ${MAX_SCRIPT_BYTES / 1024} KB`);
 	try {
 		if (openToOthers(dirname(path))) return refuse("other users can write in its directory");
 		const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(path));

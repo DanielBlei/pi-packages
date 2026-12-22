@@ -18,6 +18,8 @@
  * call. Nothing here throws.
  */
 
+import type { ToolCall } from "./rules/calls.ts";
+import type { Decision } from "./rules/types.ts";
 import type { Preview } from "./preview.ts";
 import type { TitleLine } from "./title.ts";
 
@@ -76,6 +78,8 @@ export interface UiRelaySessionRules {
 	pythonWhile?: boolean;
 	/** Tool grant keys (`Tool(x)`, `Mcp(server/tool)`) approved for the session. Optional: an older parent publishes none (read as none). */
 	tools?: readonly string[];
+	/** The parent is in agentic mode: asks are blocked, not shown (docs/adr/0011). Optional: an older parent publishes none (read as false). */
+	unattended?: boolean;
 	/** The parent session's working directory: a child's cwd must lie in its project (child-cwd.ts). Optional: an older parent publishes none. */
 	cwd?: string;
 	/** The parent session's current thinking level (`/keeper subagent-thinking: follow` runs the child at the higher of this and its own). Optional: an older parent publishes none. */
@@ -120,6 +124,8 @@ export interface UiRelay {
 	grantPythonWhile?(): void;
 	/** Add a tool grant key to the parent's session grants (answered in a child). Optional: an older parent lacks it and the child keeps the grant locally. */
 	grantTool?(key: string): void;
+	/** List a call the child blocked because the parent is in agentic mode; returns its id there. Optional: an older parent lacks it. */
+	noteBlocked?(call: ToolCall, decision: Decision, why: string, label: string): { id: string; repeated: boolean };
 }
 
 export interface RelayOptions {
@@ -144,7 +150,8 @@ function isRelay(value: unknown): value is UiRelay {
 		(candidate.grantGitRepos === undefined || typeof candidate.grantGitRepos === "function") &&
 		(candidate.grantRunDirs === undefined || typeof candidate.grantRunDirs === "function") &&
 		(candidate.grantSecretCalls === undefined || typeof candidate.grantSecretCalls === "function") &&
-		(candidate.grantTool === undefined || typeof candidate.grantTool === "function")
+		(candidate.grantTool === undefined || typeof candidate.grantTool === "function") &&
+		(candidate.noteBlocked === undefined || typeof candidate.noteBlocked === "function")
 	);
 }
 

@@ -80,7 +80,7 @@ async function judge(
 	return { outcome: result.blocked ? "deny" : "run", detail: (result.reason ?? "").replace(/\s+/g, " "), options: [] };
 }
 
-async function runCase(c: Case, mode: Mode): Promise<Seen> {
+async function runCase(c: Case, mode: Mode | "agentic"): Promise<Seen> {
 	const saved = ENV.map((key) => [key, process.env[key]] as const);
 	const sandbox: Sandbox = makeSandbox(BASE);
 	// the relay registry is process-global: leave it as found
@@ -212,3 +212,37 @@ for (const mode of MODES) {
 		}
 	});
 }
+
+/**
+ * Agentic is auto with every ask blocked (ADR 0011), so its answers are derived from auto's. An outside read is the
+ * one thing auto asks about that runs (AGENT-2), unless it is listed here with the reason it stays blocked.
+ */
+const STAYS_BLOCKED: Record<string, string> = { "read-2/home-file": "a file directly in home names no directory" };
+
+/** Cases of other rules that run too, each because of what it reads or how its child is launched. */
+const ALSO_RUNS: Record<string, string> = {
+	"sec-1/jsonpath-file-flag": "AGENT-2: one ordinary outside file",
+	"sub/scout-reads-outside": "AGENT-2: one ordinary outside file",
+	"ui-2/read-grant-offered-elsewhere": "AGENT-2: one ordinary outside file",
+	"ui-4/outside-read": "AGENT-2: one ordinary outside file",
+	"path-1/file-url-outside-read": "AGENT-2: one ordinary outside file",
+	"sub/worker-writes-follow-off": "AGENT-9: subagents-follow-auto does not apply",
+	"sub/worker-builds-follow-off": "AGENT-9: subagents-follow-auto does not apply",
+	"sub/no-switch-to-auto": "AGENT-9: subagents-follow-auto does not apply",
+};
+
+const singleCall = (c: Case): boolean => c.parent === undefined && c.steps.filter((step) => "tool" in step).length === 1;
+
+describe("policy [agentic]", () => {
+	for (const c of CASES.filter((c) => singleCall(c) && (c.modes === undefined || c.modes.includes("auto")))) {
+		const skip = !existsSync(BASE) ? `no ${BASE}` : c.python === true && !HAS_PYTHON ? "no python3" : false;
+		const auto = c.bug?.auto ?? c.expect.auto;
+		const reads = auto === "ask" && c.covers[0] === "READ-2" && STAYS_BLOCKED[c.id] === undefined;
+		const want: Outcome = reads || ALSO_RUNS[c.id] !== undefined ? "run" : auto === "ask" ? "deny" : auto;
+		it(`${c.covers.join(" ")} ${c.id}`, { skip }, async () => {
+			const seen = await runCase(c, "agentic");
+			assert.ok(matches(want, seen.outcome), `${c.id} [agentic]: want ${want}, got ${seen.outcome}. ${seen.detail}`);
+			if (auto === "ask" && want === "deny") assert.match(seen.detail, /^Blocked \(B1\): /, `${c.id}: the block has an id`);
+		});
+	}
+});

@@ -76,6 +76,7 @@ export function publishGrants(agentDir: string, sessionId: string, rules: Sessio
 			loopGlobs: rules.loopGlobs === true,
 			pythonWhile: rules.pythonWhile === true,
 			tools: rules.tools ?? [],
+			...(rules.unattended === true ? { unattended: true } : {}),
 			...(rules.cwd !== undefined ? { cwd: rules.cwd } : {}),
 			...(rules.thinking !== undefined ? { thinking: rules.thinking } : {}),
 		};
@@ -133,6 +134,7 @@ function parse(file: string): Snapshot | undefined {
 		if (value.loopGlobs !== undefined && typeof value.loopGlobs !== "boolean") return undefined;
 		if (value.pythonWhile !== undefined && typeof value.pythonWhile !== "boolean") return undefined;
 		if (value.tools !== undefined && !strings(value.tools)) return undefined;
+		if (value.unattended !== undefined && typeof value.unattended !== "boolean") return undefined;
 		if (value.cwd !== undefined && (typeof value.cwd !== "string" || !value.cwd.startsWith("/"))) return undefined;
 		if (value.thinking !== undefined && typeof value.thinking !== "string") return undefined;
 		return value as Snapshot;
@@ -164,6 +166,7 @@ export function readParentGrants(agentDir: string, env: NodeJS.ProcessEnv = proc
 		loopGlobs: snapshot.loopGlobs === true,
 		pythonWhile: snapshot.pythonWhile === true,
 		tools: snapshot.tools ?? [],
+		...(snapshot.unattended === true ? { unattended: true } : {}),
 		...(snapshot.cwd !== undefined ? { cwd: snapshot.cwd } : {}),
 		...(snapshot.thinking !== undefined ? { thinking: snapshot.thinking } : {}),
 	};

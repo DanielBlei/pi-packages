@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { ANY_TOOL } from "../../extensions/modes/tool-names.ts";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import type { ChildMode } from "../../extensions/modes/prompts.ts";
 import type { ProjectPermissions } from "../../extensions/project-rules/parse.ts";
 import { MATCHER_KIND, evaluate } from "../../extensions/rules/evaluate.ts";
 import { bashWhy } from "../../extensions/rules/why.ts";
@@ -19,7 +20,7 @@ import { ENTRIES, type Entry, type FixtureEnv } from "../fixtures/policy-engine.
 
 const AGENT_DIR = `${homedir()}/.pi/agent`;
 const PLAN_FILE = `${AGENT_DIR}/plans/project-2026-10-04-120000-ab12.md`;
-const MODE_NAMES: ModeName[] = ["default", "auto", "plan"];
+const MODE_NAMES: ChildMode[] = ["default", "auto", "plan"];
 const env: FixtureEnv = { scratch: createScratchDir(), cwd: "/home/user/project" };
 after(() => rmSync(env.scratch, { recursive: true, force: true }));
 
@@ -179,7 +180,7 @@ test("a child's artifact write from a loop is judged on the same text as its sca
 
 test("powershell is never expanded", () => {
 	const loop = 'for f in a.txt b.txt; do wc -l "$f"; done';
-	const got = (mode: ModeName): Action =>
+	const got = (mode: ChildMode): Action =>
 		evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "powershell", input: { command: loop } }, ctxOf()).action;
 	assert.equal(got("default"), "ask");
 	assert.equal(got("plan"), "deny");

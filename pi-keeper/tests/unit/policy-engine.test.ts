@@ -6,7 +6,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import type { ChildMode } from "../../extensions/modes/prompts.ts";
 import { bashWhy } from "../../extensions/rules/why.ts";
 import { evaluate } from "../../extensions/rules/evaluate.ts";
 import { approvalBreakdown, formatBreakdown, isReadOnlyCommand } from "../../extensions/bash/verdict.ts";
@@ -18,7 +19,7 @@ import { ENTRIES, expected, judge, type DecisionApi, type FixtureEnv } from "../
 process.env.pk_fixture_exported = "1";
 
 const STRICT = process.env.POLICY_STRICT === "1";
-const MODE_NAMES: ModeName[] = ["default", "auto", "plan"];
+const MODE_NAMES: ChildMode[] = ["default", "auto", "plan"];
 const api: DecisionApi = { evaluate, MODES, GLOBAL_RULES, approvalBreakdown, formatBreakdown, isReadOnlyCommand, bashWhy };
 const env: FixtureEnv = { scratch: createScratchDir(), cwd: "/home/user/project" };
 after(() => rmSync(env.scratch, { recursive: true, force: true }));

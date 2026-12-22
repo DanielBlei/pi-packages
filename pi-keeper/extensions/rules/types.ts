@@ -37,6 +37,8 @@ export type Matcher =
 	| "secretFile"
 	/** Never matched by a mode rule: the gate's decision for the shell commands or the output write a `subagent_launch` call carries (see `launchNestedCalls`). */
 	| "launchNested"
+	/** Never matched by a mode rule: the gate's decision, in agentic mode, for a command too large to check (oversize.ts). */
+	| "oversize"
 	/** Never matched by a mode rule: the gate's decision for a child launched outside its parent's project (child-cwd.ts). */
 	| "childCwdLocked";
 

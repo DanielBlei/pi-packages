@@ -1,7 +1,7 @@
 /** What a denied call is told. */
 
 import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { EXIT_PLAN_TOOL } from "../modes/tool-names.ts";
+import { ASK_APPROVAL_TOOL, EXIT_PLAN_TOOL } from "../modes/tool-names.ts";
 import type { ChildMode } from "../modes/prompts.ts";
 import { PRIVILEGE_REASON } from "../modes/table.ts";
 import { childLaneName } from "../child-lane.ts";
@@ -26,9 +26,20 @@ export interface DenialsDeps {
 	asksState: Pick<AsksState, "parentAsks">;
 	projectRulesState: Pick<ProjectRulesState, "state">;
 	settingsState: Pick<SettingsState, "config">;
+	/** The block text when the parent is in agentic mode, which denied the ask unseen; undefined otherwise. */
+	blockedText: (call: ToolCall, decision: Decision, ctx: ExtensionContext) => { text: string; terminate: boolean } | undefined;
 }
 
-export function createDenials({ pi, childMode, relaySeams, modeState, asksState, projectRulesState, settingsState }: DenialsDeps) {
+export function createDenials({
+	pi,
+	childMode,
+	relaySeams,
+	modeState,
+	asksState,
+	projectRulesState,
+	settingsState,
+	blockedText,
+}: DenialsDeps) {
 	function denyReason(call: ToolCall, decision: Decision): string {
 		const description = describe(call);
 		if (decision.rule?.match === "privilegedBash") return PRIVILEGE_REASON;
@@ -58,6 +69,8 @@ export function createDenials({ pi, childMode, relaySeams, modeState, asksState,
 				? `${EXIT_PLAN_TOOL} is not available to a subagent: the parent session owns the plan. Put your findings in your final report.`
 				: NOT_IN_PLAN_MODE;
 		}
+		if (call.toolName === ASK_APPROVAL_TOOL && childMode === undefined && modeState.current === "default")
+			return `\`${ASK_APPROVAL_TOOL}\` works only in agentic mode. Make the call itself: what needs approval asks your user.`;
 		if (childMode !== undefined) {
 			if (decision.rule?.match === "dangerousBash") {
 				return `"${description}" is a dangerous command: it is never run in your lane (${childLaneName(childMode, findUiRelay() !== undefined, asksState.parentAsks)}). Do not retry it and do not probe variants. Say what you needed and why in your report, or ask the parent with contact_supervisor (reason "need_decision") if it is available.`;
@@ -147,7 +160,10 @@ export function createDenials({ pi, childMode, relaySeams, modeState, asksState,
 				`The user declined "${description}". Continue without it: do not retry it or probe another tool or path, and say in your final report what you skipped.`,
 			);
 		}
-		if (result.decision === "deny" && result.reason === "rules") return deny(denyReason(call, decision));
+		if (result.decision === "deny" && result.reason === "rules") {
+			const blocked = blockedText(call, decision, ctx);
+			return blocked === undefined ? deny(denyReason(call, decision)) : deny(blocked.text, blocked.terminate);
+		}
 		return deny(relaylessChildDeny(description, unansweredClause(result)));
 	}
 

@@ -24,7 +24,7 @@
  */
 
 import { tokenize } from "../bash/tokenizer.ts";
-import { PROBLEMS, Refusal, type ExpandOptions, type Program } from "./limits.ts";
+import { PROBLEMS, OversizeRefusal, Refusal, type ExpandOptions, type Program } from "./limits.ts";
 import { lex, type Lexed, type Unit } from "./lex.ts";
 import { ASSIGN_WORD, DIR_BUILTINS, checkText, hasOwn, leadingAssignments, rawOf, type Cx } from "./render.ts";
 import { checkExpanded, renderSeq, splitKeywords } from "./glob-loops.ts";
@@ -107,12 +107,13 @@ function expandStrict(
 export function expandCommand(command: string, options: ExpandOptions): Program {
 	const folded = foldSubstitutions(command, options);
 	if (folded === undefined) return expandConstructs(command, options);
-	const { text, problem, modules } = expandConstructs(folded, options, true);
+	const { text, problem, modules, oversize } = expandConstructs(folded, options, true);
 	if (problem === undefined) return { text, changed: true, ...(modules === undefined ? {} : { modules }) };
 	// judged as typed, for what is wrong there or else with the output
 	const typed = expandConstructs(command, options);
 	const says = typed.problem === PROBLEMS.substitution || (typed.problem === undefined && /^what `\$|python/.test(problem));
-	return says ? { ...typed, problem } : typed;
+	// the size counts even where another problem is the one to tell
+	return { ...typed, ...(says ? { problem } : {}), ...(oversize === true ? { oversize } : {}) };
 }
 
 function expandConstructs(command: string, options: ExpandOptions, folded = false): Program {
@@ -138,6 +139,6 @@ function expandConstructs(command: string, options: ExpandOptions, folded = fals
 		};
 	} catch (error) {
 		const problem = error instanceof Refusal ? error.message : PROBLEMS.internal;
-		return { text: command, changed: false, problem };
+		return { text: command, changed: false, problem, ...(error instanceof OversizeRefusal ? { oversize: true } : {}) };
 	}
 }

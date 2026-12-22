@@ -11,6 +11,8 @@ with the kitty/CSI-u keyboard protocol (elsewhere it arrives as Enter —
 JetBrains IDE terminals among them). pi reserves Shift+Tab for thinking
 levels. A startup `[Extension issues]` warning means a key didn't register.
 Other keys: `/keeper` → **Mode shortcut** (below).
+`agentic` is not in that cycle: only `/mode agentic` (or the selector) enters it,
+and the key leaves it for `default`.
 A new session starts in `default`; the mode is restored per branch on
 resume.
 
@@ -18,9 +20,13 @@ resume.
 |---|---|---|---|---|---|
 | `default` | **`● default`** (blue) | everyday work: you approve changes | reads, searches, read-only bash, anything your rules cover, read-only MCP tools and [listed read-only tools](#read-only-tools-from-other-packages) | edits, other bash, other tools | `sudo` & co |
 | `auto` | **`» auto`** (yellow) | a trusted task you are watching | almost everything, deletes and overwrites inside the project and its repository included | dangerous commands, protected paths, writes and deletes elsewhere, running elsewhere, secrets, the first outside read | `sudo` & co |
+| `agentic` | **`»» agentic`** (red) | a goal carried to the end without you watching | what `auto` runs, and ordinary outside reads | nothing by itself; the model may escalate one blocked call | what `auto` asks about, with a reason; [listed](#agentic-mode) at the end |
 | `plan` | **`≡ plan`** (green) | researching and writing a plan | reads, read-only bash, the plan file, the scratch dir, read-only MCP tools and [listed read-only tools](#read-only-tools-from-other-packages), session rules you granted | other bash (to gather context) | edits, other tools, dangerous commands, `sudo` & co |
 
 ### What each mode allows
+
+`agentic` follows the `auto` column with every "asks" read as "blocked", except that
+ordinary outside reads run.
 
 | | `default` | `auto` | `plan` |
 |---|---|---|---|
@@ -882,6 +888,62 @@ code and writes made inside libraries.
 
 Links are followed: the secret, protected-path and outside-project checks also judge a symlink by where it points, so a link in the project to a secret, to `.git/` or to a file outside the project asks.
 
+## Agentic mode
+
+Auto without the stops, for a goal you hand over. What auto would ask about is
+**blocked** instead: the model gets the reason, a safer route and an id (`B1`),
+and goes on. It ends with what is done and a **Caveats** list of what is left for
+you. Enter it with `/mode agentic`. The rules are
+[ADR 0011](adr/0011-agentic-mode.md).
+
+It is still an accident guard, not a sandbox: what auto runs unseen, agentic runs
+unseen with nobody watching. Use a container or VM for work you don't trust.
+
+| | `auto` | `agentic` |
+|---|---|---|
+| Work in the project and temp, read-only commands, `curl` | runs | runs |
+| Dangerous commands, secrets, protected paths, writes, deletes and runs elsewhere | asks | **blocked**, can be escalated |
+| Your project's `ask` rules | ask | **blocked**, can be escalated |
+| Your project's `deny` rules | blocked | blocked, never approvable |
+| `sudo` & co | blocked, the run stops | blocked, never approvable, the run goes on |
+| First read of an outside directory | asks | **runs** if no secret file is found under it |
+| An outside read of home itself, a file directly in home, or a tree too large to check | asks | **blocked**, can be escalated |
+| Loop of more than 1024 rounds, project python file over 256 KB or not read to its end | runs | **blocked**, can be escalated |
+| Command over 128 KB | runs | **blocked**, never approvable |
+| Unclear commands (`$cmd`, `eval "$x"`, a variable in a loop inside `bash -c '…'`) | runs | runs |
+| You say No | the run stops | final until you write again, the run goes on |
+| Nobody answers | waits | blocked after two minutes, the run goes on |
+| Subagents | auto, or default with *Subagents follow auto mode* off | always auto rules, asks blocked |
+| How to enter | the mode key, `/mode` | `/mode` only |
+
+- **Outside reads.** `rg x ../lib` runs, `rg x ~/.config` with a token file in it does
+  not. `ls ../lib` is blocked too when there is a `.env` anywhere under `../lib`.
+- **Too large to check.** With nobody watching, unread code must not run just because
+  it is big. Length alone blocks nothing: loops up to 1024 rounds are unrolled and
+  every round is judged, and a command up to 128 KB is read to its end. A python file
+  counts as not read to its end when it has more than 64 visible effects or the
+  reader runs out of time.
+- **When the model escalates.** If the goal can't be met without one blocked
+  call, it calls `ask_approval` with the id and its reason. You get the normal
+  dialog, with *The model says: …* under pi-keeper's own reason. *Yes* runs that
+  exact call once. *No* is final until you write again, and does not stop the run.
+  Without an answer in two minutes the call stays blocked and the work goes on;
+  later escalations then don't wait until you are back. `sudo` and your project's
+  `deny` rules can't be escalated. A project `ask` rule can.
+- **At the end.** A row lists the calls that stayed blocked. `/blocked` shows them;
+  pick one to answer its dialog. When you close the list the model is told which
+  you approved, runs those and finishes. An approval that is not used ends with
+  that run. After a resume the list is still there, but the calls must be made
+  again: pi-keeper does not store their input.
+- **When everything is blocked.** After three turns in a row in which every call
+  was blocked, the model is told to stop trying variants; after six the run ends.
+  Any turn in which something ran resets that count, so there is also one reminder at
+  the 10th blocked call of a run. It ends nothing, and
+  `agentic-blocks-in-a-row off` does not turn it off.
+- **Subagents** run in the auto lane, also with *Subagents follow auto mode* off.
+  Their asks are blocked and listed as theirs. A background child that can't reach
+  this session (*Background asks* off, no UI) stays in the default lane.
+
 ## Workflow commands
 
 A prompt template or a skill can pre-approve the bash commands its run
@@ -1160,9 +1222,10 @@ shows an error and saves nothing until you fix or remove the file.
 
 The tabs are: **Settings**, with two headings — *Project approvals*
 (`project-command-approvals`, `project-read-approvals`, `project-exact-commands`) and
-*Dialog & mode line* (`command-colors`, `mode-flash`, `mode-status`, `mode-working-row`, `mode-shortcuts`) — and
+*Dialog & mode line* (`command-colors`, `mode-flash`, `mode-status`, `mode-working-row`, `mode-shortcuts`) —
 **Subagents** (`subagents-follow-auto`, `background-asks`, `background-auto-fallback`,
-`subagent-thinking`, `background-ask-popup`, `background-ask-timeout`). `readOnlyTools`
+`subagent-thinking`, `background-ask-popup`, `background-ask-timeout`) — and **Agentic**
+(`agentic-ask-timeout`, `agentic-blocks-in-a-row`). `readOnlyTools`
 and `modeInstructions` take lists and long strings, so you edit them in the file by hand.
 
 - **Subagents follow auto mode** (`subagents-follow-auto`, default **on**): when on,
@@ -1243,6 +1306,14 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   `.pi/settings.local.json`; later sessions and every subagent read there
   without asking, secrets inside still ask. `/`, the home directory and its
   ancestors are refused. Listed and removable via `/permissions`.
+- **Agentic: wait for an answer** (`agentic-ask-timeout`: `off`, `15s`, `30s`, `1m`,
+  `2m`, `5m`, `10m`; default **2m**): how long a call the model escalates waits for
+  you. `off` never opens a dialog; `/blocked` still approves it later. In the file:
+  `agenticAskTimeoutMs`, 5000 to 1800000, or 0 for off.
+- **Agentic: blocked turns in a row** (`agentic-blocks-in-a-row`: `off`, `2`, `3`, `5`,
+  `10`; default **3**): after this many fully blocked turns the model is told to move
+  on, after twice as many the run ends. In the file: `agenticBlocksInARow`, 1 to 50, or
+  0 for off.
 - **Command colors in the dialog** (`command-colors`: `dim`, `muted`,
   `text`, `builtin-syntax` or `shell-highlight`; default **shell-highlight** when
   pi-shell-highlight is installed, else **dim**): how the dialog

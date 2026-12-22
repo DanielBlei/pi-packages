@@ -10,12 +10,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
+import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import type { ChildMode } from "../../extensions/modes/prompts.ts";
 import { evaluate } from "../../extensions/rules/evaluate.ts";
 import type { EvalContext } from "../../extensions/rules/types.ts";
 
 const STRICT = process.env.POLICY_STRICT === "1";
-const MODE_NAMES: ModeName[] = ["default", "auto", "plan"];
+const MODE_NAMES: ChildMode[] = ["default", "auto", "plan"];
 
 // A tree of its own, outside what counts as temp: TMPDIR is one directory in it, HOME another.
 // `work/repo` is the repository (cwd), so `..` from the cwd does not reach `home`.

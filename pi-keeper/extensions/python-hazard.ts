@@ -23,6 +23,9 @@ const cache = new Map<string, readonly string[]>();
 const CACHE_LIMIT = 256;
 const TIMEOUT_MS = 2000;
 
+/** Listed when the scan did not reach the end of the script: out of time, a crash, or too many effects. A delete of an unknown target, so it asks. */
+export const UNREAD = 'rm -- "$PK_UNREAD"';
+
 /**
  * The shell lines a script visibly amounts to, parsed by `interpreter` (already vetted by the caller).
  * A scan that fails to run reports one unresolved command, so it asks rather than passing.
@@ -45,7 +48,7 @@ export function pythonHazards(
 
 function scan(script: string, interpreter: string, pathEnv: string, args: string): readonly string[] {
 	// the script could not be looked at at all: ask, as for a delete whose target is unknown
-	const failed = ['rm -- "$PK_UNRESOLVED"'];
+	const failed = [UNREAD];
 	let neutral: string;
 	try {
 		neutral = mkdtempSync(join(tmpdir(), "pi-keeper-pyan-"));

@@ -1,6 +1,7 @@
 import { type ExtensionContext, parseFrontmatter, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { CHILD_PROMPTS, type ChildMode } from "../modes/prompts.ts";
+import { MODES } from "../modes/table.ts";
 import { isThinkingLevel } from "../thinking.ts";
 import { BASH_SHELL_FACT, childTail, contractSection } from "../prompt-blocks.ts";
 import { patternString } from "../rules/why.ts";
@@ -58,6 +59,7 @@ export interface SessionEventsDeps {
 	currentDelivery: (ctx: ExtensionContext) => Delivery | undefined;
 	clearFlash: (ctx: ExtensionContext) => void;
 	restoreState: (ctx: ExtensionContext) => void;
+	restoreBlocked: (ctx: ExtensionContext, fresh: boolean) => void;
 	offerCcExtensionsFix: (ctx: ExtensionContext) => Promise<void>;
 }
 
@@ -91,6 +93,7 @@ export function registerSessionEvents({
 	currentDelivery,
 	clearFlash,
 	restoreState,
+	restoreBlocked,
 	offerCcExtensionsFix,
 }: SessionEventsDeps) {
 	// The system prompt gets only the constant contract: pi sends a delta when a section differs, and a changed prefix
@@ -247,6 +250,9 @@ export function registerSessionEvents({
 		if (childMode === undefined && ctx.hasUI) setTimeout(() => void offerCcExtensionsFix(ctx).catch(() => undefined), 0);
 		logSession(pi, { model: ctx.model === undefined ? null : `${ctx.model.provider}/${ctx.model.id}`, promptVersion: PROMPT_VERSION });
 		restoreState(ctx);
+		restoreBlocked(ctx, true);
+		if (ctx.hasUI && MODES[modeState.current].unattended === true)
+			ctx.ui.notify("This session is in agentic mode: what needs approval is blocked, not asked. /mode changes it.", "warning");
 		syncRelay(ctx);
 		startAsks(ctx);
 		// whether this child's asks go to its parent's mailbox: decided once, so the lane line below stays constant
@@ -283,6 +289,7 @@ export function registerSessionEvents({
 	pi.on("session_tree", async (_event, ctx) => {
 		modeState.note = ""; // a note from the branch we just left must not reach the next mode block
 		restoreState(ctx);
+		restoreBlocked(ctx, false);
 		// the branch we switched to decides the scratch dir: its record when it has one, else the live dir stays
 		if (childMode === undefined) {
 			scratchState.sessionId = ctx.sessionManager.getSessionId();

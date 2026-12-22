@@ -4,6 +4,9 @@ export const ANY_TOOL = "*";
 /** Tool that ends plan mode (registered in keeper/exit-plan-tool.ts). */
 export const EXIT_PLAN_TOOL = "exit_plan_mode";
 
+/** Escalates one call that agentic mode blocked (registered in keeper/ask-approval-tool.ts). */
+export const ASK_APPROVAL_TOOL = "ask_approval";
+
 /**
  * Tools that never change anything. `questionnaire` is the current pi name;
  * `ask_user_question` is kept for older builds (unknown names are ignored).

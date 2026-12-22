@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import type { Action } from "../../extensions/rules/types.ts";
 import { evaluate } from "../../extensions/rules/evaluate.ts";
 import { type ModeName, MODES, GLOBAL_RULES } from "../../extensions/modes/table.ts";
+import type { ChildMode } from "../../extensions/modes/prompts.ts";
 import { AGENT_DIR, bash, decide, CWD } from "../mocks/rule-context.ts";
 
 // Line continuations (backslash-newline) are removed by bash, so a continued
@@ -88,7 +89,7 @@ const ALL_ALLOW = { default: "allow", auto: "allow", plan: "allow" } as const;
 
 const ASK_ALLOW_ASK = { default: "ask", auto: "allow", plan: "ask" } as const;
 
-const HARDENING_CASES: Array<[tool: string, input: unknown, expected: Record<ModeName, Action>]> = [
+const HARDENING_CASES: Array<[tool: string, input: unknown, expected: Record<ChildMode, Action>]> = [
 	// shell keywords around a loop: the inner commands keep their own decisions
 	["bash", bash("for f in a; do sudo id; done"), ALL_DENY],
 	["bash", bash("for f in a; do git push; done"), ASK_ASK_DENY],
@@ -162,7 +163,7 @@ const HARDENING_CASES: Array<[tool: string, input: unknown, expected: Record<Mod
 
 test("hardening regressions decide per mode", () => {
 	for (const [tool, input, expected] of HARDENING_CASES) {
-		for (const mode of Object.keys(expected) as ModeName[]) {
+		for (const mode of Object.keys(expected) as ChildMode[]) {
 			assert.equal(decide(mode, tool, input), expected[mode], `${mode} ${tool} ${JSON.stringify(input)}`);
 		}
 	}
@@ -238,7 +239,7 @@ test("the remembered prefixes of an interpreter-like command never cover it (H2)
 
 // Round 2: environment dumps (S1), download-and-run wrappers (S4), runner roots (S5), remote ssh (S6), local launchers (H1+)
 
-const ROUND2_CASES: Array<[tool: string, input: unknown, expected: Record<ModeName, Action>]> = [
+const ROUND2_CASES: Array<[tool: string, input: unknown, expected: Record<ChildMode, Action>]> = [
 	// S1: environment dumps are secret reads in every mode
 	["bash", bash("env"), ALL_ASK],
 	["bash", bash("env -0"), ALL_ASK],
@@ -306,7 +307,7 @@ const ROUND2_CASES: Array<[tool: string, input: unknown, expected: Record<ModeNa
 
 test("round 2 hardening regressions decide per mode", () => {
 	for (const [tool, input, expected] of ROUND2_CASES) {
-		for (const mode of Object.keys(expected) as ModeName[]) {
+		for (const mode of Object.keys(expected) as ChildMode[]) {
 			assert.equal(decide(mode, tool, input), expected[mode], `${mode} ${tool} ${JSON.stringify(input)}`);
 		}
 	}

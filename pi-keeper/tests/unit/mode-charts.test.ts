@@ -66,11 +66,13 @@ test("every chart is a flowchart with balanced subgraphs and no node or id calle
 
 for (const mode of Object.keys(MODES) as ModeName[]) {
 	test(`${mode} chart: each layer lists exactly the ${mode} rules of that action, and the fallback`, () => {
-		const chart = all.get(mode);
-		assert.ok(chart, `no chart for ${mode}`);
+		// agentic has no chart of its own: it shares auto's rules, and only what happens on "ask" differs
+		const drawn = mode === "agentic" ? "auto" : mode;
+		const chart = all.get(drawn);
+		assert.ok(chart, `no chart for ${drawn}`);
 		const layers = subgraphs(chart);
 		const { rules, fallback } = MODES[mode].permissions;
-		const prefix = { default: "d", auto: "a", plan: "p" }[mode];
+		const prefix = { default: "d", auto: "a", plan: "p" }[drawn];
 		for (const action of ACTIONS) {
 			assertSame(`${mode} ${action} layer`, expectedTags(rules, action), tags(layers.get(`${prefix}_${action}`) ?? ""));
 		}

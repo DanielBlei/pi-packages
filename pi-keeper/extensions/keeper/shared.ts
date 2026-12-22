@@ -170,6 +170,8 @@ export function askHint(match: string | undefined, command: string, paths: PathC
 			return `Uploads \`${file.slice(0, -UNCHECKED_TREE.length)}\`, which may hold secret files: it is too large or unreadable to check.`;
 		if (file !== undefined) return `Uploads the secret file \`${file}\`.`;
 	}
+	if (match === "oversize") return detail;
+	if (match === "outsideCwdRead" && detail !== undefined) return detail;
 	return ASK_HINTS[match];
 }
 
@@ -273,6 +275,8 @@ export interface AskSubject {
 	readonly signal: AbortSignal | undefined;
 	/** Set for a background child's request: answered in this session, grants go straight to it, and "No" never stops the parent's run. */
 	readonly remote: { readonly label: string; readonly receivedAt: number } | undefined;
+	/** Set when agentic mode asks about a call it blocked: the model's reason is shown, and a No does not stop the run (AGENT-4). */
+	readonly escalation?: { readonly reason: string | undefined; readonly onNote: (text: string) => void };
 }
 
 /** The dialog surface a permission ask uses: this session's own UI, or the parent's via the relay. */

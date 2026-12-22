@@ -100,6 +100,8 @@ test("loadConfig reads <agent dir>/pi-keeper.json; absent means defaults and no 
 			backgroundAskPopup: "always",
 			subagentThinking: "follow",
 			commandColors: undefined,
+			agenticAskTimeoutMs: 120000,
+			agenticBlocksInARow: 3,
 			warnings: [],
 		});
 		writeFileSync(join(dir, CONFIG_FILE), '{"readOnlyTools": ["x_tool"]}');
@@ -135,6 +137,20 @@ test("subagentsFollowAuto, projectExactCommands and backgroundAutoFallback: abse
 	const mixed = parseConfig('{"readOnlyTools": ["x_tool"], "subagentsFollowAuto": 7}');
 	assert.deepEqual([...mixed.readOnlyTools], ["x_tool"]);
 	assert.equal(mixed.subagentsFollowAuto, false);
+});
+
+test("the agentic settings: 0 stays off, a number is kept within bounds, anything else warns and is the default", () => {
+	const read = (value: unknown) => {
+		const { agenticAskTimeoutMs, agenticBlocksInARow, warnings } = parseConfig(
+			JSON.stringify({ agenticAskTimeoutMs: value, agenticBlocksInARow: value }),
+		);
+		return [agenticAskTimeoutMs, agenticBlocksInARow, warnings.length];
+	};
+	assert.deepEqual(read(0), [0, 0, 0]);
+	assert.deepEqual(read(-1), [5_000, 1, 2]);
+	assert.deepEqual(read(1e9), [30 * 60_000, 50, 2]);
+	assert.deepEqual(read("2m"), [120_000, 3, 2]);
+	assert.deepEqual(read(null), [120_000, 3, 2]);
 });
 
 test("ccExtensionsPrompt: absent is true, a boolean reads as-is, anything else warns and is true", () => {

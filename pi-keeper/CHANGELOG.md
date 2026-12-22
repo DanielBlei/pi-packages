@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 - unreleased
+
+### Added
+
+- **Agentic mode** (`/mode agentic`, red; not in the shortcut cycle): auto without the stops ([ADR 0011](docs/adr/0011-agentic-mode.md)). What auto asks about is blocked with a reason, a safer route and an id, and the work goes on. The model can escalate one blocked call with the new `ask_approval` tool; the dialog waits two minutes, and *Yes* runs that exact call once. `sudo` and project `deny` rules can't be escalated. Ordinary outside reads run when no secret file is found under them. What is too large to check (a loop over 1024 rounds, a python file over 256 KB or not read to its end, a command over 128 KB) is blocked. Subagents follow the same rules.
+- A run that leaves blocked calls ends with a row that lists them. `/blocked` approves them and lets the model finish.
+- `/keeper` has an **Agentic** tab: `agentic-ask-timeout` (default `2m`) and `agentic-blocks-in-a-row` (default `3`). The 10th blocked call of a run also brings the model one reminder.
+
+### Changed
+
+- The tool list has one more tool, `ask_approval`, in every mode, so it stays the same when you switch. A session resumed from 0.2.4 sends its prompt prefix anew once.
+
 ## 0.2.4 - 2026-12-22
 
 ### Added

@@ -10,6 +10,8 @@ import type { ParsedRule } from "../project-rules/parse.ts";
 import type { SessionGrants } from "../session-grant-store.ts";
 import type { BridgeRegistration } from "../subagents-bridge.ts";
 import type { AskServer } from "../ask-server.ts";
+import type { ToolCall } from "../rules/calls.ts";
+import type { BlockedCall } from "./blocked.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /** Shared by every session of the process: lives at module level in index.ts. */
@@ -45,6 +47,8 @@ export interface LaneState {
 	line: { key: string; line: string } | undefined;
 	/** The one-sentence parent hint about the children this session can launch, memoized the same way. */
 	hint: { key: string; line: string } | undefined;
+	/** Child only: the parent was in agentic mode when this child first asked. Frozen, like the prompt that says so. */
+	unattended: boolean | undefined;
 	/** Realpaths of request cwds (realCwdOf). */
 	readonly realCwds: Map<string, string>;
 }
@@ -138,4 +142,24 @@ export interface AsksState {
 export interface DialogsState {
 	/** Serializes permission dialogs (parallel tool calls). */
 	queue: Promise<unknown>;
+}
+
+/** What agentic mode blocked (blocked.ts). */
+export interface BlockedState {
+	/** By id, in the order they were blocked. */
+	readonly calls: Map<string, BlockedCall>;
+	/** The number of the next id; never reused in a session. */
+	next: number;
+	/** Ids blocked in the current run, for the row at its end. */
+	readonly thisRun: Set<string>;
+	/** Finished turns in a row in which every call was blocked. */
+	streak: number;
+	/** The calls of the current turn. */
+	turn: { calls: number; blocked: number };
+	/** Calls blocked since the run began or the user last spoke, and whether the model was reminded of them (AGENT-12). */
+	run: { blocked: number; reminded: boolean };
+	/** An escalation went unanswered and the user has done nothing since: the next ones do not wait. */
+	unanswered: boolean;
+	/** The approved call `ask_approval` is running now, usable once and only by its own nested call; `ran` once the gate let it through. */
+	inUse: { toolCallId: string; call: ToolCall; ran: boolean } | undefined;
 }

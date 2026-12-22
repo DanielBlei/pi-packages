@@ -23,6 +23,10 @@ a child whose asks can reach the user.
 | **SUB-7** | Session grants apply to children, except exact-command and workflow grants, and an answer given for a child applies to the session | all | all | all |
 | **SUB-8** | Launching a subagent runs; the gate commands and output file it leaves behind are judged as the session's own | run | run | run |
 
+In an agentic session children run in the auto lane, whatever SUB-3's setting says,
+and what would ask is blocked and listed instead ([0011](0011-agentic-mode.md),
+AGENT-9): a default-lane child would have every edit blocked.
+
 A child with no way to ask (`background asks` off, or a session without UI) has
 its asks denied.
 
@@ -39,7 +43,7 @@ so the session asks before deleting it; and see the report-folder gap below.
 
 ## Subagent relay trust model
 
-Children start in the parent's mode, or a stricter one, and never switch modes themselves: the mode is fixed at launch, and only a background child's asks are judged in the stricter of its mode and the session's current one. Auto is granted only where the child's asks can reach a user (the parent's UI relay, or the mailbox for a background child; `child-auto.ts`): auto means "a trusted task someone is watching", and a child whose asks would be silently denied must not run with that little oversight. A child with no way to ask runs in default unless `background-auto-fallback` is on, because a default-mode child would deny every write and be useless; auto's fixed ask list still fails closed. Background children use the mailbox described in [Background asks](#background-asks).
+Children start in the parent's mode, or a stricter one, and never switch modes themselves: the mode is fixed at launch, and only a background child's asks are judged in the stricter of its mode and the session's current one. Auto is granted only where the child's asks can reach a user (the parent's UI relay, or the mailbox for a background child; `child-auto.ts`): auto means "a trusted task someone is watching", and a child whose asks would be silently denied must not run with that little oversight. Agentic is the exception the user picks by hand: nobody has to watch, because the child's asks are blocked with a reason and listed in the session, not lost. A child with no way to ask runs in default unless `background-auto-fallback` is on, because a default-mode child would deny every write and be useless; auto's fixed ask list still fails closed. Background children use the mailbox described in [Background asks](#background-asks).
 
 The relay is trusted only because it is same-process code: the `Symbol.for` registries exist for foreground children in the parent process. A background child is a separate process and cannot reach them, so its input is untrusted. Everything fails closed: no relay or mailbox, a parent without a UI, a malformed registry or a failing relay denies the ask with a reason the agent can report, and the `subagent` tool is denied in every mode when registration failed.
 

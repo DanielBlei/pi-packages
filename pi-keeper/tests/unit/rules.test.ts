@@ -4,6 +4,7 @@
 
 import { test } from "node:test";
 import { type ModeName, MODES, GLOBAL_RULES } from "../../extensions/modes/table.ts";
+import type { ChildMode } from "../../extensions/modes/prompts.ts";
 import type { Action, EvalContext } from "../../extensions/rules/types.ts";
 import { evaluate, lockApprovedInput } from "../../extensions/rules/evaluate.ts";
 import assert from "node:assert/strict";
@@ -68,7 +69,7 @@ test("a broken project rules file asks for a read-only command in plan too, and 
 	for (const mode of ["default", "auto", "plan"] as const) assert.equal(run(mode, "terraform destroy", denying), "deny", mode);
 });
 
-type Case = [tool: string, input: unknown, expected: Record<ModeName, Action>];
+type Case = [tool: string, input: unknown, expected: Record<ChildMode, Action>];
 
 const CASES: Case[] = [
 	// reads
@@ -129,7 +130,7 @@ const CASES: Case[] = [
 
 test("mode × tool decisions", () => {
 	for (const [tool, input, expected] of CASES) {
-		for (const mode of Object.keys(expected) as ModeName[]) {
+		for (const mode of Object.keys(expected) as ChildMode[]) {
 			assert.equal(decide(mode, tool, input), expected[mode], `${mode} ${tool} ${JSON.stringify(input)}`);
 		}
 	}
@@ -173,7 +174,7 @@ const CONTRACT_CASES: Case[] = [
 
 test("user guide contract regressions", () => {
 	for (const [tool, input, expected] of CONTRACT_CASES) {
-		for (const mode of Object.keys(expected) as ModeName[]) {
+		for (const mode of Object.keys(expected) as ChildMode[]) {
 			assert.equal(decide(mode, tool, input), expected[mode], `${mode} ${tool} ${JSON.stringify(input)}`);
 		}
 	}

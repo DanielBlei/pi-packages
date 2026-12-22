@@ -13,7 +13,7 @@ import { estimateTokens } from "../extensions/prompt-blocks.ts";
 import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../extensions/rulebook/rulebook.ts";
 import { makeSandbox, piKeeperSection, restoreBell, startPi, type Harness } from "../tests/mocks/pi.ts";
 
-const MODES = ["default", "auto", "plan"] as const;
+const MODES = ["default", "auto", "agentic", "plan"] as const;
 
 function row(label: string, text: string, note: string): void {
 	console.log(

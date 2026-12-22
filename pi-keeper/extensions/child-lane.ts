@@ -32,6 +32,8 @@ export interface LaneOptions {
 	readonly parentAsks?: boolean;
 	/** The tools active in the child session (pi.getActiveTools()). */
 	readonly activeTools: readonly string[];
+	/** The parent is in agentic mode: what would ask is blocked and listed there (docs/adr/0011). Default false. */
+	readonly unattended?: boolean;
 }
 
 export function mutationToolsOf(activeTools: readonly string[]): string[] {
@@ -66,8 +68,12 @@ const REJECTED =
 const DECLINED =
 	"The user may approve or decline each ask. If one is declined or goes unanswered, continue without that call: do not retry it or probe variants, and say in your report what you skipped.";
 
+/** The same while the parent is in agentic mode: nobody is asked, so what counts is the effect and the report. */
+const BLOCKED =
+	"A block is about the effect, not the command: don't retry it or reach the same effect another way. Take an alternative only if it removes the danger the block names; otherwise leave that step, do the rest, and say in your report what you skipped and why.";
+
 /** The lane line for a subagent child; plan mode gets its read-only lane. */
-export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: LaneOptions): string {
+export function childLaneLine({ mode, relay, parentAsks = false, activeTools, unattended = false }: LaneOptions): string {
 	const relayed = relay || parentAsks;
 	const outcome = relay ? REJECTED : DECLINED;
 	const name = childLaneName(mode, relay, parentAsks);
@@ -106,10 +112,13 @@ export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: 
 	}
 
 	// auto
-	const guarded = relayed
-		? "Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes, destructive commands and commands that are not read-only outside the project, and first reads outside it still ask, relayed to the parent's user. " +
-			outcome
-		: `Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes, destructive commands and commands that are not read-only outside the project, and first reads outside it are denied instead (fail-closed): do not retry, and do not probe variants, the gate is the same for all of them. ${ESCALATION}`;
+	const guarded = unattended
+		? "What needs approval is blocked, not asked: dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), and writes, destructive commands and commands that are not read-only outside the project. Ordinary reads run anywhere. " +
+			BLOCKED
+		: relayed
+			? "Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes, destructive commands and commands that are not read-only outside the project, and first reads outside it still ask, relayed to the parent's user. " +
+				outcome
+			: `Dangerous commands, secrets, protected paths (.git, .pi, shell rc files, tool configuration), writes, destructive commands and commands that are not read-only outside the project, and first reads outside it are denied instead (fail-closed): do not retry, and do not probe variants, the gate is the same for all of them. ${ESCALATION}`;
 	return `Your lane: ${name}. Edits and commands inside the project run without asking — inside it, deleting and overwriting has no undo. ${guarded}`;
 }
 
@@ -119,17 +128,24 @@ export function childLaneLine({ mode, relay, parentAsks = false, activeTools }: 
  * tool is active. Kept to a single sentence per mode so it never bloats the
  * prompt; the lane line carries the details inside each child.
  */
-export function parentLaneHint(mode: "plan" | "default" | "auto", backgroundAutoFallback: boolean, backgroundAsks = false): string {
+export function parentLaneHint(
+	mode: "plan" | "default" | "auto" | "agentic",
+	backgroundAutoFallback: boolean,
+	backgroundAsks = false,
+): string {
 	// One sentence on purpose (a test pins the single period): what a child may do, then how to fan out.
 	const fanOut =
 		'for a scripted fan-out pass the source inline as `options: { script: "…" }` — a fenced ```js workflow block is dropped once the reply has already made a tool call';
 	if (mode === "plan") {
 		return `Subagents you launch stay read-only like you (scout = explorer, worker = implementer), whatever tools their agent lists; their findings come back in their reports, and ${fanOut}.`;
 	}
-	const background = backgroundAsks
-		? "background (async) children ask the user through this session like foreground ones, so a gated call may wait for an answer"
-		: backgroundAutoFallback
-			? "background (async) children run in the auto lane and can write inside this directory"
-			: "background (async) children have every mutation denied (no relay): they stage work in their scratch dir and report it, so copy it in yourself or launch them foreground";
+	const background =
+		mode === "agentic" && backgroundAsks
+			? "what would need approval is blocked and named in its report, background (async) children included"
+			: backgroundAsks
+				? "background (async) children ask the user through this session like foreground ones, so a gated call may wait for an answer"
+				: backgroundAutoFallback
+					? "background (async) children run in the auto lane and can write inside this directory"
+					: "background (async) children have every mutation denied (no relay): they stage work in their scratch dir and report it, so copy it in yourself or launch them foreground";
 	return `Subagents you launch: scout = explorer, worker = implementer, reviewer = checker; each runs in its lane below whatever tools its agent lists, and ${background}; ${fanOut}.`;
 }

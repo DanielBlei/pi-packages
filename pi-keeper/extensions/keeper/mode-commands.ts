@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChildMode } from "../modes/prompts.ts";
-import { MODE_CYCLE, MODES } from "../modes/table.ts";
+import { MODE_NAMES, MODES } from "../modes/table.ts";
 import { parseMode } from "./shared.ts";
 import type { ModeState, AsksState } from "./state.ts";
 import type { ModeName } from "../modes/table.ts";
@@ -29,9 +29,9 @@ export function registerModeCommands({
 	reviewNow,
 }: ModeCommandsDeps) {
 	pi.registerCommand("mode", {
-		description: "Pick or switch pi-keeper mode (default | auto | plan)",
+		description: "Pick or switch pi-keeper mode (default | auto | agentic | plan)",
 		getArgumentCompletions: (prefix) => {
-			const items = MODE_CYCLE.filter((m) => m.startsWith(prefix.trim())).map((m) => ({ value: m, label: m, description: MODES[m].badge }));
+			const items = MODE_NAMES.filter((m) => m.startsWith(prefix.trim())).map((m) => ({ value: m, label: m, description: MODES[m].badge }));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
@@ -39,7 +39,7 @@ export function registerModeCommands({
 			if (target === "") return selectMode(ctx);
 			const mode = parseMode(target);
 			if (mode === undefined) {
-				ctx.ui.notify(`Unknown mode: ${target}. Valid: ${MODE_CYCLE.join(", ")}`, "error");
+				ctx.ui.notify(`Unknown mode: ${target}. Valid: ${MODE_NAMES.join(", ")}`, "error");
 				return;
 			}
 			switchMode(mode, ctx);

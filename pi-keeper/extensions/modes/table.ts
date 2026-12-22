@@ -1,9 +1,17 @@
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { ModeRules } from "../rules/types.ts";
-import { ANY_TOOL, BUILTIN_SEARCH_TOOLS, CHILD_PROTOCOL_TOOLS, EXIT_PLAN_TOOL, LAUNCH_TOOLS, READ_TOOLS } from "./tool-names.ts";
+import {
+	ANY_TOOL,
+	ASK_APPROVAL_TOOL,
+	BUILTIN_SEARCH_TOOLS,
+	CHILD_PROTOCOL_TOOLS,
+	EXIT_PLAN_TOOL,
+	LAUNCH_TOOLS,
+	READ_TOOLS,
+} from "./tool-names.ts";
 import { loadPrompt } from "./prompts.ts";
 
-export type ModeName = "default" | "auto" | "plan";
+export type ModeName = "default" | "auto" | "agentic" | "plan";
 
 export interface ModeDefinition {
 	name: ModeName;
@@ -19,6 +27,8 @@ export interface ModeDefinition {
 	prompt: string;
 	/** Permission rules (see rules/types.ts for semantics). */
 	permissions: ModeRules;
+	/** Nobody is asked: a call the rules answer with "ask" is blocked and listed (docs/adr/0011). */
+	unattended?: true;
 }
 
 /** Tools whose `path` argument names what they read. */
@@ -48,6 +58,29 @@ const WRITE_TOOLS = ["edit", "write"];
 
 const SHELL_TOOLS = ["bash", "powershell"];
 
+/** Shared by auto and agentic, so that agentic never runs what auto would ask about (AGENT-1). */
+const AUTO_PERMISSIONS: ModeRules = {
+	fallback: "allow",
+	rules: [
+		{ tools: SHELL_TOOLS, match: "dangerousBash", action: "ask" },
+		// shell writes to a literal path outside the cwd (unresolvable targets stay allowed)
+		{ tools: SHELL_TOOLS, match: "outsideCwdBashWrite", action: "ask" },
+		// rm, mv, truncate, find -delete, git checkout/clean/... aimed outside the cwd; unlike
+		// the write rule above, a target that can't be resolved (`rm $X`) asks too
+		{ tools: SHELL_TOOLS, match: "outsideCwdDestructive", action: "ask" },
+		// running anything but a read in another directory: a read grant never covers it
+		{ tools: SHELL_TOOLS, match: "outsideCwdRun", action: "ask" },
+		{ tools: WRITE_TOOLS, match: "scratchFile", action: "allow" },
+		{ tools: WRITE_TOOLS, match: "planFile", action: "allow" },
+		{ tools: WRITE_TOOLS, match: "subagentArtifact", action: "allow" },
+		{ tools: WRITE_TOOLS, match: "protectedPath", action: "ask" },
+		{ tools: WRITE_TOOLS, match: "outsideCwd", action: "ask" },
+		{ tools: WRITE_TOOLS, match: "secretFile", action: "ask" },
+		...READ_SAFETY_RULES,
+		{ tools: [EXIT_PLAN_TOOL], action: "deny" },
+	],
+};
+
 export const MODES: Record<ModeName, ModeDefinition> = {
 	default: {
 		name: "default",
@@ -56,7 +89,7 @@ export const MODES: Record<ModeName, ModeDefinition> = {
 		// tool list is identical in all of them (a per-mode list changes the request
 		// prefix, which flushes the cache and, behind some gateways, fails signed-thinking
 		// sessions); the rule below denies it here.
-		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL],
+		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL, ASK_APPROVAL_TOOL],
 		badge: "default",
 		icon: "●",
 		color: "mdLink",
@@ -90,45 +123,36 @@ export const MODES: Record<ModeName, ModeDefinition> = {
 				{ tools: WRITE_TOOLS, match: "outsideCwd", action: "ask" },
 				{ tools: WRITE_TOOLS, match: "secretFile", action: "ask" },
 				...READ_SAFETY_RULES,
-				{ tools: [EXIT_PLAN_TOOL], action: "deny" },
+				{ tools: [EXIT_PLAN_TOOL, ASK_APPROVAL_TOOL], action: "deny" },
 			],
 		},
 	},
 	auto: {
 		name: "auto",
-		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL],
+		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL, ASK_APPROVAL_TOOL],
 		badge: "auto",
 		icon: "»",
 		color: "warning",
 		description: "a trusted task: nearly everything runs; dangerous, secret and outside actions ask",
 		prompt: loadPrompt("auto-mode.md"),
-		permissions: {
-			fallback: "allow",
-			rules: [
-				{ tools: SHELL_TOOLS, match: "dangerousBash", action: "ask" },
-				// shell writes to a literal path outside the cwd (unresolvable targets stay allowed)
-				{ tools: SHELL_TOOLS, match: "outsideCwdBashWrite", action: "ask" },
-				// rm, mv, truncate, find -delete, git checkout/clean/... aimed outside the cwd; unlike
-				// the write rule above, a target that can't be resolved (`rm $X`) asks too
-				{ tools: SHELL_TOOLS, match: "outsideCwdDestructive", action: "ask" },
-				// running anything but a read in another directory: a read grant never covers it
-				{ tools: SHELL_TOOLS, match: "outsideCwdRun", action: "ask" },
-				{ tools: WRITE_TOOLS, match: "scratchFile", action: "allow" },
-				{ tools: WRITE_TOOLS, match: "planFile", action: "allow" },
-				{ tools: WRITE_TOOLS, match: "subagentArtifact", action: "allow" },
-				{ tools: WRITE_TOOLS, match: "protectedPath", action: "ask" },
-				{ tools: WRITE_TOOLS, match: "outsideCwd", action: "ask" },
-				{ tools: WRITE_TOOLS, match: "secretFile", action: "ask" },
-				...READ_SAFETY_RULES,
-				{ tools: [EXIT_PLAN_TOOL], action: "deny" },
-			],
-		},
+		permissions: AUTO_PERMISSIONS,
+	},
+	agentic: {
+		name: "agentic",
+		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL, ASK_APPROVAL_TOOL],
+		badge: "agentic",
+		icon: "»»",
+		color: "error",
+		description: "a goal without you watching: like auto, but what auto asks about is blocked and listed",
+		prompt: loadPrompt("agentic-mode.md"),
+		permissions: AUTO_PERMISSIONS,
+		unattended: true,
 	},
 	plan: {
 		name: "plan",
 		// edit/write must be active so the plan file can be written; every
 		// other target is denied by the rules below.
-		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL],
+		tools: [...ACTIVE_READ_TOOLS, ...WRITE_TOOLS, "bash", "mcp", EXIT_PLAN_TOOL, ASK_APPROVAL_TOOL],
 		badge: "plan",
 		icon: "≡",
 		color: "success",
@@ -197,8 +221,14 @@ export const GLOBAL_RULES: ModeRules["rules"] = [
 /** Every tool any mode activates; tools outside this set are preserved as-is. */
 export const MANAGED_TOOLS = new Set<string>(Object.values(MODES).flatMap((m) => m.tools));
 
-/** Ctrl+Shift+M / Alt+M cycle in this order. */
+/** Ctrl+Shift+M / Alt+M cycle in this order. Agentic is left out on purpose: only `/mode` enters it (AGENT-10). */
 export const MODE_CYCLE: ModeName[] = ["default", "auto", "plan"];
+
+/** Every mode, for `/mode`: its selector, completions and usage text. */
+export const MODE_NAMES: ModeName[] = ["default", "auto", "agentic", "plan"];
+
+/** Edits and commands run unasked in this mode, unless a danger is seen. */
+export const runsFreely = (mode: ModeName): boolean => mode === "auto" || mode === "agentic";
 
 /**
  * The closing instruction of each mode, the last line of its mode message: what to
@@ -208,6 +238,7 @@ export const MODE_CYCLE: ModeName[] = ["default", "auto", "plan"];
 export const MODE_ANNOUNCEMENTS: Record<ModeName, string> = {
 	default: "Continue the task.",
 	auto: "Continue the task.",
+	agentic: "Continue the task to the end.",
 	plan: "Call `exit_plan_mode` when the plan file is ready.",
 };
 
@@ -220,6 +251,8 @@ export const MODE_CHANGE_NOTICES: Record<ModeName, string> = {
 	default:
 		"default mode: file edits and non-read-only bash now ask the user (a permission dialog is shown). Plan-mode and earlier permission instructions no longer apply. Continue the task.",
 	auto: "auto mode: file edits and bash now run without asking; only dangerous commands, protected paths, changes and commands outside the working directory and secrets still ask. Plan-mode and earlier permission restrictions no longer apply. Continue the task.",
+	agentic:
+		"agentic mode: carry the goal to the end without stopping. Edits and bash run without asking; what auto mode would ask about is blocked with a reason and an id. Don't reach the same effect another way: leave that step, go on, and list it under Caveats at the end. `ask_approval` is the last resort. Plan-mode and earlier permission instructions no longer apply. Continue the task.",
 	plan: "plan mode: read-only research. Write the plan to the plan file, then call exit_plan_mode. Commands that are not read-only ask the user: use them only to gather context. Dangerous commands are denied: put them in the plan.",
 };
 

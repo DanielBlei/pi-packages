@@ -16,14 +16,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "../../extensions/modes/prompts.ts";
-import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
+import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
 
 /**
  * What a parent model reads: the constant contract in the system prompt plus its mode
  * message (prompt-blocks.ts composes the message; the rules it states are the mode's own
  * text). A gate named in either half is named to the model.
  */
-const parentText = (mode: ChildMode): string => `${CONTRACT}\n\n${MODES[mode].prompt}`;
+const parentText = (mode: ModeName): string => `${CONTRACT}\n\n${MODES[mode].prompt}`;
 
 /** How the prompts describe a tool; `exempt` names why a tool needs no wording. */
 type Coverage = { parent: RegExp; child: RegExp } | { exempt: string };
@@ -43,7 +43,10 @@ const COVERAGE: Record<string, Coverage> = {
 	exit_plan_mode: { parent: /exit_plan_mode/, child: /exit_plan_mode/ },
 };
 
-for (const mode of ["default", "plan", "auto"] as ChildMode[]) {
+/** A child of an agentic parent runs in the auto lane (AGENT-9). */
+const childOf = (mode: ModeName): ChildMode => (mode === "agentic" ? "auto" : mode);
+
+for (const mode of ["default", "plan", "auto", "agentic"] as ModeName[]) {
 	test(`${mode} mode: every unconditional allow rule's tool is described to the parent and the child`, () => {
 		const allowed = MODES[mode].permissions.rules
 			.filter((rule) => rule.action === "allow" && rule.match === undefined)
@@ -56,7 +59,7 @@ for (const mode of ["default", "plan", "auto"] as ChildMode[]) {
 			);
 			if ("exempt" in coverage) continue;
 			assert.match(parentText(mode), coverage.parent, `prompts/${mode}-mode.md or prompts/contract.md does not describe "${tool}"`);
-			assert.match(CHILD_PROMPTS[mode], coverage.child, `prompts/child-${mode}.md does not describe "${tool}"`);
+			assert.match(CHILD_PROMPTS[childOf(mode)], coverage.child, `prompts/child-${mode}.md does not describe "${tool}"`);
 		}
 	});
 }
@@ -89,7 +92,7 @@ const GATED: Record<string, { words: RegExp } | { exempt: string }> = {
 	projectDeny: { exempt: "project rules are user data, not mode semantics (the rules line states them)" },
 };
 
-for (const mode of ["default", "plan", "auto"] as ChildMode[]) {
+for (const mode of ["default", "plan", "auto", "agentic"] as ModeName[]) {
 	test(`${mode} mode: every gate (ask/deny rule) is named to the parent and the child`, () => {
 		const rules = [...GLOBAL_RULES, ...MODES[mode].permissions.rules].filter((rule) => rule.action !== "allow" && rule.match !== undefined);
 		const missing: string[] = [];
@@ -104,7 +107,8 @@ for (const mode of ["default", "plan", "auto"] as ChildMode[]) {
 			if ("exempt" in gate) continue;
 			if (!gate.words.test(parentText(mode)))
 				missing.push(`${rule.match} (${rule.action}) not named in prompts/${mode}-mode.md nor prompts/contract.md`);
-			if (!gate.words.test(CHILD_PROMPTS[mode])) missing.push(`${rule.match} (${rule.action}) not named in prompts/child-${mode}.md`);
+			if (!gate.words.test(CHILD_PROMPTS[childOf(mode)]))
+				missing.push(`${rule.match} (${rule.action}) not named in prompts/child-${mode}.md`);
 		}
 		assert.deepEqual([...new Set(missing)], []);
 	});

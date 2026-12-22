@@ -14,14 +14,15 @@ import { estimateTokens } from "../../extensions/prompt-blocks.ts";
 import { correctionText, RULE_BODY_CAP, RULE_TEXT_CAP, type RulebookRule } from "../../extensions/rulebook/rulebook.ts";
 import { makeSandbox, piKeeperSection, restoreBell, startPi } from "../mocks/pi.ts";
 
-/** Measured 2026-12: 2359 chars / 590 tokens. Headroom for a sentence, not for a section. */
+/** Measured 2026-12: 2398 chars / 600 tokens. Headroom for a sentence, not for a section. */
 const SECTION_CAP = 2400;
-/** Measured 2026-11: default 554, auto 1046, plan 3091 chars. */
-const MODE_CAPS = { default: 700, auto: 1200, plan: 3400 } as const;
+/** Measured 2026-11: default 554, auto 1046, plan 3091 chars; 2026-12: agentic 2132. Agentic is longer than auto because
+ * nobody is there to correct a bad detour: it says what a good alternative is and how to report. */
+const MODE_CAPS = { default: 700, auto: 1200, agentic: 2300, plan: 3400 } as const;
 
 /** What pi sends for `mode`: the `pi_keeper` section of the system prompt (the caps measure our own text — pi's base
  * and tools lines stay out, the bash fact included, since it only extends pi's own stock snippet), and the mode message. */
-async function measure(mode: "default" | "auto" | "plan"): Promise<{ system: string; block: string }> {
+async function measure(mode: keyof typeof MODE_CAPS): Promise<{ system: string; block: string }> {
 	const savedTmp = process.env.TMPDIR;
 	const sandbox = makeSandbox();
 	try {
@@ -48,7 +49,7 @@ test("the constant system-prompt section stays within its budget", async () => {
 });
 
 test("each mode message stays within its budget", async () => {
-	for (const mode of ["default", "auto", "plan"] as const) {
+	for (const mode of ["default", "auto", "agentic", "plan"] as const) {
 		const { block } = await measure(mode);
 		const cap = MODE_CAPS[mode];
 		assert.ok(

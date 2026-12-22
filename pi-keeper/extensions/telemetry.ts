@@ -231,7 +231,12 @@ export type ChoiceOutcome =
 	// a request the parent already allowed for the session when its dialog came up: no dialog, not the user's answer
 	| "covered"
 	// a background child's own ask, sent to its parent (the choice holds the answer)
-	| "parent-ask";
+	| "parent-ask"
+	// agentic mode: blocked without a dialog, and what became of a call the model escalated
+	| "blocked"
+	| "escalated-allowed"
+	| "escalated-denied"
+	| "escalated-unanswered";
 
 /**
  * The session grant an answer made, structured so scripts/replay.ts can apply it again. It holds no command or file

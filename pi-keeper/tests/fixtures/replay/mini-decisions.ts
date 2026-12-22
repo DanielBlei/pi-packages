@@ -1,5 +1,6 @@
 /** A two-entry stand-in for tests/fixtures/policy-engine.ts: the same exports, used by the replay tests. */
-import type { GLOBAL_RULES, MODES, ModeName } from "../../../extensions/modes/table.ts";
+import type { GLOBAL_RULES, MODES } from "../../../extensions/modes/table.ts";
+import type { ChildMode } from "../../../extensions/modes/prompts.ts";
 import type { Action, EvalContext } from "../../../extensions/rules/types.ts";
 import type { evaluate } from "../../../extensions/rules/evaluate.ts";
 import type { approvalBreakdown, formatBreakdown, isReadOnlyCommand } from "../../../extensions/bash/verdict.ts";
@@ -17,7 +18,7 @@ export interface Entry {
 	command: (env: FixtureEnv) => string;
 	tool?: string;
 	ctx?: Partial<EvalContext>;
-	expect: Record<ModeName, Expect>;
+	expect: Record<ChildMode, Expect>;
 	guard?: true;
 	twin?: string;
 }
@@ -30,7 +31,7 @@ export interface DecisionApi {
 	isReadOnlyCommand: typeof isReadOnlyCommand;
 }
 
-const same = (action: Action): Record<ModeName, Expect> => ({
+const same = (action: Action): Record<ChildMode, Expect> => ({
 	default: { action, rule: "x" },
 	auto: { action, rule: "x" },
 	plan: { action, rule: "x" },
@@ -41,7 +42,7 @@ export const ENTRIES: Entry[] = [
 	{ id: "mini/ls", command: () => "ls", expect: same("allow") },
 ];
 
-export function judge(entry: Entry, mode: ModeName, api: DecisionApi, env: FixtureEnv): { action: Action; rule: string; why?: string } {
+export function judge(entry: Entry, mode: ChildMode, api: DecisionApi, env: FixtureEnv): { action: Action; rule: string; why?: string } {
 	const ctx: EvalContext = { cwd: env.cwd, scratchDir: env.scratch, remembered: [], ...entry.ctx };
 	const decision = api.evaluate(
 		api.MODES[mode].permissions,
