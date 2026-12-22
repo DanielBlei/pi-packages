@@ -24,6 +24,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { isInside } from "./bash/paths.ts";
 import { findProjectRoot } from "./project-rules/files.ts";
 
 function real(path: string): string {
@@ -32,10 +33,6 @@ function real(path: string): string {
 	} catch {
 		return resolve(path);
 	}
-}
-
-function inside(path: string, dir: string): boolean {
-	return path === dir || path.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`);
 }
 
 /** The repository a linked worktree belongs to: `<main>/.git/worktrees/<name>` from its `.git` file, else undefined. */
@@ -66,7 +63,7 @@ export function childCwdProblem(
 ): string | undefined {
 	const cwd = real(childCwd);
 	const realHome = real(home);
-	if (cwd === sep || cwd === realHome || inside(realHome, cwd)) {
+	if (cwd === sep || cwd === realHome || isInside(realHome, cwd)) {
 		return `your working directory ${cwd} is / or the home directory (or above it), which would put every file "inside" it`;
 	}
 	if (parentCwd === undefined) {
@@ -77,9 +74,9 @@ export function childCwdProblem(
 	const parent = real(parentCwd);
 	const parentRoot = real(findProjectRoot(parent));
 	// a repository at or above the home directory (a dotfiles repo in $HOME) is no project: it would accept all of home
-	const projectRoot = parentRoot === sep || parentRoot === realHome || inside(realHome, parentRoot) ? undefined : parentRoot;
-	if (inside(cwd, parent) || (projectRoot !== undefined && inside(cwd, projectRoot))) return undefined;
+	const projectRoot = parentRoot === sep || parentRoot === realHome || isInside(realHome, parentRoot) ? undefined : parentRoot;
+	if (isInside(cwd, parent) || (projectRoot !== undefined && isInside(cwd, projectRoot))) return undefined;
 	const gitDir = worktreeGitDir(cwd);
-	if (gitDir !== undefined && projectRoot !== undefined && inside(gitDir, join(projectRoot, ".git", "worktrees"))) return undefined;
+	if (gitDir !== undefined && projectRoot !== undefined && isInside(gitDir, join(projectRoot, ".git", "worktrees"))) return undefined;
 	return `your working directory ${cwd} is outside the parent session's project (${parentRoot})`;
 }

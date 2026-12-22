@@ -23,10 +23,6 @@ export function enablePerfCounting(on = true): boolean {
 	return previous;
 }
 
-export function countingEnabled(): boolean {
-	return enabled;
-}
-
 /** Record one unit of work under `name`; a no-op unless counting is on. */
 export function countWork(name: string): void {
 	if (!enabled) return;

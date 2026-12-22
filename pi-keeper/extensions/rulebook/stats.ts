@@ -13,10 +13,10 @@
  * Free of pi types, like rulebook.ts.
  */
 
-import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findProjectRoot, sha256 } from "../project-rules/files.ts";
+import { writeFileAtomic } from "../secure-file.ts";
 
 export const RECENT_FIRES = 10;
 
@@ -198,7 +198,6 @@ export function updateRuleStats(
 ): boolean {
 	if (updates.length === 0) return true;
 	const file = ruleStatsFile(agentDir);
-	const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 	try {
 		const store = readStore(agentDir);
 		let projectKey: string | undefined;
@@ -217,15 +216,9 @@ export function updateRuleStats(
 		} catch {
 			/* not ours to change */
 		}
-		writeFileSync(temp, `${JSON.stringify(store, null, "\t")}\n`, { mode: 0o600 });
-		renameSync(temp, file);
+		writeFileAtomic(file, `${JSON.stringify(store, null, "\t")}\n`);
 		return true;
 	} catch {
-		try {
-			unlinkSync(temp);
-		} catch {
-			/* nothing to clean */
-		}
 		return false;
 	}
 }

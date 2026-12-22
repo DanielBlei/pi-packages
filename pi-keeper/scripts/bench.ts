@@ -1,7 +1,8 @@
 /**
  * Cost measurements for the paths that run constantly: how long the extension
  * takes to load, what one permission decision costs, what one idle poll of the
- * background-ask mailbox costs.
+ * background-ask mailbox costs. Then the two slow kinds of command (python not
+ * seen before, a very long line) and the source lines per folder, to watch growth.
  *
  * Prints a table and never fails on a threshold — `tests/unit/perf.test.ts`
  * holds the budget. Run: `npm run bench`.
@@ -11,9 +12,10 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeSandbox, restoreBell, startPi } from "../tests/mocks/pi.ts";
+import { makeSandbox, restoreBell, startPi, type Harness } from "../tests/mocks/pi.ts";
 import { countersSnapshot, counter, counterTotal, enablePerfCounting, resetCounters } from "../extensions/perf.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -26,6 +28,30 @@ function coldImportMs(): number {
 	const script = `const t = performance.now(); await import(${JSON.stringify(ENTRY)}); console.log((performance.now() - t).toFixed(1));`;
 	const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
 	return Number(out.trim());
+}
+
+/** Median milliseconds to judge `count` commands, each one new: python verdicts are cached by script. */
+async function judgeMs(pi: Harness, count: number, command: (i: number) => string): Promise<string> {
+	const times: number[] = [];
+	for (let i = 0; i < count; i++) {
+		const started = performance.now();
+		const { blocked } = await pi.tool("bash", { command: command(i) });
+		times.push(performance.now() - started);
+		if (blocked) throw new Error(`bench: this command should run unasked: ${command(i).slice(0, 60)}`);
+	}
+	return times.sort((a, b) => a - b)[count >> 1].toFixed(0);
+}
+
+/** Lines of TypeScript under `extensions/`, per folder, largest first. */
+function sourceLines(): Array<[string, number]> {
+	const lines = new Map<string, number>();
+	for (const file of readdirSync(join(PACKAGE_ROOT, "extensions"), { recursive: true, encoding: "utf8" })) {
+		if (!file.endsWith(".ts")) continue;
+		const folder = file.includes("/") ? file.slice(0, file.indexOf("/")) : "(top level)";
+		const count = readFileSync(join(PACKAGE_ROOT, "extensions", file), "utf8").split("\n").length - 1;
+		lines.set(folder, (lines.get(folder) ?? 0) + count);
+	}
+	return [...lines].sort((a, b) => b[1] - a[1]);
 }
 
 function row(label: string, values: Array<[string, number | string]>): void {
@@ -79,6 +105,16 @@ async function main(): Promise<void> {
 			["fsCalls", (counter("fs") / TICKS).toFixed(1)],
 			["counted", (tickTotal / TICKS).toFixed(1)],
 		]);
+
+		enablePerfCounting(false);
+		console.log("\nslow kinds of command");
+		row("new python script", [["ms", await judgeMs(pi, 9, (i) => `python3 -c 'print(${i})'`)]]);
+		row("200 chained commands", [["ms", await judgeMs(pi, 5, (i) => `echo ${i}; ${"ls; ".repeat(199)}`)]]);
+
+		const folders = sourceLines();
+		console.log("\nsource lines");
+		for (const [folder, count] of folders) row(folder, [["lines", count]]);
+		row("total", [["lines", folders.reduce((sum, [, count]) => sum + count, 0)]]);
 	} finally {
 		enablePerfCounting(false);
 		await pi.shutdown();

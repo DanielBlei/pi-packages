@@ -3,15 +3,13 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createScratchDir } from "../../extensions/bash/paths.ts";
-import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
 import { expandCommand } from "../../extensions/program/entry.ts";
 import { PROBLEMS } from "../../extensions/program/limits.ts";
-import { evaluate } from "../../extensions/rules/evaluate.ts";
-import type { EvalContext } from "../../extensions/rules/types.ts";
 import { bashWhy } from "../../extensions/rules/why.ts";
+import { bashVerdicts } from "../mocks/bash-verdicts.ts";
 
 const cwd = realpathSync(mkdtempSync(join(tmpdir(), "pk-blocks-")));
 const scratch = createScratchDir();
@@ -26,18 +24,7 @@ after(() => {
 	rmSync(scratch, { recursive: true, force: true });
 });
 
-const context = (extra: Partial<EvalContext> = {}): EvalContext =>
-	({ cwd, scratchDir: scratch, agentDir: `${homedir()}/.pi/agent`, planFile: undefined, remembered: [], ...extra }) as EvalContext;
-const decide = (mode: ModeName, command: string, extra: Partial<EvalContext> = {}) =>
-	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, context(extra)).action;
-const runs = (...commands: string[]) => {
-	for (const command of commands)
-		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command), "allow", `${mode}: ${command}`);
-};
-const held = (...commands: string[]) => {
-	for (const command of commands)
-		for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command), "allow", `${mode}: ${command}`);
-};
+const { context, decide, runs, held } = bashVerdicts({ cwd, scratch });
 const program = (command: string) => expandCommand(command, { cwd, scratch, env: process.env });
 
 test("BLOCK-1: an `if` whose parts may all run", () => {

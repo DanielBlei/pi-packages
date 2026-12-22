@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { countWork } from "../perf.ts";
+import { writeFileAtomic } from "../secure-file.ts";
 import { RULES_FILE } from "./parse.ts";
 
 /** Nearest ancestor of `cwd` with a `.git` entry (file or directory), else `cwd`. */
@@ -40,19 +41,8 @@ export function fileSignature(file: string): string {
 	}
 }
 
-/** Write via a temp file in the same directory, then rename. */
+/** `writeFileAtomic`, making the folder first. */
 export function atomicWrite(file: string, content: string): void {
 	mkdirSync(dirname(file), { recursive: true });
-	const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-	try {
-		writeFileSync(tmp, content, { mode: 0o600 });
-		renameSync(tmp, file);
-	} catch (error) {
-		try {
-			unlinkSync(tmp);
-		} catch {
-			// nothing to clean up
-		}
-		throw error;
-	}
+	writeFileAtomic(file, content);
 }

@@ -55,11 +55,6 @@ function jitiRegister(): string | undefined {
 	}
 }
 
-export interface RuleCheck {
-	readonly name: string;
-	readonly result: ProbeResult;
-}
-
 /** The sessions folder of every project: the parent of this session's folder. */
 function sessionsRoot(ctx: ExtensionContext): string | undefined {
 	try {

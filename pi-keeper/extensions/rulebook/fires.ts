@@ -11,10 +11,10 @@
  * failed write is ignored: a fire must never fail because of its count.
  */
 
-import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findProjectRoot, sha256 } from "../project-rules/files.ts";
+import { writeFileAtomic } from "../secure-file.ts";
 
 interface Counts {
 	user: Record<string, number>;
@@ -98,7 +98,6 @@ export function recordRuleFire(agentDir: string, cwd: string, kind: RuleKind, na
 
 function bump(agentDir: string, cwd: string, kind: RuleKind, name: string, scope: (store: RuleFires) => Counts): number | undefined {
 	const file = ruleFiresFile(agentDir);
-	const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 	try {
 		const store = readRuleFires(agentDir);
 		const target = scope(store);
@@ -115,15 +114,9 @@ function bump(agentDir: string, cwd: string, kind: RuleKind, name: string, scope
 		} catch {
 			/* not ours to change */
 		}
-		writeFileSync(temp, `${JSON.stringify(store, null, "\t")}\n`, { mode: 0o600 });
-		renameSync(temp, file);
+		writeFileAtomic(file, `${JSON.stringify(store, null, "\t")}\n`);
 		return next;
 	} catch {
-		try {
-			unlinkSync(temp);
-		} catch {
-			/* nothing to clean */
-		}
 		return undefined;
 	}
 }
