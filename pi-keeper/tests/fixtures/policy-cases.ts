@@ -1464,6 +1464,37 @@ export const CASES: Case[] = [
 		expect: all("ask"),
 	},
 	{
+		id: "code-2/python-script-argparse-reads",
+		covers: ["CODE-2"],
+		python: true,
+		files: {
+			"{project}/x.py":
+				"import argparse\np = argparse.ArgumentParser()\np.add_argument('path')\nargs = p.parse_args()\nprint(open(args.path).read())\n",
+		},
+		steps: [bash("python3 x.py notes.txt")],
+		expect: all("run"),
+	},
+	{
+		id: "code-2/python-script-argparse-reads-secret",
+		covers: ["CODE-2", "SEC-1"],
+		python: true,
+		files: {
+			"{project}/x.py":
+				"import argparse\np = argparse.ArgumentParser()\np.add_argument('path')\nargs = p.parse_args()\nprint(open(args.path).read())\n",
+			"{project}/.env": "K=1\n",
+		},
+		steps: [bash("python3 x.py .env")],
+		expect: all("ask"),
+	},
+	{
+		id: "code-2/python-script-beside-itself",
+		covers: ["CODE-2"],
+		python: true,
+		files: { "{project}/x.py": "from pathlib import Path\nprint((Path(__file__).parent / 'notes.txt').read_text())\n" },
+		steps: [bash("python3 x.py")],
+		expect: all("run"),
+	},
+	{
 		id: "code-2/python-script-path-open-writes",
 		covers: ["CODE-2"],
 		python: true,

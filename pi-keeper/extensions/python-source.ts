@@ -47,7 +47,7 @@ add("sys", "exit")
 add("os", "sep linesep", "value")
 add("os", "listdir", "list")
 add("os", "walk", "walk")
-add("os.path", "join basename dirname splitext split normpath isabs relpath")
+add("os.path", "join basename dirname splitext split normpath isabs relpath abspath realpath")
 add("os.path", "sep", "value")
 add("os.path", "exists isfile isdir getsize", "read")
 add("pathlib", "Path", "path")
@@ -131,7 +131,7 @@ DENIED = set("eval exec compile getattr setattr delattr globals locals vars impo
 READ_MODES = set(["r", "rb", "rt"])
 WRITE_MODES = set(["w", "wb", "wt", "a", "x"])
 
-DATA_ATTRS = set("name stem suffix suffixes parent parts real imag pattern string lastindex days seconds year month day hour minute second microsecond fieldnames line_num numerator denominator closed".split())
+DATA_ATTRS = set("name stem suffix suffixes parent parents parts real imag pattern string lastindex days seconds year month day hour minute second microsecond fieldnames line_num numerator denominator closed".split())
 # what a parsed node holds; allowed only in a script that imports ast
 AST_ATTRS = set("body orelse lineno end_lineno col_offset end_col_offset args arg id func value targets target names module level asname bases keywords decorator_list returns annotation attr elts keys values test iter handlers finalbody posonlyargs kwonlyargs vararg kwarg defaults".split())
 PURE_METHODS = set("""split rsplit splitlines strip lstrip rstrip join replace startswith endswith find rfind index rindex count lower upper title capitalize casefold swapcase center ljust rjust zfill isdigit isalpha isalnum isspace isupper islower isnumeric isdecimal isidentifier istitle partition rpartition encode decode format format_map expandtabs translate removeprefix removesuffix
@@ -140,7 +140,7 @@ most_common elements subtract total popleft appendleft extendleft rotate
 read readline readlines close flush seek tell
 match search fullmatch findall finditer sub subn group groups groupdict start end span expand
 hexdigest digest isoformat strftime date time timestamp total_seconds weekday isoweekday quantize bit_length is_integer as_integer_ratio
-as_posix relative_to is_relative_to""".split())
+as_posix relative_to is_relative_to resolve absolute""".split())
 SPECIAL_ARGS = set(["replace", "copy"])
 PATH_METHODS = set(["read_text", "read_bytes", "exists", "is_file", "is_dir", "iterdir", "glob"])
 STREAM_WRITE = set(["write", "writelines"])
@@ -212,6 +212,212 @@ def with_argv(tree):
             return ast.fix_missing_locations(Argv().visit(tree))
     return tree
 
+# __file__ of a script file; an inline script has none
+class ScriptFile(ast.NodeTransformer):
+    def __init__(self, path):
+        self.path = path
+    def visit_Name(self, n):
+        return ast.copy_location(ast.Constant(self.path), n) if n.id == "__file__" and isinstance(n.ctx, ast.Load) else n
+
+def with_file(tree):
+    if not ARGV or ARGV[0] in ("", "-", "-c") or not RUNDIR.startswith("/"):
+        return tree
+    if any(isinstance(n, ast.Name) and n.id == "__file__" and not isinstance(n.ctx, ast.Load) for n in ast.walk(tree)):
+        return tree
+    return ast.fix_missing_locations(ScriptFile(posixpath.normpath(posixpath.join(RUNDIR, ARGV[0]))).visit(tree))
+
+COMPS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+# The analysis below knows names, not scopes. A name bound in several scopes is renamed in all but the outermost,
+# so each name stands for one variable. Scripts with a construct that binds in another way are left alone.
+def with_scopes(tree):
+    if any(isinstance(n, (ast.ClassDef, ast.Global, ast.Nonlocal, ast.NamedExpr, ast.AsyncFunctionDef, ast.Match)) for n in ast.walk(tree)):
+        return tree
+    scopes = [{"up": None, "names": {}}]
+    uses = []
+    fixed = set(BUILTINS) | set(DENIED)
+    def scope(up):
+        scopes.append({"up": up, "names": {}})
+        return len(scopes) - 1
+    def bind(sc, name, node, field):
+        scopes[sc]["names"].setdefault(name, None)
+        uses.append((sc, name, node, field))
+    def go(n, sc):
+        if isinstance(n, ast.FunctionDef) or isinstance(n, ast.Lambda):
+            if isinstance(n, ast.FunctionDef):
+                bind(sc, n.name, n, "name")
+                for d in n.decorator_list + ([n.returns] if n.returns else []):
+                    go(d, sc)
+            a = n.args
+            for d in a.defaults + [d for d in a.kw_defaults if d is not None]:
+                go(d, sc)
+            inner = scope(sc)
+            for p in a.posonlyargs + a.args + a.kwonlyargs + [v for v in (a.vararg, a.kwarg) if v]:
+                if p.annotation:
+                    go(p.annotation, sc)
+                p.keyword = p.arg
+                bind(inner, p.arg, p, "arg")
+            for c in n.body if isinstance(n, ast.FunctionDef) else [n.body]:
+                go(c, inner)
+        elif isinstance(n, COMPS):
+            # only the first iterable is evaluated outside
+            go(n.generators[0].iter, sc)
+            inner = scope(sc)
+            for i, g in enumerate(n.generators):
+                if i:
+                    go(g.iter, inner)
+                go(g.target, inner)
+                for c in g.ifs:
+                    go(c, inner)
+            for c in [n.key, n.value] if isinstance(n, ast.DictComp) else [n.elt]:
+                go(c, inner)
+        elif isinstance(n, ast.Name):
+            if isinstance(n.ctx, ast.Load):
+                uses.append((sc, n.id, n, "id"))
+            else:
+                bind(sc, n.id, n, "id")
+        else:
+            if isinstance(n, ast.ExceptHandler) and n.name:
+                bind(sc, n.name, n, "name")
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                fixed.update((a.asname or a.name).split(".")[0] for a in n.names)
+            for c in ast.iter_child_nodes(n):
+                go(c, sc)
+    go(tree, 0)
+    homes = {}
+    for i, s in enumerate(scopes):
+        for name in s["names"]:
+            homes.setdefault(name, []).append(i)
+    for name, where in homes.items():
+        if len(where) > 1 and name not in fixed and "__" not in name:
+            for i in where[1:]:
+                scopes[i]["names"][name] = name + "@" + str(i)
+    for sc, name, node, field in uses:
+        while sc is not None and name not in scopes[sc]["names"]:
+            sc = scopes[sc]["up"]
+        if sc is not None and scopes[sc]["names"][name] is not None:
+            setattr(node, field, scopes[sc]["names"][name])
+    return tree
+
+# argparse is run here on the known arguments, when every option is written as literals: the statements that build
+# the parser stand in one block, nothing else touches it, and its result is only read as args.NAME.
+class Literal(Exception):
+    pass
+
+def with_argparse(tree):
+    if ARGV is None:
+        return tree, False
+    try:
+        return read_argparse(tree), True
+    except (Literal, SystemExit, Exception):
+        return tree, False
+
+def read_argparse(tree):
+    def need(ok):
+        if not ok:
+            raise Literal()
+    imports = [n for n in ast.walk(tree) if isinstance(n, ast.Import) and any(a.name == "argparse" for a in n.names)]
+    need(len(imports) == 1 and all(a.asname is None for a in imports[0].names))
+    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name)]
+    need(all(isinstance(n.ctx, ast.Load) for n in names if n.id == "argparse"))
+    def method(n, owner, attr):
+        return (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == attr
+                and isinstance(n.func.value, ast.Name) and n.func.value.id == owner)
+    def assigned(st, owner, attr):
+        return isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and method(st.value, owner, attr)
+    found = []
+    for n in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(n, field, None)
+            if isinstance(block, list):
+                found += [(block, i) for i, st in enumerate(block) if assigned(st, "argparse", "ArgumentParser")]
+    need(len(found) == 1)
+    block, start = found[0]
+    parser = block[start].targets[0].id
+    literal = ast.literal_eval
+    made = block[start].value
+    need(all(k.arg in ("description", "prog", "epilog", "add_help") for k in made.keywords) and not made.args)
+    import argparse
+    real = argparse.ArgumentParser(**{k.arg: literal(k.value) for k in made.keywords})
+    real.exit_on_error = True
+    taken = set([id(made.func.value)])
+    steps = [start]
+    result = None
+    paths = set()
+    TYPES = {"str": str, "int": int, "float": float}
+    pathlike = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.module == "pathlib":
+            pathlike.update(a.asname or a.name for a in n.names if a.name == "Path")
+    for i in range(start + 1, len(block)):
+        st = block[i]
+        if isinstance(st, ast.Expr) and method(st.value, parser, "add_argument"):
+            call = st.value
+            need(all(k.arg in ("help", "metavar", "dest", "required", "default", "choices", "nargs", "type", "action") for k in call.keywords))
+            options = {}
+            path = None
+            for k in call.keywords:
+                if k.arg == "type":
+                    need(isinstance(k.value, ast.Name))
+                    if k.value.id in pathlike:
+                        path = k.value.id
+                    else:
+                        need(k.value.id in TYPES)
+                        options["type"] = TYPES[k.value.id]
+                else:
+                    options[k.arg] = literal(k.value)
+            need(options.get("action", "store") in ("store", "store_true", "store_false"))
+            action = real.add_argument(*[literal(a) for a in call.args], **options)
+            if path is not None:
+                paths.add((action.dest, path))
+            taken.add(id(call.func.value))
+            steps.append(i)
+        elif assigned(st, parser, "parse_args"):
+            need(not st.value.args and not st.value.keywords)
+            result = st.targets[0].id
+            taken.add(id(st.value.func.value))
+            steps.append(i)
+            break
+    need(result is not None)
+    need(all(id(n) in taken or n is block[start].targets[0] for n in names if n.id in (parser, "argparse")))
+    need(sum(1 for n in names if n.id == result and not isinstance(n.ctx, ast.Load)) == 1)
+    import io, contextlib
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        values = vars(real.parse_args(ARGV[1:]))
+    parent = {}
+    for n in ast.walk(tree):
+        for c in ast.iter_child_nodes(n):
+            parent[id(c)] = n
+    dests = dict(paths)
+    need(len(dests) == len(paths))
+    swaps = {}
+    for n in names:
+        if n.id != result or not isinstance(n.ctx, ast.Load):
+            continue
+        at = parent[id(n)]
+        need(isinstance(at, ast.Attribute) and isinstance(at.ctx, ast.Load) and at.attr in values)
+        value = values[at.attr]
+        def node(v):
+            need(v is None or type(v) in (str, int, float, bool))
+            c = ast.Constant(v)
+            return ast.Call(ast.Name(dests[at.attr], ast.Load()), [c], []) if at.attr in dests and type(v) is str else c
+        if type(value) in (list, tuple):
+            # one list for every use, so it may only be walked
+            up = parent[id(at)]
+            need(isinstance(up, (ast.For, ast.comprehension)) and up.iter is at)
+            swaps[id(at)] = ast.Tuple([node(v) for v in value], ast.Load())
+        else:
+            swaps[id(at)] = node(value)
+    class Swap(ast.NodeTransformer):
+        def visit_Attribute(self, n):
+            if id(n) in swaps:
+                return ast.copy_location(swaps[id(n)], n)
+            return self.generic_visit(n)
+    for i in steps:
+        block[i] = ast.copy_location(ast.Pass(), block[i])
+    imports[0].names = [a for a in imports[0].names if a.name != "argparse"]
+    return ast.fix_missing_locations(Swap().visit(tree))
+
 class TooManyVisits(Exception):
     pass
 
@@ -220,6 +426,7 @@ def analyze(src, follow_helpers=True):
     tree = ast.parse(src, "<script>")
     if ARGV is not None:
         tree = with_argv(tree)
+    tree, parsed = with_argparse(with_scopes(with_file(tree)))
     READS = []
     LISTS = []
     WRITES = []
@@ -320,7 +527,8 @@ def analyze(src, follow_helpers=True):
 
     # imports
     ALIAS = {}
-    ROOTS = set()
+    # the real run loads it, so a file that would shadow it still counts
+    ROOTS = set(["argparse"] if parsed else [])
     def bind_alias(name, q):
         if name in BUILTINS or name in DENIED or name in BOUND:
             fail("rebinding", name)
@@ -440,10 +648,26 @@ def analyze(src, follow_helpers=True):
                 return ("s", posixpath.join(*[v[1] for v in vals]))
             if q == "os.path.join" and len(vals) == 2 and vals[0][0] == "s" and vals[1][0] == "l" and vals[0][1] == vals[1][1] and not dotdot(vals[1][1]):
                 return ("g", [posixpath.join(vals[1][1], "*"), posixpath.join(vals[1][1], ".*")])
+            if q == "os.path.dirname" and len(vals) == 1 and vals[0][0] in ("s", "p"):
+                return ("s", posixpath.dirname(vals[0][1]))
+            if q in ("os.path.abspath", "os.path.realpath") and len(vals) == 1 and vals[0][0] in ("s", "p"):
+                full = posixpath.join(RUNDIR, vals[0][1])
+                return ("s", posixpath.realpath(full) if q == "os.path.realpath" else posixpath.normpath(full))
+            if q is None and not vals and isinstance(n.func, ast.Attribute) and n.func.attr in ("resolve", "absolute"):
+                base = fold(n.func.value)
+                if base is not None and base[0] == "p":
+                    full = posixpath.join(RUNDIR, base[1])
+                    return ("p", posixpath.realpath(full) if n.func.attr == "resolve" else str(PurePosixPath(full)))
+                return None
             if q == "pathlib.Path" and len(vals) == 1 and vals[0][0] == "g":
                 return ("gp", vals[0][1])
             if q == "pathlib.Path" and all(v[0] in ("s", "p") for v in vals):
                 return ("p", str(PurePosixPath(*[v[1] for v in vals])))
+            return None
+        if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Attribute) and n.value.attr == "parents" and isinstance(n.slice, ast.Constant) and type(n.slice.value) is int:
+            base = fold(n.value.value)
+            if base is not None and base[0] == "p" and 0 <= n.slice.value < len(PurePosixPath(base[1]).parents):
+                return ("p", str(PurePosixPath(base[1]).parents[n.slice.value]))
             return None
         if isinstance(n, ast.Attribute) and n.attr in ("name", "stem", "suffix", "parent"):
             base = fold(n.value)
@@ -1357,9 +1581,11 @@ def analyze(src, follow_helpers=True):
         if not any(isinstance(a, ast.Starred) for a in call.args):
             spec = HELPERS[nm].args
             names = [a.arg for a in spec.args]
+            # a caller spells a parameter as the script does, not as with_scopes renamed it
+            written = dict((getattr(a, "keyword", a.arg), a.arg) for a in spec.args)
             given = dict(zip(names[len(names) - len(spec.defaults):], spec.defaults))
             given.update(zip(names, call.args))
-            given.update((k.arg, k.value) for k in call.keywords)
+            given.update((written.get(k.arg, k.arg), k.value) for k in call.keywords)
             for name, value in given.items():
                 v = fold(value) if name in names and BINDS.get(name) == 1 else None
                 if v is not None:
@@ -1446,7 +1672,9 @@ def main():
         except TooManyVisits:
             out = analyze(src, False)
     except Problem as p:
-        out = {"ok": False, "code": p.code, "detail": p.detail}
+        # the script's own spelling of a name with_scopes renamed
+        named = p.code in ("handleUse", "rebinding", "walkDirs", "pathNotLiteral")
+        out = {"ok": False, "code": p.code, "detail": p.detail.split("@")[0] if named else p.detail}
     except SyntaxError as e:
         out = {"ok": False, "code": "syntax", "detail": "%s (line %s)" % (e.msg, e.lineno)}
     except (ValueError, MemoryError) as e:

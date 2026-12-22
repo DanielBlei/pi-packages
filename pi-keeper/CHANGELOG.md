@@ -9,7 +9,7 @@
 
 ### Changed
 
-- Fewer prompts for python that only reads ([ADR 0006](docs/adr/0006-unknown-and-inline-code.md), CODE-2): a literal path is followed through a function's locals and a helper's parameters, `str(path)` and `Path(…).open()`. A secret, an outside file or a write reached that way is judged as before, and a computed path still asks.
+- Fewer prompts for python that only reads ([ADR 0006](docs/adr/0006-unknown-and-inline-code.md), CODE-2): a literal path is followed through a function's locals and a helper's parameters, `str(path)`, `Path(…).open()`, `__file__` and `argparse` options, and two functions may use the same name. A secret, an outside file or a write reached that way is judged as before, and a computed path still asks.
 - A python script that cannot be judged gives one reason, which names the risk; the "`python3` isn't on the read-only list" line no longer repeats it. `node <file>` says that the file is not read.
 - Plan mode tells the model to write read-only python with literal paths when it needs a script.
 - The rulebook engine is now its own module: `extensions/rulebook/session-events.ts` (`registerRulebookEvents`, called between the probe and the permission session events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that boundary and the registration order. No behavior change: same fires, same outcomes, same dialogs, in the same order.

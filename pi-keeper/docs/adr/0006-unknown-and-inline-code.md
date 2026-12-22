@@ -29,10 +29,11 @@
   earlier in the same command by a quoted heredoc is judged by that text, if that
   write surely happens (nothing can skip it, and the file can be written); any other
   earlier write means it is not read. python2 is not analyzed.
-- **A path counts as literal when it can only hold literals:** a name bound once in the
-  whole script, wherever that is; a helper's parameter, judged once per call, when every
+- **A path counts as literal when it can only hold literals:** a name bound once in its
+  scope, by python's scoping rules; a helper's parameter, judged once per call, when every
   use of the helper is a direct call; `str()` of such a path; `Path(…).open()`, judged by
-  its own mode. A name bound twice is computed, so it asks: a wrong guess would hide a
+  its own mode; `__file__` of a script file; an `argparse` option, when the parser is built
+  from literals in one block (it is then run on the known arguments). A name bound twice is computed, so it asks: a wrong guess would hide a
   secret. Node files stay unread: that needs a parser this package does not have, and
   models can be told to write python instead (`prompts/plan-mode.md`).
 - **What a script visibly does counts in every mode** for dangers, privilege

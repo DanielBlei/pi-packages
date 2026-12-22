@@ -894,7 +894,8 @@ test("listing paths that stay refused", { skip }, () => {
 	no('print([open(f).read() for f in glob.glob("data/*") for f in ["/etc/hosts"]])');
 	no('print([open(n).read() for n in os.listdir("data")])');
 	no('print(open(glob.glob("data/*")[0]).read())');
-	no('f = "x"', 'print([open(f).read() for f in glob.glob("data/*")])');
+	// the comprehension's f is its own variable
+	assert.deepEqual(pass(src("import glob", 'f = "x"', 'print([open(f).read() for f in glob.glob("data/*")])')).effects.reads, []);
 });
 
 test("sys.stdin is data only when the caller says stdin is data", { skip }, () => {
@@ -1037,8 +1038,9 @@ test("sqlite3: statements and methods that stay refused", { skip }, () => {
 	refuse(src(...head, 'c.execute("SELECT 1").execute("DELETE FROM t")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
 	refuse(src(...head, "d = c", 'd.execute("SELECT 1")'), PYTHON_PROBLEMS.handleUse("c"), at);
 	refuse(src("import sqlite3", 'sqlite3.connect("app.db").execute("SELECT 1")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
-	// a second binding of the name leaves the connection nowhere to go
-	refuse(src(...head, "def f(c):", '    c.execute("DELETE FROM t")'), PYTHON_PROBLEMS.handleUse("sqlite3.connect"), at);
+	// a parameter of the same name is another variable, and a connection cannot be handed to it
+	refuse(src(...head, "def f(c):", "    return 1", "f(c)"), PYTHON_PROBLEMS.handleUse("c"), at);
+	refuse(src(...head, "def f(c):", '    c.execute("DELETE FROM t")'), PYTHON_PROBLEMS.unknownMethod("execute"), at);
 	refuse(src(...head, "f = c.execute"), PYTHON_PROBLEMS.unknownAttribute("execute"), at);
 	refuse(src("import sqlite3", "f = sqlite3.connect"), PYTHON_PROBLEMS.effectRef("sqlite3.connect"), at);
 	refuse(src("import sqlite3", "sqlite3.sys.exit()"), PYTHON_PROBLEMS.unknownAttribute("sqlite3.sys"), at);
