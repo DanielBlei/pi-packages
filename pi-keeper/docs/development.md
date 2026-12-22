@@ -100,7 +100,7 @@ sessions; redo each with `--since <date>`:
 - `measure_loops.py` (2026-12-09): 12 runs of 2+ identical calls across 475 sessions — 8 of them
   `exit_plan_mode` retries — and none with identical results. Runs of 3+ with identical results: 0.00
   per 100 sessions against a gate of over ~2, so loop detection (ideas item 6) was dropped.
-- `$(…)`, `if` and `while read` (2026-12-22, 0.2.3 against the release after it): of the 47 command forms
+- `$(…)`, `if` and `while read` (2026-12-22, 0.2.3 against 0.2.4): of the 47 command forms
   that `substitution.test.ts` and `blocks.test.ts` expect to run in default and plan, 1 ran in 0.2.3 and 47
   run now. This counts forms covered, not prompts saved: `replay` over 11 local sessions gave 10 asks in
   168 bash decisions on both trees, too few to show a difference either way.
