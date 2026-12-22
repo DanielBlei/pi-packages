@@ -161,7 +161,6 @@ test("a path from a loop is not a literal", { skip }, () => {
 	refuse(src("names = input_names()", "for name in names:", "    print(open(name).read())"), PYTHON_PROBLEMS.notAllowed("input_names"));
 	refuse(src("for name, n in [('a', 1)]:", "    print(open(name).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
 	refuse(src("import os", 'for name in os.listdir("data"):', "    print(open(name).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
-	refuse(src("def f(p):", "    return open(p).read()", 'print(f("a.txt"))'), PYTHON_PROBLEMS.pathNotLiteral("open"));
 	refuse(src('p = "a"', 'p = "b"', "print(open(p).read())"), PYTHON_PROBLEMS.pathNotLiteral("open"));
 });
 
@@ -262,7 +261,7 @@ test("what a recursive listing yields can never be opened, written, renamed or d
 		refuse(src("import os", "from pathlib import Path", 'for p in Path("data").rglob("*"):', `    ${body}`), problem);
 	each("print(p.read_text())", PYTHON_PROBLEMS.pathNotLiteral("read_text"));
 	each("print(p.read_bytes())", PYTHON_PROBLEMS.pathNotLiteral("read_bytes"));
-	each("print(p.open())", PYTHON_PROBLEMS.unknownMethod("open"));
+	each("print(p.open())", PYTHON_PROBLEMS.pathNotLiteral("open"));
 	each("print(open(p).read())", PYTHON_PROBLEMS.pathNotLiteral("open"));
 	each("print(open(str(p)).read())", PYTHON_PROBLEMS.pathNotLiteral("open"));
 	each("print(os.path.getsize(p))", PYTHON_PROBLEMS.pathNotLiteral("os.path.getsize"));

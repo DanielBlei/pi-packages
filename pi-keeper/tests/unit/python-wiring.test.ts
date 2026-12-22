@@ -1064,3 +1064,11 @@ test("CODE-2 in auto: a script's visible danger asks, an unreadable one runs", {
 	writeFileSync(join(cwd, "tools", "push.py"), 'import os\nos.system("git push origin main")\n');
 	assert.equal(decide("auto", "python3 tools/push.py").action, "ask");
 });
+
+test("a script file that cannot be judged gives one reason, the risk", { skip }, () => {
+	writeFileSync(join(cwd, "computed.py"), 'import json\nprint(open(json.load(open("c.json"))["path"]).read())\n');
+	const why = bashWhy("ls && python3 computed.py", ctxOf(), []).join("\n");
+	assert.match(why, /^Why: `computed\.py`: python: the path given to open is computed, so it could be a secret or outside the project\./);
+	assert.doesNotMatch(why, /`python3` isn't on the read-only list/);
+	assert.match(bashWhy("node tool.mjs", ctxOf(), []).join("\n"), /runs code in a file that is not read/);
+});

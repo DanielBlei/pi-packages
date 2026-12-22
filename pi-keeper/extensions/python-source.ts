@@ -212,7 +212,10 @@ def with_argv(tree):
             return ast.fix_missing_locations(Argv().visit(tree))
     return tree
 
-def analyze(src):
+class TooManyVisits(Exception):
+    pass
+
+def analyze(src, follow_helpers=True):
     check_cookie(src)
     tree = ast.parse(src, "<script>")
     if ARGV is not None:
@@ -428,6 +431,9 @@ def analyze(src):
         if isinstance(n, ast.Call) and not n.keywords:
             q = qual_of(n.func)
             vals = [fold(a) for a in n.args]
+            # a listing match stays one: only its Path wrapper is dropped
+            if isinstance(n.func, ast.Name) and n.func.id == "str" and len(vals) == 1 and vals[0] is not None and vals[0][0] in ("s", "p", "g", "gp"):
+                return ({"p": "s", "gp": "g"}.get(vals[0][0], vals[0][0]), vals[0][1])
             if any(v is None for v in vals) or any(isinstance(a, ast.Starred) for a in n.args):
                 return None
             if q == "os.path.join" and vals and all(v[0] == "s" for v in vals):
@@ -448,14 +454,23 @@ def analyze(src):
                 return ("s", getattr(pp, n.attr))
         return None
 
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-            nm = stmt.targets[0].id
-            if BINDS.get(nm) == 1:
-                v = fold(stmt.value)
-                if v is not None:
-                    FOLDED[nm] = v
+    # Names bound exactly once in the whole script, wherever that is: read before the binding they raise, so
+    # they never hold anything else.
+    ONCE = []
+    for n in ast.walk(tree):
+        t = n.targets[0] if isinstance(n, ast.Assign) and len(n.targets) == 1 else n.target if isinstance(n, ast.AnnAssign) and n.value is not None else None
+        if isinstance(t, ast.Name) and BINDS.get(t.id) == 1:
+            ONCE.append((t.id, n.value))
+    folding = True
+    while folding:
+        folding = False
+        for nm, value in ONCE:
+            v = None if nm in FOLDED else fold(value)
+            if v is not None:
+                FOLDED[nm] = v
+                folding = True
 
+    JOINED = set(nm for nm, value in ONCE if not (isinstance(value, ast.Constant) and type(value.value) is str))
     INTS = {}
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
@@ -493,8 +508,10 @@ def analyze(src):
         if isinstance(op, ast.Mult):
             check_mult(left, right)
         elif isinstance(op, ast.Mod):
-            if is_str_const(left):
-                s = left.value
+            # a name for one plain literal is as good as the literal; a format put together from parts is not
+            named = fold(left) if isinstance(left, ast.Name) and left.id not in JOINED else None
+            if is_str_const(left) or (named is not None and named[0] == "s"):
+                s = left.value if named is None else named[1]
                 if "__" in s:
                     fail("formatString", "% formatting")
                 i = s.find("%(")
@@ -521,14 +538,18 @@ def analyze(src):
             if spec:
                 check_fields(spec, depth + 1)
 
-    # write handles and csv writers: names bound exactly once
+    # Path(...).open(mode) has no path argument: its mode is the first one
+    def is_path_open(n):
+        return (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "open"
+                and qual_of(n.func) is None and handle_of(n.func.value) is None)
     def is_open_call(n):
-        return isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open"
+        return is_path_open(n) or (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open")
     def open_mode(call):
         given = False
         m = None
-        if len(call.args) > 1:
-            m = call.args[1]
+        at = 0 if is_path_open(call) else 1
+        if len(call.args) > at:
+            m = call.args[at]
             given = True
         for k in call.keywords:
             if k.arg == "mode":
@@ -541,21 +562,6 @@ def analyze(src):
         return None
     def is_open_write(n):
         return is_open_call(n) and open_mode(n) in WRITE_MODES
-    WRITE_NAMES = set()
-    CSV_WRITERS = set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
-            nm = n.targets[0].id
-            if BINDS.get(nm) == 1:
-                if is_open_write(n.value):
-                    WRITE_NAMES.add(nm)
-                elif isinstance(n.value, ast.Call) and qual_of(n.value.func) in ("csv.writer", "csv.DictWriter"):
-                    CSV_WRITERS.add(nm)
-        elif isinstance(n, ast.With):
-            for it in n.items:
-                if isinstance(it.optional_vars, ast.Name) and BINDS.get(it.optional_vars.id) == 1 and is_open_write(it.context_expr):
-                    WRITE_NAMES.add(it.optional_vars.id)
-
     def is_stream(n):
         if isinstance(n, ast.Name):
             return n.id in WRITE_NAMES
@@ -626,6 +632,22 @@ def analyze(src):
             return HANDLES.get(n.id)
         return "sqlite3.Cursor" if is_execute(n) else None
 
+    # write handles and csv writers: names bound exactly once
+    WRITE_NAMES = set()
+    CSV_WRITERS = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            nm = n.targets[0].id
+            if BINDS.get(nm) == 1:
+                if is_open_write(n.value):
+                    WRITE_NAMES.add(nm)
+                elif isinstance(n.value, ast.Call) and qual_of(n.value.func) in ("csv.writer", "csv.DictWriter"):
+                    CSV_WRITERS.add(nm)
+        elif isinstance(n, ast.With):
+            for it in n.items:
+                if isinstance(it.optional_vars, ast.Name) and BINDS.get(it.optional_vars.id) == 1 and is_open_write(it.context_expr):
+                    WRITE_NAMES.add(it.optional_vars.id)
+
     # a member named in the script is judged by its name too, so a secret one asks
     def record_member(label, recv, node):
         v = fold(ARCHIVES[recv.id]) if recv.id in ARCHIVES else None
@@ -676,18 +698,19 @@ def analyze(src):
     def do_open(node):
         if any(isinstance(a, ast.Starred) for a in node.args):
             fail("splat", "open")
-        if not node.args:
+        method = is_path_open(node)
+        if not method and not node.args:
             fail("pathNotLiteral", "open")
-        if len(node.args) > 2:
+        if len(node.args) > (1 if method else 2):
             fail("badArgs", "open buffering")
         for k in node.keywords:
             if k.arg not in ("mode", "encoding", "errors", "newline"):
                 fail("badArgs", "open " + str(k.arg))
-        target = node.args[0]
+        target = node.func.value if method else node.args[0]
         if isinstance(target, ast.Constant) and type(target.value) is not str:
             fail("openFd", "open")
         v = fold(target)
-        if v is None or v[0] == "l":
+        if v is None or v[0] == "l" or (method and v[0] not in ("p", "gp")):
             fail("pathNotLiteral", "open")
         mode = open_mode(node)
         if mode is None:
@@ -851,6 +874,8 @@ def analyze(src):
         elif attr in CSV_WRITE:
             if not is_csv_writer(recv):
                 fail("writeHandle", attr)
+        elif attr == "open":
+            do_open(node)
         elif attr == "walk":
             fail("recursion", attr)
         elif attr == "rglob":
@@ -949,6 +974,8 @@ def analyze(src):
                 if confined(i):
                     fail("handleUse", i)
                 visit_all(node)
+                if i in HELPERS:
+                    visit_helper(i, node)
             elif i in BUILTINS:
                 if i == "pow":
                     fail("unbounded", "pow")
@@ -1113,11 +1140,10 @@ def analyze(src):
             return [e.value for e in it.elts]
         return None
     LITLISTS = {}
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) and BINDS.get(stmt.targets[0].id) == 1:
-            items = str_items(stmt.value)
-            if items is not None:
-                LITLISTS[stmt.targets[0].id] = items
+    for nm, value in ONCE:
+        items = str_items(value)
+        if items is not None:
+            LITLISTS[nm] = items
     for n in ast.walk(tree):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in LITLISTS and id(n) not in ITER_NAMES:
             LITLISTS.pop(n.id, None)
@@ -1197,7 +1223,7 @@ def analyze(src):
         except Problem:
             return None
 
-    # a name bound once at the top to a listing and only looped over or counted
+    # a name bound once to a listing and only looped over or counted
     LOOPED = set()
     for n in ast.walk(tree):
         if isinstance(n, (ast.For, ast.comprehension)):
@@ -1208,11 +1234,10 @@ def analyze(src):
         elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "len" and len(n.args) == 1:
             LOOPED.add(id(n.args[0]))
     LISTVARS = {}
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) and BINDS.get(stmt.targets[0].id) == 1:
-            src = maybe_listing(stmt.value)
-            if src is not None:
-                LISTVARS[stmt.targets[0].id] = src
+    for nm, value in ONCE:
+        src = maybe_listing(value)
+        if src is not None:
+            LISTVARS[nm] = src
     for n in ast.walk(tree):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in LISTVARS and id(n) not in LOOPED:
             LISTVARS.pop(n.id, None)
@@ -1278,6 +1303,69 @@ def analyze(src):
             visit(c)
         return True
 
+    # A helper's body is visited once per call, with the parameters that call names folded. Only for a function
+    # whose every use is a direct call; a parameter bound anywhere else too is never folded.
+    HELPERS = {}
+    for n in ast.walk(tree):
+        if follow_helpers and isinstance(n, ast.FunctionDef) and BINDS.get(n.name) == 1:
+            a = n.args
+            if a.args and not (a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs):
+                HELPERS[n.name] = n
+    CALLEES = {}
+    CALLED = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in HELPERS:
+            CALLED[id(n)] = n.func
+    DIRECT = set(id(f) for f in CALLED.values())
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in DIRECT:
+            HELPERS.pop(n.id, None)
+    for nm, fn in HELPERS.items():
+        CALLEES[nm] = set(c.func.id for c in ast.walk(fn) if id(c) in CALLED)
+    def recursive(nm):
+        seen = set()
+        todo = list(CALLEES[nm])
+        while todo:
+            c = todo.pop()
+            if c == nm:
+                return True
+            if c not in seen:
+                seen.add(c)
+                todo.extend(CALLEES.get(c, ()))
+        return False
+    for nm in [k for k in HELPERS if recursive(k)]:
+        HELPERS.pop(nm)
+
+    MAX_HELPER_VISITS = 256
+    HELPER_VISITS = [0]
+    CALLS_SEEN = set()
+    BODY_SEEN = set()
+    def visit_body(nm, values):
+        BODY_SEEN.add(nm)
+        FOLDED.update(values)
+        DERIVED.append([])
+        for c in HELPERS[nm].body:
+            visit(c)
+        for d in DERIVED.pop() + list(values):
+            FOLDED.pop(d, None)
+    def visit_helper(nm, call):
+        CALLS_SEEN.add(id(call))
+        HELPER_VISITS[0] += 1
+        if HELPER_VISITS[0] > MAX_HELPER_VISITS:
+            raise TooManyVisits()
+        values = {}
+        if not any(isinstance(a, ast.Starred) for a in call.args):
+            spec = HELPERS[nm].args
+            names = [a.arg for a in spec.args]
+            given = dict(zip(names[len(names) - len(spec.defaults):], spec.defaults))
+            given.update(zip(names, call.args))
+            given.update((k.arg, k.value) for k in call.keywords)
+            for name, value in given.items():
+                v = fold(value) if name in names and BINDS.get(name) == 1 else None
+                if v is not None:
+                    values[name] = v
+        visit_body(nm, values)
+
     def visit(node):
         if isinstance(node, ast.For) and try_for(node):
             return
@@ -1316,7 +1404,8 @@ def analyze(src):
             if node.decorator_list or getattr(node, "type_params", None):
                 fail("decorator")
         for c in ast.iter_child_nodes(node):
-            visit(c)
+            if not (isinstance(node, ast.FunctionDef) and HELPERS.get(node.name) is node and c in node.body):
+                visit(c)
         if DERIVED and isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             nm = node.targets[0].id
             if BINDS.get(nm) == 1 and nm not in FOLDED:
@@ -1326,6 +1415,12 @@ def analyze(src):
                     DERIVED[-1].append(nm)
 
     visit(tree)
+    # a helper nobody calls is judged as it stands, and a call that was never visited could name any path
+    while set(HELPERS) - BODY_SEEN:
+        visit_body(sorted(set(HELPERS) - BODY_SEEN)[0], {})
+    for n in ast.walk(tree):
+        if id(n) in CALLED and n.func.id in HELPERS and id(n) not in CALLS_SEEN:
+            fail("pathNotLiteral", n.func.id)
 
     # Top-level names the real run could import from sys.path[0]: the startup set, site and its
     # customize hooks (the real run does not use -S), and everything the allowed imports load.
@@ -1346,7 +1441,10 @@ def analyze(src):
 def main():
     src = sys.stdin.buffer.read()
     try:
-        out = analyze(src)
+        try:
+            out = analyze(src)
+        except TooManyVisits:
+            out = analyze(src, False)
     except Problem as p:
         out = {"ok": False, "code": p.code, "detail": p.detail}
     except SyntaxError as e:

@@ -98,13 +98,22 @@ function whyLines(command: string, ctx: ExpandContext, covered: readonly CoverSo
 	if (program.problem === undefined) return program.changed ? formatGrouped(breakdown) : formatBreakdown(breakdown);
 	// one block: the problem first, then only the entries that say more than the problem and the generic loop/assignment blocker
 	const problem = `${program.problem}.`;
-	const needs = breakdown.needs.filter((n) => !GENERIC_BLOCKER.test(n.reason) && `${n.reason}.` !== problem);
+	// a python script that could not be judged is the whole reason its own command asks
+	const script = /^`([^`]+)`: python: /.exec(problem)?.[1];
+	const needs = breakdown.needs.filter(
+		(n) =>
+			!GENERIC_BLOCKER.test(n.reason) &&
+			`${n.reason}.` !== problem &&
+			!(script !== undefined && UNLISTED_PYTHON.test(n.reason) && n.segment.includes(script)),
+	);
 	const lines = formatBreakdown({ needs, ok: breakdown.ok }).map((line) => (line.startsWith("Why: ") ? `Also: ${line.slice(5)}` : line));
 	return [`Why: ${problem}`, ...lines];
 }
 
 /** The loop/function and `NAME=…` blockers: they only restate that the command is a loop or an assignment, which the problem already explains. */
 const GENERIC_BLOCKER = /^(uses a shell loop, conditional or function|sets `[^`]*=…`)/;
+
+const UNLISTED_PYTHON = /^`python[\d.]*` isn't on the read-only list$/;
 
 /** `formatBreakdown` with the needs grouped by reason: `wc -l a` (+15 more) instead of 16 entries. */
 function formatGrouped(breakdown: ApprovalBreakdown): string[] {

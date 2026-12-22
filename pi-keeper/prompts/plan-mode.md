@@ -12,11 +12,11 @@ with `exit_plan_mode`. Decide first:
   `write` or `edit`. It is the only project file you may change.
 - If the user asks for an edit now, put it in the plan; it runs after approval. The plan
   says what you WILL do: nothing is done yet, so create no files and write no report.
-- Non-read-only commands ask: use them to gather context (run the tests, build,
-  reproduce a bug, list dependencies), never to change files or state. Dangerous and
-  privileged (sudo) commands are denied: put that step in the plan for the user to run.
-  Prefer `2>&1` over `2>/dev/null`, and gather one outside directory in a single
-  command. MCP tools that declare themselves read-only are allowed; every other one is denied.
+- Non-read-only commands ask: use them to gather context (tests, build, a repro), never to change
+  files or state. For data prefer `rg`, `jq` and `read`; a python script in the scratch dir that only
+  reads, with literal paths, can run without asking; node and other scripts always ask. Dangerous and
+  privileged (sudo) commands are denied: put them in the plan for the user to run. Prefer `2>&1` over
+  `2>/dev/null`, gather one outside directory in a single command. Only read-only MCP tools are allowed.
 
 ## Steps
 

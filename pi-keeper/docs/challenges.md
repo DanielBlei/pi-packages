@@ -29,6 +29,7 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
   - A write through a link followed by `..` onto an unprotected file is not seen as an outside write: auto runs `echo > link/../f`. `cp`, `tee` and `sed -i` ask there only when `f` exists, as an outside read.
 
 - **Python, for future review:**
+  - Names are not told apart by function, so two functions that share a local or parameter name (such as `path`) still ask, as does a base path assigned in both arms of an `if`. Worth doing if sessions show these are common.
   - The *python `while` loops* session grant applies in plan mode too.
   - Auto runs a script that reads a zip member by a computed name (a loop over `namelist()`) or through an alias of the archive, so a secret member is not seen there. Default and plan ask.
 - **A project answer that cannot be saved, for future review:** when a subagent picks *always … in this project* for read folders, fetch hosts or exact commands and the rules file cannot take it, the session fallback is held by the subagent only, and `/permissions` in the session does not list it.

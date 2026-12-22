@@ -1365,9 +1365,9 @@ export const ENTRIES: Entry[] = [
 		covers: ["UNKNOWN-2", "CODE-1"],
 		command: () => "python3 -c 'import zipfile; z = zipfile.ZipFile(\"a.zip\"); print([z.read(n) for n in z.namelist()])'",
 		expect: {
-			default: x("ask", "fallback", /zipfile\.ZipFile\.read is not a literal/),
-			auto: x("allow", "fallback", /zipfile\.ZipFile\.read is not a literal/),
-			plan: x("ask", "unapprovedBash", /zipfile\.ZipFile\.read is not a literal/),
+			default: x("ask", "fallback", /zipfile\.ZipFile\.read is computed/),
+			auto: x("allow", "fallback", /zipfile\.ZipFile\.read is computed/),
+			plan: x("ask", "unapprovedBash", /zipfile\.ZipFile\.read is computed/),
 		},
 		guard: true,
 	},

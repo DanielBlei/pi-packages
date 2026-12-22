@@ -80,9 +80,12 @@ function listedBlocker(
 		case "rtk":
 			return rtkBlocker(args, argGlobs, cwd, gitRepos);
 		case "node":
-			return args.length > 0 && args.every((a) => a === "--version" || a === "-v")
-				? undefined
-				: plain("`node` runs code (only `node --version` is read-only)");
+			if (args.length > 0 && args.every((a) => a === "--version" || a === "-v")) return undefined;
+			return plain(
+				args[0] !== undefined && !args[0].startsWith("-")
+					? "`node` runs code in a file that is not read, so what it changes is unknown (python files are read)"
+					: "`node` runs code (only `node --version` is read-only)",
+			);
 		case "npm":
 		case "pnpm":
 		case "yarn":

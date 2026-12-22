@@ -92,7 +92,7 @@ export const PYTHON_PROBLEMS = {
 	splat: (name: string) => `${P}* arguments are not allowed in ${name}`,
 	decorator: (_detail = "") => `${P}decorators and type parameters are not allowed`,
 	badArgs: (name: string) => `${P}the arguments of ${name} are not on the allow-list`,
-	pathNotLiteral: (name: string) => `${P}the path given to ${name} is not a literal`,
+	pathNotLiteral: (name: string) => `${P}the path given to ${name} is computed, so it could be a secret or outside the project`,
 	sql: (_detail = "") => `${P}the statement is not one literal read-only SQL statement`,
 	handleUse: (name: string) => `${P}${name} may only be bound to a name or used in \`with\`, and that name only to call its own methods`,
 	noDatabase: (path: string) => `${P}the database ${path} is not an existing file`,
