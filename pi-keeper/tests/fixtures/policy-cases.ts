@@ -1830,6 +1830,12 @@ export const CASES: Case[] = [
 		expect: dap("ask", "run", "no-run"),
 	},
 	{
+		id: "unknown-1/skipped-mkdir",
+		covers: ["UNKNOWN-1"],
+		steps: [bash("false && mkdir {scratch}/n; cd {scratch}/n; rm -rf *")],
+		expect: dap("ask", "ask", "no-run"),
+	},
+	{
 		id: "run-1/if-reads",
 		covers: ["RUN-1"],
 		files: { "{project}/notes.txt": "x\n" },

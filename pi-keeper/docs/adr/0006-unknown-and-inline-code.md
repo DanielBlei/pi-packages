@@ -71,7 +71,7 @@ known words is unrolled; an `if` is read as all its parts in a row, since any of
 | ID | Rule |
 |---|---|
 | **BLOCK-1** | An `if` runs when each condition and each branch may run. One part that asks or is denied decides for the whole block |
-| **BLOCK-2** | What only a branch sets is not known after it: an assignment in a branch asks, and so does a `cd`, except in the last branch of a block that ends the command. A script written in the same command as an `if` is not read |
+| **BLOCK-2** | What only a branch sets is not known after it: an assignment in a branch asks, and so does a `cd`, except in the last branch of a block that ends the command. So does a folder made in a branch when the command also has a `cd`. A script written in the same command as an `if` is not read |
 | **BLOCK-3** | `… \| while read -r x` and `while read -r x; do …; done < file` run when what they read may be read and the body only prints (`echo`, `printf`), as in SUBST-2. Any other command in the body asks: the names may be a secret's, and it shares the loop's input |
 | **BLOCK-4** | Any other `while`, and `until`, asks: it may never end. `case`, `select` and functions ask: they are not read |
 

@@ -59,7 +59,7 @@ import {
 } from "./write-targets.ts";
 import { CURL_FETCH_DISQUALIFIERS, FETCH_SENDING_FLAGS, outputWriterTargets, urlHost } from "./fetch.ts";
 import { foreignGitDir, gitBlocker, gitSubcommandStart, inGrantedRepo, rtkBlocker } from "./git-repos.ts";
-import { runsAtHome, stepDirs, type Dir, type DirState } from "./walk.ts";
+import { runsAtHome, startIn, stepDirs, type Dir } from "./walk.ts";
 
 /** Why a command on the read-only list isn't read-only with these arguments. */
 function listedBlocker(
@@ -398,7 +398,7 @@ export function reasonOf(blocker: Blocker, cwd: string | undefined, dir: string 
  * when every `cd` worked (what write targets and read-only checks are judged from); the rest follow a failed one.
  */
 export function segmentDirs(segments: readonly Segment[], cwd: Dir): Dir[][] {
-	const state: DirState = { dirs: [cwd], made: new Set() };
+	const state = startIn(cwd);
 	return segments.map((segment) => {
 		const before = state.dirs;
 		stepDirs(canonicalize(stripPrefixes(segment.argv, segment.globs, false)?.argv ?? []), state);

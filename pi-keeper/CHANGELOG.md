@@ -16,6 +16,10 @@
 - Plan mode tells the model to write read-only python with literal paths when it needs a script.
 - The rulebook engine is now its own module: `extensions/rulebook/session-events.ts` (`registerRulebookEvents`, called between the probe and the permission session events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that boundary and the registration order. No behavior change: same fires, same outcomes, same dialogs, in the same order.
 
+### Fixed
+
+- In auto, a delete after `cd` into a folder that may not be there now asks. pi-keeper took every `mkdir` in a line as done and every folder on disk as still there, so `false && mkdir <scratch>/n; cd <scratch>/n; rm -rf *` and `rm -rf <scratch>/n; cd <scratch>/n; rm -rf *` ran unasked, in the project. A `mkdir` counts when it surely runs and can work; a chain joined by `&&` stops at the first failure, so it runs as before.
+
 ## 0.2.3 - 2026-12-16
 
 The rulebook learns what would make a correction unnecessary ([ADR 0010](docs/adr/0010-rulebook.md)).

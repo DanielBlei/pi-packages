@@ -66,6 +66,7 @@ export const PROBLEMS = {
 	whileForm: "only `while read -r name` over a pipe or a file is read: any other `while` may never end",
 	whileBody: (name: string) =>
 		`\`${name}\` in a \`while read\` loop may act on names that are not known before it runs (only \`echo\` and \`printf\` run unasked there)`,
+	branchMkdir: "a folder made in one branch of an `if` may not be there for a `cd`",
 	branchCd: (word: string) => `\`${word}\` in one branch of an \`if\` leaves the directory of what follows unknown`,
 	array: "an array element assignment is not supported",
 	assignMany: "an assignment together with other words, redirections or assignments is not supported",

@@ -230,6 +230,11 @@ export function renderUnit(c: Cx, u: Unit, from: number, bindings: ReadonlyMap<s
 		if (root === "break" || root === "continue") throw new Refusal(PROBLEMS.loopJump(root));
 		if (mode.noCd !== false && DIR_BUILTINS.has(root))
 			throw new Refusal(mode.noCd === "piped" ? PROBLEMS.loopPipeCd(root) : PROBLEMS.branchCd(root));
+		// the walker takes a `mkdir` of the flat text as done, so a later `cd` would count as working
+		if (mode.branch === true && mode.noCd !== false && rendered.some((word) => /\bmkdir\b/.test(unquote(word)))) {
+			if (c.units.some((unit) => unit.words.some((w) => DIR_BUILTINS.has(w.cooked) || rawOf(c, w).startsWith("$"))))
+				throw new Refusal(PROBLEMS.branchMkdir);
+		}
 	}
 	return text;
 }

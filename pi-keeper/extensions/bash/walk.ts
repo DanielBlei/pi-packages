@@ -1,6 +1,6 @@
 /** The directory each unit of a command runs in. */
 
-import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { RTK_RUNNERS, SHELLS } from "../modes/command-names.ts";
@@ -70,13 +70,14 @@ function possibleDirs(
 	root: string,
 	args: string[],
 	dirs: ReadonlyArray<string | undefined>,
-	made: ReadonlySet<string>,
+	state: Pick<DirState, "made" | "gone">,
+	chained: boolean,
 ): Array<string | undefined> {
 	const next = new Set<string | undefined>();
 	for (const dir of dirs) {
 		const changed = changedDir(root, args, dir);
 		next.add(changed);
-		if (changed !== undefined && !made.has(changed) && !canEnter(changed)) next.add(dir);
+		if (changed !== undefined && !(chained ? state.made.has(changed) || canEnter(changed) : isThere(changed, state))) next.add(dir);
 	}
 	return capDirs([...next]);
 }
@@ -97,12 +98,60 @@ export function canEnter(path: string): boolean {
 	}
 }
 
-/** Records what a `mkdir` creates, so a later `cd` into it counts as working. */
-function noteMade(unit: readonly string[], dirs: ReadonlyArray<string | undefined>, made: Set<string>): void {
-	if (basename(unit[0] ?? "") !== "mkdir") return;
-	for (const word of unit.slice(1)) {
-		if (word.startsWith("-") || /[$*?[{`]/.test(word)) continue;
-		for (const dir of dirs) if (dir !== undefined) made.add(resolvePath(word, dir));
+/** True when `path` is a directory at this point of the line: made by it, or there now and not removed by it. */
+function isThere(path: string, { made, gone }: Pick<DirState, "made" | "gone">): boolean {
+	return made.has(path) || (!isGone(path, gone) && canEnter(path));
+}
+
+/** `gone` holds paths, and `<dir>/` for all that is in a directory. */
+function isGone(path: string, gone: ReadonlySet<string>): boolean {
+	return [...gone].some((entry) => path === entry || path.startsWith(entry.endsWith("/") ? entry : `${entry}/`));
+}
+
+/** True when `mkdir` surely makes `path`: nothing else has its name, and the directory it goes into is there and writable. */
+function canMake(path: string, parents: boolean, state: DirState): boolean {
+	if (isThere(path, state)) return true;
+	const free = (at: string): boolean => isGone(at, state.gone) || !existsSync(at);
+	if (!free(path)) return false;
+	let up = dirname(path);
+	while (parents && !state.made.has(up) && free(up)) up = dirname(up);
+	if (state.made.has(up)) return true;
+	try {
+		accessSync(up, fsConstants.W_OK);
+		return isThere(up, state);
+	} catch {
+		return false;
+	}
+}
+
+const REMOVERS = new Set(["rm", "rmdir", "mv", "unlink"]);
+
+/**
+ * Records what a `mkdir` surely creates, so a later `cd` into it counts as working, and what may have been removed, so
+ * it does not. `chained`: all that follows runs only if this worked.
+ */
+function noteFolders(unit: readonly string[], state: DirState, sure: boolean, chained: boolean): void {
+	const root = basename(unit[0] ?? "");
+	const args = unit.slice(1);
+	const known = (word: string): string[] => state.dirs.flatMap((dir) => (dir === undefined ? [] : [resolvePath(word, dir)]));
+	if (root === "mkdir" && sure) {
+		const options = args.filter((word) => word.startsWith("-"));
+		if (!chained && options.some((word) => !/^(?:-[pv]*m?|-m\d+|--parents|--verbose|--mode=.*)$/.test(word))) return;
+		const parents = options.some((word) => /^(?:-[a-z]*p[a-z]*|--parents)$/.test(word));
+		for (const word of args) {
+			if (word.startsWith("-") || /[$*?[{`]/.test(word)) continue;
+			for (const path of known(word)) if (chained || canMake(path, parents, state)) state.made.add(path);
+		}
+	} else if (REMOVERS.has(root)) {
+		for (const word of args) {
+			if (word.startsWith("-")) continue;
+			const glob = word.search(/[*?[{]/);
+			const paths = glob === -1 ? known(word) : known(word.slice(0, word.lastIndexOf("/", glob) + 1) || ".").map((dir) => `${dir}/`);
+			for (const path of paths) {
+				state.gone.add(path);
+				for (const made of state.made) if (isGone(made, new Set([path]))) state.made.delete(made);
+			}
+		}
 	}
 }
 
@@ -120,23 +169,35 @@ interface Opened {
 	shell: Dir[];
 }
 
-/** Where the shell may be at one point of a line (the first is where it is when every `cd` worked), and what an earlier `mkdir` made. */
+/** Where the shell may be at one point of a line (the first is where it is when every `cd` worked), and what the line made and removed before it. */
 export interface DirState {
 	dirs: Dir[];
 	made: Set<string>;
+	gone: Set<string>;
 	/** Collects each command's redirects, when redirectPlaces asks for them. */
 	opened?: Opened[];
 }
 
 /**
  * Applies one command to the state: `cd`/`pushd`/`popd` move it, `mkdir` makes a later `cd` work. Only a plain,
- * unconditional `cd` replaces the directory; any other one may not move this shell, so it only adds one.
+ * unconditional `cd` replaces the directory; any other one may not move this shell, so it only adds one. `sure`: it
+ * surely runs, in this shell or a child. `chained`: all that follows runs only if it worked.
  */
-export function stepDirs(unit: readonly string[], state: DirState, plain = true): void {
+export function stepDirs(unit: readonly string[], state: DirState, plain = true, sure = plain, chained = false): void {
 	const root = basename(unit[0] ?? "");
-	if (!DIR_CHANGERS.has(root)) return noteMade(unit, state.dirs, state.made);
-	const next = possibleDirs(root, unit.slice(1), state.dirs, state.made);
+	if (!DIR_CHANGERS.has(root)) return noteFolders(unit, state, sure, chained);
+	const next = possibleDirs(root, unit.slice(1), state.dirs, state, chained);
 	state.dirs = plain ? next : capDirs([...next, ...state.dirs]);
+}
+
+/** The state at the start of a line. */
+export function startIn(cwd: Dir): DirState {
+	return { dirs: [cwd], made: new Set(), gone: new Set() };
+}
+
+/** The state of commands that may not run here: what they make is not known to be there, what they remove may be gone. */
+function maybe(state: DirState, dirs = state.dirs): DirState {
+	return { ...state, dirs, made: new Set(state.made) };
 }
 
 /** Runners whose flag moves the directory they work in: `git -C d`, `make -C d`, `tar -C d`, `npm --prefix d`. */
@@ -340,7 +401,7 @@ function scopeSteps(text: string): Step[] {
  */
 export function walkUnits(command: string, cwd: Dir): WalkedUnit[] {
 	const out: WalkedUnit[] = [];
-	walkScript(command, { dirs: [cwd], made: new Set() }, 0, out, true);
+	walkScript(command, startIn(cwd), 0, out, true);
 	const seen = new Set(out.map((walked) => JSON.stringify(walked.unit)));
 	for (const unit of scanUnits(command)) {
 		if (!seen.has(JSON.stringify(unit))) out.push(flatUnit(unit, cwd));
@@ -382,7 +443,7 @@ function walkScript(command: string, state: DirState, depth: number, out: Walked
 	if (depth >= 4 || feeds.length === 0) return;
 	// where in the line a feed is read is not tracked: it may run in any directory the line was in
 	const seen = capDirs([...start, ...out.slice(from).flatMap((walked) => walked.shell), ...state.dirs]);
-	for (const script of feedScripts(feeds)) walkScript(script, { dirs: seen, made: state.made }, depth + 1, out, certain);
+	for (const script of feedScripts(feeds)) walkScript(script, maybe(state, seen), depth + 1, out, certain);
 }
 
 /** True when every command after `from` is joined by `&&`. */
@@ -393,7 +454,8 @@ function oneChain(steps: readonly Step[], from: number): boolean {
 		if (typeof step === "string") {
 			broken ||= op !== undefined && op !== "&&";
 			op = undefined;
-		} else if (!Array.isArray(step)) op = op === undefined || step.op !== "\n" ? step.op : op;
+		} else if (Array.isArray(step)) broken ||= op !== undefined && op !== "&&";
+		else op = op === undefined || step.op !== "\n" ? step.op : op;
 	}
 	return !broken;
 }
@@ -403,7 +465,7 @@ function walkSteps(steps: readonly Step[], state: DirState, depth: number, out: 
 	let before = ";";
 	for (const [k, step] of steps.entries()) {
 		if (Array.isArray(step)) {
-			walkSteps(step, { ...state }, depth, out, certain, compound);
+			walkSteps(step, maybe(state), depth, out, certain, compound);
 			continue;
 		}
 		if (typeof step !== "string") {
@@ -420,6 +482,8 @@ function walkSteps(steps: readonly Step[], state: DirState, depth: number, out: 
 			if (typeof later === "string") break;
 			if (!Array.isArray(later)) after = later?.op;
 		}
+		const list = steps.slice(k + 1).find((later) => typeof later === "object" && !Array.isArray(later) && !["&&", "||", "|"].includes(later.op));
+		const background = typeof list === "object" && !Array.isArray(list) && list.op === "&";
 		// plain: not after `||` or `|`, not piped or sent to the background, not in a compound body, and after `&&` only
 		// when all that follows is in the same chain (so it runs only if this did)
 		const plain =
@@ -428,13 +492,13 @@ function walkSteps(steps: readonly Step[], state: DirState, depth: number, out: 
 			before !== "||" &&
 			before !== "|" &&
 			after !== "|" &&
-			after !== "&" &&
+			!background &&
 			(before !== "&&" || oneChain(steps, k + 1));
 		if (state.opened !== undefined) {
 			const targets = (lexLine(step) ?? []).flatMap((token) => ("redirect" in token ? [token.redirect] : []));
 			if (targets.length > 0) state.opened.push({ targets, shell: state.dirs });
 		}
-		for (const argv of stepWords(step)) walkArgv(argv, state, depth, out, plain);
+		for (const argv of stepWords(step)) walkArgv(argv, state, depth, out, plain, plain && after === "&&" && oneChain(steps, k + 1));
 	}
 }
 
@@ -472,7 +536,7 @@ export function redirectPlaces(command: string, cwd: string): Array<{ target: st
 	)
 		return undefined;
 	const opened: Opened[] = [];
-	walkScript(command, { dirs: [cwd], made: new Set(), opened }, 0, [], true);
+	walkScript(command, { ...startIn(cwd), opened }, 0, [], true);
 	const places = opened.flatMap(({ targets, shell }) => targets.map((target) => ({ target, dirs: [...new Set<Dir>([cwd, ...shell])] })));
 	const typed = tokens.flatMap((token) => ("redirect" in token ? [token.redirect] : []));
 	// the walk must account for every redirect of the line, and know each directory
@@ -484,8 +548,8 @@ export function redirectPlaces(command: string, cwd: string): Array<{ target: st
 	return places;
 }
 
-/** Records one command with the directories it may run in, applies its `cd`, then walks the commands it runs itself. `plain` as in stepDirs. */
-function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUnit[], plain: boolean): void {
+/** Records one command with the directories it may run in, applies its `cd`, then walks the commands it runs itself. `plain` and `chained` as in stepDirs. */
+function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUnit[], plain: boolean, chained = false): void {
 	const stripped =
 		stripPrefixes(
 			argv,
@@ -504,11 +568,12 @@ function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUni
 	const runs = runsIn(unit, dirs);
 	out.push({ unit, shell, dirs, runs });
 	// `env cd d` and `! cd d` are not plain either: a launcher's `cd` does not move this shell
+	const sure = plain && !prefix.includes("!");
 	plain &&= prefix.every((word) => word === "builtin" || word === "command" || word === "time" || ASSIGNMENT.test(word));
-	stepDirs(unit, state, plain);
+	stepDirs(unit, state, plain, sure, chained && sure);
 	if (depth >= 4) return;
 	const [root = "", ...args] = unit;
-	const child = (): DirState => ({ dirs: runs, made: state.made });
+	const child = (): DirState => (sure ? { ...state, dirs: runs } : maybe(state, runs));
 	if (SHELLS.has(basename(root))) {
 		const script = shellScript(args);
 		if (script !== undefined) walkScript(script, child(), depth + 1, out, true);
@@ -522,7 +587,10 @@ function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUni
 			// `rtk cd d` is a process of its own, but whether rtk's hook rewrote a plain `cd` is not known: it may move
 		} else
 			for (const inner of rtkInnerUnits(args, depth))
-				walkArgv(inner, DIR_CHANGERS.has(inner[0] ?? "") ? state : child(), depth + 1, out, false);
+{
+				const moves = DIR_CHANGERS.has(inner[0] ?? "");
+				walkArgv(inner, moves ? state : child(), depth + 1, out, sure && !moves, chained && sure && !moves);
+			}
 	}
 	// the command a runner or launcher runs (`exec make deploy`, `ionice sudo id`)
 	for (const inner of runnerInner(unit)) walkScript(inner.map(shellWord).join(" "), child(), depth + 1, out, true);

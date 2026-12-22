@@ -25,6 +25,7 @@ import {
 	isDangerousRm,
 	isDirectory,
 	isInTempDir,
+	startIn,
 	stepDirs,
 	unitsWithDirs,
 	walkUnits,
@@ -389,7 +390,8 @@ export function xargsFed(
 	const out: Array<{ name: string; words: string[] | undefined; dir: string | undefined }> = [];
 	const tokens = command.includes("xargs") ? lexLine(command) : null;
 	if (tokens === null) return out;
-	let state: DirState = { dirs: [ctx.cwd], made: new Set() };
+	let state = startIn(ctx.cwd);
+	let before = ";";
 	const subshells: DirState[] = [];
 	let stages: string[][] = [[]];
 	const flush = (): void => {
@@ -416,14 +418,17 @@ export function xargsFed(
 			}
 			for (const dir of state.dirs) out.push({ name, words, dir });
 		}
-		if (stages.length === 1) stepDirs(stripPrefixes(stages[0] ?? [], [], false)?.argv ?? [], state);
+		if (stages.length === 1) stepDirs(stripPrefixes(stages[0] ?? [], [], false)?.argv ?? [], state, true, before === ";" || before === "\n");
 		stages = [[]];
 	};
 	for (const token of tokens) {
 		if ("word" in token) stages[stages.length - 1]?.push(token.word);
 		else if ("op" in token) {
 			if (token.op === "|" || token.op === "|&") stages.push([]);
-			else flush();
+			else {
+				flush();
+				before = token.op;
+			}
 			if (token.op === "(") subshells.push({ ...state });
 			else if (token.op === ")") state = subshells.pop() ?? state;
 		}
