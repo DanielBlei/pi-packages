@@ -42,8 +42,8 @@ wants a judge, not a regex.
 `npm run bench` prints numbers and fails on nothing; `tests/unit/perf.test.ts`
 holds the same counts as budgets, so a regression breaks `npm test`.
 
-From the repo root, `make check` runs the type check and the tests for every
-package. In pi-keeper, `npm run check:charts` validates the Mermaid charts in
+From the repo root, `make check` runs the type check, the linter, the format check and
+the tests for every package: run it before a push, since CI runs the same. In pi-keeper, `npm run check:charts` validates the Mermaid charts in
 `docs/` with Mermaid's own parser (run `make` at the repository root to list every target).
 
 pi host packages and `typebox` are `peerDependencies` only; bundling them
@@ -100,6 +100,10 @@ sessions; redo each with `--since <date>`:
 - `measure_loops.py` (2026-12-09): 12 runs of 2+ identical calls across 475 sessions — 8 of them
   `exit_plan_mode` retries — and none with identical results. Runs of 3+ with identical results: 0.00
   per 100 sessions against a gate of over ~2, so loop detection (ideas item 6) was dropped.
+- `$(…)`, `if` and `while read` (2026-12-22, 0.2.3 against the release after it): of the 47 command forms
+  that `substitution.test.ts` and `blocks.test.ts` expect to run in default and plan, 1 ran in 0.2.3 and 47
+  run now. This counts forms covered, not prompts saved: `replay` over 11 local sessions gave 10 asks in
+  168 bash decisions on both trees, too few to show a difference either way.
 
 ## Replaying a session
 
@@ -111,6 +115,7 @@ the repository: `--out` inside a git repository is refused, and the default is
 
 ```bash
 # one process per tree; <tree> is a package dir (the working tree, or an export of extensions/, prompts/, package.json)
+mkdir -p /tmp/baseline && ln -s "$PWD/../node_modules" /tmp/baseline/node_modules  # the export imports pi's packages
 git -C .. archive <ref> pi-keeper/extensions pi-keeper/prompts pi-keeper/package.json | tar -x -C /tmp/baseline
 npm run replay -- run --session <parent.jsonl> --code /tmp/baseline/pi-keeper --out /tmp/old.jsonl
 npm run replay -- run --session <parent.jsonl> --code . --out /tmp/new.jsonl

@@ -15,6 +15,7 @@
 - A python script that cannot be judged gives one reason, which names the risk; the "`python3` isn't on the read-only list" line no longer repeats it. `node <file>` says that the file is not read.
 - Plan mode tells the model to write read-only python with literal paths when it needs a script.
 - The rulebook engine is now its own module: `extensions/rulebook/session-events.ts` (`registerRulebookEvents`, called between the probe and the permission session events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that boundary and the registration order. No behavior change: same fires, same outcomes, same dialogs, in the same order.
+- `npm publish` also runs the linter and the format check. How many command forms stopped asking since 0.2.3, and what a replay of real sessions could and could not show, is in [development.md](docs/development.md#baselines).
 
 ### Fixed
 

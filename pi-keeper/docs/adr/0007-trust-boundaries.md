@@ -1,6 +1,6 @@
 # 0007. Trust boundaries and threat model
 
-- **Status:** accepted
+- **Status:** accepted, 0.2.0
 - **Rules:** UI-3, UI-4 ([0001](0001-ground-rules.md))
 
 ## Who is trusted

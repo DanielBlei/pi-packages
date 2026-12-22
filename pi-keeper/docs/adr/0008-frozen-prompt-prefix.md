@@ -1,6 +1,6 @@
 # 0008. Plan mode and the frozen prompt prefix
 
-- **Status:** accepted
+- **Status:** accepted, 0.2.0. PLAN-1 to PLAN-4 since 0.2.4.
 
 ## Plan mode
 

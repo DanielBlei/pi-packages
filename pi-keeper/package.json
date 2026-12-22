@@ -37,7 +37,7 @@
 		"lint": "biome lint .",
 		"format": "biome format --write .",
 		"format:check": "biome format .",
-		"prepublishOnly": "npm run typecheck && npm test",
+		"prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm test",
 		"bench": "node scripts/bench.ts",
 		"replay": "node scripts/replay.ts",
 		"prompt-weight": "node scripts/prompt-weight.ts",

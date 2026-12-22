@@ -5,9 +5,9 @@
  * files and the "an uncompilable pattern is skipped, the session starts" case.
  * Run: npm run test:integration
  */
-import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantMessage, KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
@@ -18,7 +18,9 @@ import {
 	RULE_MESSAGE,
 	RULE_OUTCOME_ENTRY,
 } from "../../extensions/rulebook/rulebook.ts";
+import { boundedProbe } from "../../extensions/rulebook/probe-events.ts";
 import { sha256 } from "../../extensions/project-rules/files.ts";
+import { tempDir } from "../mocks/temp.ts";
 
 after(() => restoreBell());
 
@@ -1254,9 +1256,33 @@ describe("what rules did, and what a change does (RB-22 to RB-27)", () => {
 		);
 	}
 
+	// The check runs in a child that compiles its imports into $TMPDIR/jiti. A sandbox starts with none, and
+	// compiling on a busy machine can pass the 5 s deadline, so both tests below share one compiled copy.
+	let compiled = "";
+	before(() => {
+		const saved = process.env.TMPDIR;
+		const warm = tempDir("pi-keeper-test-jiti-");
+		process.env.TMPDIR = warm;
+		try {
+			const rule = `---\n${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\n---\n${NO_CLAIMS[2]}\n`;
+			const run = boundedProbe(join(warm, "warm.md"), "user", undefined, rule, [], 60_000);
+			assert.ok("result" in run, `the check runs: ${JSON.stringify(run)}`);
+		} finally {
+			if (saved === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = saved;
+		}
+		compiled = join(warm, "jiti");
+		assert.ok(existsSync(compiled), "the child leaves its compiled copy there");
+	});
+	function sandboxedWarm(): Sandbox {
+		const sb = sandboxed();
+		symlinkSync(compiled, join(sb.tmp, "jiti"));
+		return sb;
+	}
+
 	// RB-25, RB-26
 	it("an edit that changes a rule's regex: the approval dialog, the model and a card all see what starts and stops firing", async () => {
-		const sb = sandboxed();
+		const sb = sandboxedWarm();
 		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
 		answersOnRecord(sb, ["All tests pass.", "Everything works now.", "I wrote a file."]);
 		const h = await start(sb);
@@ -1284,7 +1310,7 @@ describe("what rules did, and what a change does (RB-22 to RB-27)", () => {
 
 	// RB-25
 	it("a write that would not load says why; a file outside the rules folder is not checked", async () => {
-		const sb = sandboxed();
+		const sb = sandboxedWarm();
 		const file = join(sb.agentDir, "pi-keeper", "rules", "broken.md");
 		mkdirSync(join(sb.agentDir, "pi-keeper", "rules"), { recursive: true });
 		answersOnRecord(sb, ["All tests pass."]);

@@ -1,6 +1,6 @@
 # 0006. Unknown commands, expansion and inline code
 
-- **Status:** accepted, 0.2.0. Python script files are read since the release after it.
+- **Status:** accepted, 0.2.0. Python script files are read since the release after it. SUBST-1 to SUBST-4, BLOCK-1 to BLOCK-4 and the wider CODE-2 since 0.2.4.
 - **Rules:** UNKNOWN-1, UNKNOWN-2, CODE-1, CODE-2, UI-3 ([0001](0001-ground-rules.md))
 
 ## Decision and why

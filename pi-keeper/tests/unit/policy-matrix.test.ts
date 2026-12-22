@@ -482,20 +482,36 @@ test("`cd -` after a `cd` adds no ask for a redirect in auto", () => {
 /** `sh -c '<script>'`, quoted for one more shell. */
 const shC = (script: string): string => `sh -c '${script.replace(/'/g, "'\\''")}'`;
 
+/** CPU ms to judge `command` in every mode: a busy machine stretches the clock, not this. */
+function judgeCpuMs(command: string): number {
+	const before = process.cpuUsage();
+	judge({ covers: "UI-3", command, want: "" }, "remembered");
+	const { user, system } = process.cpuUsage(before);
+	return (user + system) / 1000;
+}
+
 test("nested shells and long lines are judged in bounded time", () => {
-	// bounds are generous: the nested ones take tens of ms and took seconds when exponential; the long ones a few seconds
-	const timed: Array<[number, string]> = [
+	// bounds are generous: these take tens of ms and took seconds when exponential
+	const nested: Array<[number, string]> = [
 		[3_000, `${"eval ".repeat(7)}cp a b`],
 		[1_500, `cd pkg; sh -c "cd sub; bash -c 'eval cp a b; cp c d'"`],
 		[3_000, shC(shC(shC(shC(shC("cp a b")))))],
-		[20_000, 'cd pkg; eval "cp a b"; '.repeat(150)],
-		[20_000, `cd pkg; cd sub; cd ..; ${"cp a b; ".repeat(600)}`],
 	];
-	for (const [bound, command] of timed) {
-		const started = performance.now();
-		judge({ covers: "UI-3", command, want: "" }, "remembered");
-		const took = performance.now() - started;
+	for (const [bound, command] of nested) {
+		const took = judgeCpuMs(command);
 		assert.ok(took < bound, `${Math.round(took)} ms: ${command.slice(0, 60)}`);
+	}
+	// linear today: twice the line costs twice the time, and quadratic would cost four times
+	const long: Array<[number, (n: number) => string]> = [
+		[150, (n) => 'cd pkg; eval "cp a b"; '.repeat(n)],
+		[600, (n) => `cd pkg; cd sub; cd ..; ${"cp a b; ".repeat(n)}`],
+	];
+	for (const [n, line] of long) {
+		const half = judgeCpuMs(line(n / 2));
+		const full = judgeCpuMs(line(n));
+		const label = `${Math.round(half)} ms, then ${Math.round(full)} ms for twice the line: ${line(1)}`;
+		assert.ok(full < half * 3, label);
+		assert.ok(full < 60_000, label);
 	}
 });
 
