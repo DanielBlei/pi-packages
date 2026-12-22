@@ -116,7 +116,9 @@ test("a chain of `&&` stops when its mkdir or cd fails, so nothing after it can 
 });
 
 test("the names an xargs delete is fed are read from every place it may run in", () => {
-	const places = (command: string) => [...new Set(xargsFed(command, { cwd, scratchDir: S }, (name) => name === "rm").map(({ dir }) => dir))];
+	const places = (command: string) => [
+		...new Set(xargsFed(command, { cwd, scratchDir: S }, (name) => name === "rm").map(({ dir }) => dir)),
+	];
 	const list = `cd ${S}/n; ls | xargs rm`;
 	assert.deepEqual(places(`mkdir ${S}/n; ${list}`), [`${S}/n`]);
 	assert.deepEqual(places(`mkdir ${S}/n && ${list}`), [`${S}/n`]);

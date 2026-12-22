@@ -29,7 +29,10 @@ interface Decision {
 
 /** Ticked boxes are progress, not a new plan. */
 function planHash(plan: string): string {
-	return createHash("sha256").update(plan.replace(/\[[xX]\]/g, "[ ]").trim()).digest("hex").slice(0, 16);
+	return createHash("sha256")
+		.update(plan.replace(/\[[xX]\]/g, "[ ]").trim())
+		.digest("hex")
+		.slice(0, 16);
 }
 
 /** What a finished plan has and this one lacks; undefined when it is complete. Fenced code does not count. */

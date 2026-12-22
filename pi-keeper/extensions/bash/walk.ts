@@ -482,7 +482,9 @@ function walkSteps(steps: readonly Step[], state: DirState, depth: number, out: 
 			if (typeof later === "string") break;
 			if (!Array.isArray(later)) after = later?.op;
 		}
-		const list = steps.slice(k + 1).find((later) => typeof later === "object" && !Array.isArray(later) && !["&&", "||", "|"].includes(later.op));
+		const list = steps
+			.slice(k + 1)
+			.find((later) => typeof later === "object" && !Array.isArray(later) && !["&&", "||", "|"].includes(later.op));
 		const background = typeof list === "object" && !Array.isArray(list) && list.op === "&";
 		// plain: not after `||` or `|`, not piped or sent to the background, not in a compound body, and after `&&` only
 		// when all that follows is in the same chain (so it runs only if this did)
@@ -586,8 +588,7 @@ function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUni
 			if (rest.length > 0) walkScript(rest.join(" "), child(), depth + 1, out, true);
 			// `rtk cd d` is a process of its own, but whether rtk's hook rewrote a plain `cd` is not known: it may move
 		} else
-			for (const inner of rtkInnerUnits(args, depth))
-{
+			for (const inner of rtkInnerUnits(args, depth)) {
 				const moves = DIR_CHANGERS.has(inner[0] ?? "");
 				walkArgv(inner, moves ? state : child(), depth + 1, out, sure && !moves, chained && sure && !moves);
 			}

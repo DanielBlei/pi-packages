@@ -62,7 +62,8 @@ export const PROBLEMS = {
 	keyword: (word: string) => `\`${word}\` is a compound command that is not read (only \`for\`, \`if\` and \`while read\` are)`,
 	ifSyntax: "the `if` is not of the form `if command; then body; else body; fi`",
 	ifPosition: "an `if` that reads from a pipe is not supported",
-	blockTrailer: (word: string) => `after \`${word}\` only \`/dev/null\` and a pipe into a command that reads text, like \`head\` or \`grep\`, are supported`,
+	blockTrailer: (word: string) =>
+		`after \`${word}\` only \`/dev/null\` and a pipe into a command that reads text, like \`head\` or \`grep\`, are supported`,
 	whileForm: "only `while read -r name` over a pipe or a file is read: any other `while` may never end",
 	whileBody: (name: string) =>
 		`\`${name}\` in a \`while read\` loop may act on names that are not known before it runs (only \`echo\` and \`printf\` run unasked there)`,

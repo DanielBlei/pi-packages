@@ -237,7 +237,10 @@ table("for loops: trailers", [
 	["for f in a b; do wc -l $f; done | sort | head > " + SCRATCH + "/o", { text: "wc -l a; wc -l b | sort | head > " + SCRATCH + "/o" }],
 	["for f in a b; do wc -l $f; done | sort | head && echo ok", { text: "wc -l a; wc -l b | sort | head && echo ok" }],
 	["for f in a b; do wc -l $f; done | sort | head &", { problem: PROBLEMS.loopPipeTail }],
-	["for f in a b; do wc -l $f; done | sort | while read l; do echo $l; done", { text: "wc -l a; wc -l b | sort | cat; echo COMMAND_OUTPUT" }],
+	[
+		"for f in a b; do wc -l $f; done | sort | while read l; do echo $l; done",
+		{ text: "wc -l a; wc -l b | sort | cat; echo COMMAND_OUTPUT" },
+	],
 	["for f in a b; do wc -l $f; done | sort | while read l; do cat $l; done", { problem: PROBLEMS.whileBody("cat") }],
 	["for f in a b; do wc -l $f; done | sort | for g in c; do cat $g; done", { problem: PROBLEMS.loopPosition("|") }],
 	["for f in a b; do wc -l $f; done | sort | done", { problem: PROBLEMS.loopTrailer }],

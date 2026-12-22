@@ -293,7 +293,8 @@ function judgedText(c: Cx, u: Unit): string | null {
 	if (u.marker === true || u.words.length === 0) return null;
 	const kind = firstKind(c, u);
 	if (kind === "for" || kind === "while") return null;
-	if (kind === "done" || kind === "fi") return u.redirs.length === 0 ? null : "true " + c.text.slice((u.redirs[0] as Redirect).start, u.end);
+	if (kind === "done" || kind === "fi")
+		return u.redirs.length === 0 ? null : "true " + c.text.slice((u.redirs[0] as Redirect).start, u.end);
 	const raws = u.words.map((w) => rawOf(c, w));
 	if (leadingAssignments(raws) === raws.length) return null;
 	const input = u.redirs.find((r) => r.kind === "in");

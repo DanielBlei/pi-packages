@@ -56,7 +56,8 @@ function expandStrict(
 	const moves = segments.length > 0 || lexed.units.some((u) => isFileRun(command, u)) ? loopDirProblem(lexed) : undefined;
 	if (moves !== undefined && segments.length > 0) throw new Refusal(moves);
 	// a script written in a branch may not be the one that runs
-	if (segments.some((segment) => segment.writes) && lexed.units.some((u) => u.words[0]?.cooked === "if")) throw new Refusal(PROBLEMS.pyOther);
+	if (segments.some((segment) => segment.writes) && lexed.units.some((u) => u.words[0]?.cooked === "if"))
+		throw new Refusal(PROBLEMS.pyOther);
 
 	// `tokenize` must see the same simple commands the expander sees.
 	const original = tokenize(command, options.scratch);

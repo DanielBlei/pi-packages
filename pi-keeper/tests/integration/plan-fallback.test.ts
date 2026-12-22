@@ -232,7 +232,12 @@ describe("a planning run that ends without exit_plan_mode", () => {
 
 describe("what makes a plan complete", () => {
 	it("accepts the list and heading styles models use, and skips fenced code", () => {
-		for (const plan of ["* [ ] a\n### Testing", "1. add the parser\n   - with a test\n## Verification", "1. [ ] a\n## Validation steps", "- [ ] a\n## How to verify"]) {
+		for (const plan of [
+			"* [ ] a\n### Testing",
+			"1. add the parser\n   - with a test\n## Verification",
+			"1. [ ] a\n## Validation steps",
+			"- [ ] a\n## How to verify",
+		]) {
 			assert.equal(missingFromPlan(plan), undefined, plan);
 		}
 		assert.match(missingFromPlan("```\n- [ ] a\n```\n## Verification") ?? "", /step/);

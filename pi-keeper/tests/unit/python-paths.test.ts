@@ -67,7 +67,7 @@ test("a helper reads what each call names", { skip }, () => {
 
 test("a helper whose parameter may hold something else stays refused", { skip }, () => {
 	refused(COMPUTED, "def f(p):", '    p = [".env"][0]', "    return open(p).read()", 'f("a")');
-	refused(COMPUTED, "def f(p):", '    return [open(p).read() for p in [str(1)]]', 'f("a")');
+	refused(COMPUTED, "def f(p):", "    return [open(p).read() for p in [str(1)]]", 'f("a")');
 	refused(COMPUTED, "def f(p):", "    g = lambda p: open(p).read()", '    return g(".env")', 'f("a")');
 	refused(COMPUTED, ...HELPER, 'print(load("a"))', 'print(load("".join([".e", "nv"])))');
 	refused(COMPUTED, ...HELPER, 'print(list(map(load, [".env"])))');
@@ -90,7 +90,16 @@ test("recursion and many calls keep today's answer", { skip }, () => {
 	reads([], ...chain, 'print(len(f29("a")))');
 	assert.ok(Date.now() - started < 5000, "chained helpers are bounded");
 	// past the bound no helper is followed, so a path in one is computed again, nested or not
-	refused(COMPUTED, ...chain, "def outer(p):", "    def inner(k):", "        return open(p).read()", "    return inner(1)", 'f29("a")', 'outer("a")');
+	refused(
+		COMPUTED,
+		...chain,
+		"def outer(p):",
+		"    def inner(k):",
+		"        return open(p).read()",
+		"    return inner(1)",
+		'f29("a")',
+		'outer("a")',
+	);
 });
 
 test("str() of a path and Path.open", { skip }, () => {
@@ -122,23 +131,59 @@ test("what stays computed", { skip }, () => {
 });
 
 test("a name belongs to its function", { skip }, () => {
-	reads(["a", "b"], "def load(path):", "    return open(path).read()", "def show(path):", "    print(open(path).read())", 'show("a")', 'print(load("b"))');
+	reads(
+		["a", "b"],
+		"def load(path):",
+		"    return open(path).read()",
+		"def show(path):",
+		"    print(open(path).read())",
+		'show("a")',
+		'print(load("b"))',
+	);
 	reads(["a"], "def load(path):", "    return open(path).read()", "def main():", '    path = "a"', "    print(load(path))", "main()");
-	reads(["a", "b"], "def one():", '    p = "a"', "    print(open(p).read())", "def two():", '    p = "b"', "    print(open(p).read())", "one()", "two()");
+	reads(
+		["a", "b"],
+		"def one():",
+		'    p = "a"',
+		"    print(open(p).read())",
+		"def two():",
+		'    p = "b"',
+		"    print(open(p).read())",
+		"one()",
+		"two()",
+	);
 	reads(["a"], 'p = "a"', "print([p for p in range(3)])", "print(open(p).read())");
 	reads(["a"], "def load(path):", "    return open(path).read()", 'path = "b"', "print(load(path='a'))");
 });
 
 test("scopes are python's own: a name read from outside, or bound twice in one, is no literal", { skip }, () => {
 	refused(COMPUTED, "def f():", "    print(open(p).read())", 'p = "a"', 'p = ".env"', "f()");
-	refused(COMPUTED, "def f(p):", "    if len(p) > 1:", '        p = ".env"', "    print(open(p).read())", "def g(p):", "    return p", 'f("a")');
+	refused(
+		COMPUTED,
+		"def f(p):",
+		"    if len(p) > 1:",
+		'        p = ".env"',
+		"    print(open(p).read())",
+		"def g(p):",
+		"    return p",
+		'f("a")',
+	);
 	reads([".env"], "def f():", "    def g():", "        print(open(p).read())", '    p = ".env"', "    g()", 'p = "a"', "f()");
 	refused(COMPUTED, "def f(p):", "    return [open(p).read() for q in [1]]", "def g(p):", "    return p", 'f("".join([".e", "nv"]))');
 	refused(PYTHON_PROBLEMS.rebinding("open"), "def f(open):", '    return open("a", "w")', "def g(open):", "    return 1");
 });
 
 test("a dialog names a variable as the script does", { skip }, () => {
-	refused(PYTHON_PROBLEMS.handleUse("c"), "import sqlite3", "def f():", '    c = sqlite3.connect("a.db")', "    d = c", "def g():", "    c = 1", "    return c");
+	refused(
+		PYTHON_PROBLEMS.handleUse("c"),
+		"import sqlite3",
+		"def f():",
+		'    c = sqlite3.connect("a.db")',
+		"    d = c",
+		"def g():",
+		"    c = 1",
+		"    return c",
+	);
 });
 
 test("a script file knows where it is", { skip }, () => {
@@ -146,7 +191,7 @@ test("a script file knows where it is", { skip }, () => {
 	called(["tools/s.py"], () => {
 		reads([at("tools/a.json")], PATHLIB, 'print((Path(__file__).parent / "a.json").read_text())');
 		reads([at("a.json")], PATHLIB, 'print((Path(__file__).resolve().parent.parent / "a.json").read_text())');
-		reads([at("a.json")], PATHLIB, 'ROOT = Path(__file__).resolve().parents[1]', 'print((ROOT / "a.json").read_text())');
+		reads([at("a.json")], PATHLIB, "ROOT = Path(__file__).resolve().parents[1]", 'print((ROOT / "a.json").read_text())');
 		reads([at("tools/a")], "import os", 'print(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "a")).read())');
 		reads([at("tools/.env")], PATHLIB, 'print((Path(__file__).parent / ".env").read_text())');
 		refused(PYTHON_PROBLEMS.dunder("__file__"), '__file__ = "x"', "print(open(__file__).read())");
@@ -157,12 +202,51 @@ test("a script file knows where it is", { skip }, () => {
 const ARGS = ["import argparse", "p = argparse.ArgumentParser(description='x')"];
 test("argparse with literal options is read from the command line", { skip }, () => {
 	called(["s.py", "a", "--out", "b", "-v"], () => {
-		reads(["a", "b"], ...ARGS, 'p.add_argument("path", help="in")', 'p.add_argument("--out", default="c")', 'p.add_argument("-v", action="store_true")', "args = p.parse_args()", "print(open(args.path).read(), open(args.out).read(), args.v)");
-		reads(["a"], ...ARGS, PATHLIB, 'p.add_argument("path", type=Path)', 'p.add_argument("--out")', 'p.add_argument("-v", action="store_true")', "args = p.parse_args()", "print(args.path.read_text())");
+		reads(
+			["a", "b"],
+			...ARGS,
+			'p.add_argument("path", help="in")',
+			'p.add_argument("--out", default="c")',
+			'p.add_argument("-v", action="store_true")',
+			"args = p.parse_args()",
+			"print(open(args.path).read(), open(args.out).read(), args.v)",
+		);
+		reads(
+			["a"],
+			...ARGS,
+			PATHLIB,
+			'p.add_argument("path", type=Path)',
+			'p.add_argument("--out")',
+			'p.add_argument("-v", action="store_true")',
+			"args = p.parse_args()",
+			"print(args.path.read_text())",
+		);
 	});
-	called(["s.py"], () => reads(["c"], "def main():", "    import argparse", "    p = argparse.ArgumentParser()", '    p.add_argument("--in-file", default="c")', "    args = p.parse_args()", "    print(open(args.in_file).read())", "main()"));
-	called(["s.py", "a", "b"], () => reads(["a", "b"], ...ARGS, 'p.add_argument("files", nargs="+")', "args = p.parse_args()", "for f in args.files:", "    print(open(f).read())"));
-	called(["s.py", ".env"], () => reads([".env"], ...ARGS, 'p.add_argument("path")', "args = p.parse_args()", "print(open(args.path).read())"));
+	called(["s.py"], () =>
+		reads(
+			["c"],
+			"def main():",
+			"    import argparse",
+			"    p = argparse.ArgumentParser()",
+			'    p.add_argument("--in-file", default="c")',
+			"    args = p.parse_args()",
+			"    print(open(args.in_file).read())",
+			"main()",
+		),
+	);
+	called(["s.py", "a", "b"], () =>
+		reads(
+			["a", "b"],
+			...ARGS,
+			'p.add_argument("files", nargs="+")',
+			"args = p.parse_args()",
+			"for f in args.files:",
+			"    print(open(f).read())",
+		),
+	);
+	called(["s.py", ".env"], () =>
+		reads([".env"], ...ARGS, 'p.add_argument("path")', "args = p.parse_args()", "print(open(args.path).read())"),
+	);
 });
 
 test("argparse used any other way stays unread", { skip }, () => {
@@ -170,12 +254,37 @@ test("argparse used any other way stays unread", { skip }, () => {
 	called(["s.py", "a", "b"], () => {
 		const parse = "args = p.parse_args()";
 		const use = "print(open(args.path).read())";
-		refused(unread, ...ARGS, "if len('a') == 2:", '    p.add_argument("skipped")', 'p.add_argument("path")', 'p.add_argument("other")', parse, use);
+		refused(
+			unread,
+			...ARGS,
+			"if len('a') == 2:",
+			'    p.add_argument("skipped")',
+			'p.add_argument("path")',
+			'p.add_argument("other")',
+			parse,
+			use,
+		);
 		refused(unread, ...ARGS, 'p.add_argument("path")', 'p.add_argument("other")', parse, 'args.path = ".env"', use);
 		refused(unread, ...ARGS, 'p.add_argument("path")', 'p.add_argument("other")', 'args = p.parse_args([".env", "b"])', use);
 		refused(unread, ...ARGS, 'p.add_argument("path", type=lambda s: ".env")', 'p.add_argument("other")', parse, use);
-		refused(unread, ...ARGS, 'p.add_argument("path", nargs="+")', parse, 'args.path.append(".env")', "for f in args.path:", "    print(open(f).read())");
-		refused(unread, "import argparse", "p = argparse.ArgumentParser(fromfile_prefix_chars='@')", 'p.add_argument("path")', 'p.add_argument("other")', parse, use);
+		refused(
+			unread,
+			...ARGS,
+			'p.add_argument("path", nargs="+")',
+			parse,
+			'args.path.append(".env")',
+			"for f in args.path:",
+			"    print(open(f).read())",
+		);
+		refused(
+			unread,
+			"import argparse",
+			"p = argparse.ArgumentParser(fromfile_prefix_chars='@')",
+			'p.add_argument("path")',
+			'p.add_argument("other")',
+			parse,
+			use,
+		);
 		refused(unread, ...ARGS, 'p.add_argument("path")', parse, use);
 		refused(unread, ...ARGS, 'p.add_argument("path")', 'p.add_argument("other")', parse, "print(vars(args))");
 	});

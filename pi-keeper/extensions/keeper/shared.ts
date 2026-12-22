@@ -39,7 +39,6 @@ export function patternText(p: Pattern): string {
 	return p.exact ? `${p.tokens.join(" ")} (exact)` : `${p.tokens.join(" ")} *`;
 }
 
-
 /** A project rules file as last read, with the permissions it yields. */
 export interface ProjectState {
 	file: string;

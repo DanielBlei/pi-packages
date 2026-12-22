@@ -1,9 +1,4 @@
-import {
-	type ExtensionContext,
-	parseFrontmatter,
-	getAgentDir,
-	type ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, parseFrontmatter, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { CHILD_PROMPTS, type ChildMode } from "../modes/prompts.ts";
 import { isThinkingLevel } from "../thinking.ts";

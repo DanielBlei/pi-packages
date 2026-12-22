@@ -31,10 +31,12 @@ const context = (extra: Partial<EvalContext> = {}): EvalContext =>
 const decide = (mode: ModeName, command: string, extra: Partial<EvalContext> = {}) =>
 	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, context(extra)).action;
 const runs = (...commands: string[]) => {
-	for (const command of commands) for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command), "allow", `${mode}: ${command}`);
+	for (const command of commands)
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command), "allow", `${mode}: ${command}`);
 };
 const held = (...commands: string[]) => {
-	for (const command of commands) for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command), "allow", `${mode}: ${command}`);
+	for (const command of commands)
+		for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command), "allow", `${mode}: ${command}`);
 };
 const program = (command: string) => expandCommand(command, { cwd, scratch, env: process.env });
 
@@ -54,7 +56,10 @@ test("BLOCK-1: an `if` whose parts may all run", () => {
 		"git status --short && if [ -f a.txt ]; then cat a.txt; fi && ls",
 		"if [ -f a.txt ]; then wc -l < a.txt; fi",
 	);
-	assert.equal(program("if [ -f a ]; then wc a; elif [ -f b ]; then wc b; else ls; fi; pwd").text, "[ -f a ]; wc a; [ -f b ]; wc b; ls; pwd");
+	assert.equal(
+		program("if [ -f a ]; then wc a; elif [ -f b ]; then wc b; else ls; fi; pwd").text,
+		"[ -f a ]; wc a; [ -f b ]; wc b; ls; pwd",
+	);
 	assert.equal(decide("default", "if [ -f a.txt ]; then npm test; fi", { remembered: [["npm", "test"]] }), "allow");
 });
 
@@ -116,7 +121,11 @@ test("BLOCK-2: what a branch sets is not known after it", () => {
 	// deletes are judged on the expanded text alone, so a skipped `cd` must not stand in it as done
 	assert.equal(decide("auto", `if [ -f b ]; then cd ${scratch}; fi; rm -rf *`), "ask");
 	assert.equal(decide("auto", `if [ -f b ]; then pushd ${scratch}; fi; rm -rf *`), "ask");
-	runs("if [ -d src ]; then cd src && cat a.ts; fi", "if [ -f b ]; then ls; else cd src; cat a.ts; fi", "cd src && if [ -f a.ts ]; then cat a.ts; fi");
+	runs(
+		"if [ -d src ]; then cd src && cat a.ts; fi",
+		"if [ -f b ]; then ls; else cd src; cat a.ts; fi",
+		"cd src && if [ -f a.ts ]; then cat a.ts; fi",
+	);
 	// the file on disk is what runs when the branch is skipped
 	writeFileSync(join(scratch, "job.py"), 'open("out.txt", "w").write("x")\n');
 	held(`if [ -f b ]; then\ncat > ${scratch}/job.py <<'EOF'\nprint(1)\nEOF\nfi\npython3 ${scratch}/job.py`);

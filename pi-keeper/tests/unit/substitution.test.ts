@@ -27,21 +27,24 @@ after(() => {
 	rmSync(scratch, { recursive: true, force: true });
 });
 
-const context = (extra: Partial<EvalContext> = {}): EvalContext => ({
-	cwd,
-	scratchDir: scratch,
-	agentDir: `${homedir()}/.pi/agent`,
-	planFile: undefined,
-	remembered: [],
-	...extra,
-} as EvalContext);
+const context = (extra: Partial<EvalContext> = {}): EvalContext =>
+	({
+		cwd,
+		scratchDir: scratch,
+		agentDir: `${homedir()}/.pi/agent`,
+		planFile: undefined,
+		remembered: [],
+		...extra,
+	}) as EvalContext;
 const decide = (mode: ModeName, command: string, extra: Partial<EvalContext> = {}) =>
 	evaluate(MODES[mode].permissions, GLOBAL_RULES, { toolName: "bash", input: { command } }, context(extra)).action;
 const runs = (...commands: string[]) => {
-	for (const command of commands) for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command), "allow", `${mode}: ${command}`);
+	for (const command of commands)
+		for (const mode of ["default", "plan"] as const) assert.equal(decide(mode, command), "allow", `${mode}: ${command}`);
 };
 const held = (...commands: string[]) => {
-	for (const command of commands) for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command), "allow", `${mode}: ${command}`);
+	for (const command of commands)
+		for (const mode of ["default", "plan"] as const) assert.notEqual(decide(mode, command), "allow", `${mode}: ${command}`);
 };
 const textOf = (command: string) => expandCommand(command, { cwd, scratch, env: process.env }).text;
 
@@ -70,9 +73,20 @@ test("SUBST-2: a read-only command whose output is only printed", () => {
 });
 
 test("SUBST-3: the working directory and the repository root are their real paths", () => {
-	runs("cat $(pwd)/notes.txt", 'cat "$(pwd)/notes.txt"', 'cd "$(git rev-parse --show-toplevel)" && ls', 'ls "$(git rev-parse --show-toplevel)/app"', "cd src && ls $(pwd)");
+	runs(
+		"cat $(pwd)/notes.txt",
+		'cat "$(pwd)/notes.txt"',
+		'cd "$(git rev-parse --show-toplevel)" && ls',
+		'ls "$(git rev-parse --show-toplevel)/app"',
+		"cd src && ls $(pwd)",
+	);
 	assert.equal(textOf('cd "$(git rev-parse --show-toplevel)" && ls'), `cd "${repo}" && ls`);
-	held("cat $(pwd)/.env", "cat $(pwd)/../../../../../../../../../etc/hosts", 'cat "$(git rev-parse --show-toplevel)/app/.env"', "cat $(git rev-parse --show-toplevel)/../../../../../../../../etc/hosts");
+	held(
+		"cat $(pwd)/.env",
+		"cat $(pwd)/../../../../../../../../../etc/hosts",
+		'cat "$(git rev-parse --show-toplevel)/app/.env"',
+		"cat $(git rev-parse --show-toplevel)/../../../../../../../../etc/hosts",
+	);
 	// somewhere else the root is another one
 	held("cd ../../elsewhere && cat $(git rev-parse --show-toplevel)/x", 'cd src; ls "$(git rev-parse --show-toplevel)"');
 });
@@ -96,7 +110,7 @@ test("SUBST-4: output that decides what a command acts on still asks", () => {
 		`echo "$(ls)" > ${scratch}/list`,
 		'eval "echo $(date)"',
 		'sh -c "echo $(date)"',
-		'n=$(date); export n',
+		"n=$(date); export n",
 		"PATH=$(pwd) ls",
 		'git log -1 "$(cat notes.txt)"',
 	);
@@ -142,7 +156,13 @@ test("output never becomes part of a script or of its arguments", () => {
 });
 
 test("a move, a name or a comment inside stays inside", () => {
-	held('echo "$(cd ../../elsewhere && ls)"; cat x', 'echo "$(cd src; pwd)"', 'echo "$(f=.env; cat $f)"', 'echo "$(date # )"; cat .env\n)"', "echo '$(date)' | sh");
+	held(
+		'echo "$(cd ../../elsewhere && ls)"; cat x',
+		'echo "$(cd src; pwd)"',
+		'echo "$(f=.env; cat $f)"',
+		'echo "$(date # )"; cat .env\n)"',
+		"echo '$(date)' | sh",
+	);
 });
 
 test("the dialog says what is wrong with the output, not that it can't be read", () => {

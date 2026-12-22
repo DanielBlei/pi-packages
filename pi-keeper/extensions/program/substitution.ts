@@ -125,12 +125,16 @@ function sum(expression: string): string | undefined {
 
 /** The root git prints in `cwd`, when nothing points it at another one. */
 function toplevel({ cwd, env }: ExpandOptions): string | undefined {
-	if (Object.keys(env).some((key) => /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING|DISCOVERY|CONFIG)/.test(key) && env[key] !== undefined)) return undefined;
+	if (Object.keys(env).some((key) => /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING|DISCOVERY|CONFIG)/.test(key) && env[key] !== undefined))
+		return undefined;
 	const root = gitRepoRootOf(cwd);
 	if (root === undefined || !/^[\w@%+=:,./-]+$/.test(root)) return undefined;
 	const git = join(root, ".git");
 	try {
-		if (statSync(git).isDirectory() && (!existsSync(join(git, "HEAD")) || /worktree|bare\s*=\s*true/i.test(readFileSync(join(git, "config"), "utf8"))))
+		if (
+			statSync(git).isDirectory() &&
+			(!existsSync(join(git, "HEAD")) || /worktree|bare\s*=\s*true/i.test(readFileSync(join(git, "config"), "utf8")))
+		)
 			return undefined;
 	} catch {
 		return undefined;
@@ -209,7 +213,8 @@ export function foldSubstitutions(command: string, options: ExpandOptions, depth
 	}
 	// one that stands in no command (a trailing comment)
 	if (placed.length > 0) return undefined;
-	for (const edit of edits.sort((a, b) => b.start - a.start || b.end - a.end)) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+	for (const edit of edits.sort((a, b) => b.start - a.start || b.end - a.end))
+		text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
 	return text;
 }
 
@@ -228,7 +233,8 @@ export function pipedIntoReaders(units: readonly Unit[], k: number): boolean {
 	for (let j = k; units[j]?.sepOp === "|"; j++) {
 		const next = units[j + 1];
 		if (next === undefined || !TEXT_READERS.has(next.words[0]?.cooked ?? "")) return false;
-		if (next.words.some((w) => /^--files0/.test(w.cooked)) || next.redirs.some((r) => r.kind === "out" && r.target?.cooked !== "/dev/null")) return false;
+		if (next.words.some((w) => /^--files0/.test(w.cooked)) || next.redirs.some((r) => r.kind === "out" && r.target?.cooked !== "/dev/null"))
+			return false;
 	}
 	return true;
 }

@@ -1451,7 +1451,9 @@ export const CASES: Case[] = [
 		id: "code-2/python-script-helper-reads",
 		covers: ["CODE-2"],
 		python: true,
-		files: { "{project}/x.py": "def load(p):\n    return open(p).read()\n\ndef main():\n    name = 'notes.txt'\n    print(load(name))\n\nmain()\n" },
+		files: {
+			"{project}/x.py": "def load(p):\n    return open(p).read()\n\ndef main():\n    name = 'notes.txt'\n    print(load(name))\n\nmain()\n",
+		},
 		steps: [bash("python3 x.py")],
 		expect: all("run"),
 	},

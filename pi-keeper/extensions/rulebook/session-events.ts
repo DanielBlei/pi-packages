@@ -9,11 +9,7 @@
  * every reload, so it is read per call).
  */
 
-import type {
-	ExtensionContext,
-	SessionBoundaryDraft,
-	ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, SessionBoundaryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	findRuleMatches,
 	quoteSentence,

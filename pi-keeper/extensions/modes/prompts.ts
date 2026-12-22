@@ -34,4 +34,3 @@ export const CHILD_PROMPTS: Record<ChildMode, string> = {
  * every run; prompt-blocks.ts appends the rtk nudge and the todo path to it.
  */
 export const CONTRACT = loadPrompt("contract.md");
-

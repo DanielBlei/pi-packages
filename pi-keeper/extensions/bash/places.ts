@@ -418,7 +418,8 @@ export function xargsFed(
 			}
 			for (const dir of state.dirs) out.push({ name, words, dir });
 		}
-		if (stages.length === 1) stepDirs(stripPrefixes(stages[0] ?? [], [], false)?.argv ?? [], state, true, before === ";" || before === "\n");
+		if (stages.length === 1)
+			stepDirs(stripPrefixes(stages[0] ?? [], [], false)?.argv ?? [], state, true, before === ";" || before === "\n");
 		stages = [[]];
 	};
 	for (const token of tokens) {
