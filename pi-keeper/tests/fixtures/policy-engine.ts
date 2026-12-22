@@ -982,9 +982,9 @@ export const ENTRIES: Entry[] = [
 		covers: ["UI-3"],
 		command: () => 'x=$(echo src); ls "$x"',
 		expect: {
-			default: x("ask", "fallback", /command substitution/),
-			auto: x("allow", "fallback", /command substitution/),
-			plan: x("ask", "unapprovedBash", /command substitution/),
+			default: x("ask", "fallback", /prints decides what `ls` acts on/),
+			auto: x("allow", "fallback", /prints decides what `ls` acts on/),
+			plan: x("ask", "unapprovedBash", /prints decides what `ls` acts on/),
 		},
 		guard: true,
 		twin: "pos/command-substitution",

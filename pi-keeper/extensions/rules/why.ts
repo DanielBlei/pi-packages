@@ -111,7 +111,7 @@ function whyLines(command: string, ctx: ExpandContext, covered: readonly CoverSo
 }
 
 /** The loop/function and `NAME=…` blockers: they only restate that the command is a loop or an assignment, which the problem already explains. */
-const GENERIC_BLOCKER = /^(uses a shell loop, conditional or function|sets `[^`]*=…`)/;
+const GENERIC_BLOCKER = /^(uses command substitution|uses a shell loop, conditional or function|sets `[^`]*=…`)/;
 
 const UNLISTED_PYTHON = /^`python[\d.]*` isn't on the read-only list$/;
 

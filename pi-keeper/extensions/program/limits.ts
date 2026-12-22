@@ -37,6 +37,7 @@ export const MAX_GLOB_WORDS = 64;
 export const PROBLEMS = {
 	chars: "non-ASCII or control characters are not supported",
 	substitution: "command substitution (`$(` or a backtick) is not supported",
+	output: (name: string) => `what \`$(…)\` prints decides what \`${name}\` acts on, and that is not known before it runs`,
 	heredoc: "`<<` is not supported",
 	dollarQuote: "`$'` and `$\"` quoting is not supported",
 	braceOperator: "`${` with an operator is not supported",

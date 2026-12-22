@@ -50,6 +50,19 @@
   process (a child, an earlier background job, you) can still change the file or
   add a module in between. That is outside an accident guard.
 
+## Command substitution
+
+`$(…)` used to ask always in default and plan. Its commands are now judged like any
+others, and only its output is unknown. These rules are for what may run unasked; auto
+runs unknown commands anyway (UNKNOWN-2), and reads the expanded text to find dangers.
+
+| ID | Rule |
+|---|---|
+| **SUBST-1** | `$((…))` on plain numbers runs. A name in it asks: its value may be an expression that runs a command |
+| **SUBST-2** | A substitution runs when its commands may run and its output is only printed: an argument of `echo` or `printf`, directly or through a variable, piped at most into a reader of text |
+| **SUBST-3** | `$(pwd)` and `$(git rev-parse --show-toplevel)` are judged as the directory they name |
+| **SUBST-4** | Output that decides anything else asks: a file name, an option, a loop's words, a command, or any part of a script or its arguments. A file may name a secret |
+
 ## Alternatives
 
 - **A model call that reads the script.** Its text can instruct the judge, the race

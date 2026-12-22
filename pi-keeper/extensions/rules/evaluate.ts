@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { resolvePath, scratchOf } from "../bash/paths.ts";
+import { hasSubstitution } from "../bash/tokenizer.ts";
 import { commandUnits, type PathContext } from "../bash/scan.ts";
 import { unitsWithDirs } from "../bash/walk.ts";
 import { isCoveredByPrefixes } from "../bash/prefix-grants.ts";
@@ -191,7 +192,8 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 				if (program.changed)
 					hazard = {
 						call: { toolName: call.toolName, input: { ...(call.input as object), command: program.text } },
-						plain: isPlainShell(commandOf(call.input)),
+						// what a substitution did to the typed text is judged there too
+						plain: isPlainShell(commandOf(call.input)) && !hasSubstitution(commandOf(call.input)),
 					};
 			}
 			return hazard;

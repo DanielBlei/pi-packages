@@ -14,6 +14,7 @@
  * must succeed and must split `P` into the same simple commands and words.
  * `cmd < path` (a literal path) is judged as `cat path | cmd`, and a loop over
  * an unquoted glob expands against the cwd when `options.globs` is set.
+ * `$(…)` is taken out first (substitution.ts).
  * An inline python run in one of the forms of python-scan.ts (`python3 -c '<script>'`, `python3 - <<'DELIM'`,
  * `cat <<'DELIM' | python3`), or a run of a script file, is replaced by the effect program of
  * `analyzePythonScript` (`cat -- reads; ls -- lists; touch -- writes`). A `-c` script may follow a pipe, whose
@@ -27,6 +28,7 @@ import { lex, type Lexed, type Unit } from "./lex.ts";
 import { ASSIGN_WORD, DIR_BUILTINS, checkText, hasOwn, leadingAssignments, rawOf, type Cx } from "./render.ts";
 import { checkExpanded, renderSeq, splitDo } from "./glob-loops.ts";
 import { scanPython, type PySegment } from "./python-scan.ts";
+import { checkOutput, checkScripts, foldSubstitutions } from "./substitution.ts";
 import { isConstruct, isFileRun, placePython, withPlaces } from "./python-place.ts";
 
 /** A loop may run python again after a later `cd`: then no directory change is allowed anywhere. The problem, if there is one. */
@@ -42,6 +44,7 @@ function expandStrict(
 	segments: readonly PySegment[],
 	options: ExpandOptions,
 	modules: Set<string>,
+	folded: boolean,
 ): { text: string; problem?: string } {
 	const command = withPlaces(source, segments);
 	for (const key of ["IFS", "BASH_ENV", "ENV"]) {
@@ -76,9 +79,15 @@ function expandStrict(
 	}
 
 	const body = renderSeq(c, 0, units.length, new Map(), { body: false, noCd: false }, "", undefined, false);
+	if (folded) {
+		// before a script is read: its arguments count as known there
+		checkScripts(segments.map((segment) => segment.script + segment.tail));
+		checkOutput(body);
+	}
 	const placed = placePython(body + lexed.trailing, segments, options, modules, moves);
 	try {
 		checkExpanded(c, placed.text, options.scratch);
+		if (folded) checkOutput(placed.text);
 	} catch (error) {
 		// the script that could not be read is what the user is told about
 		throw error instanceof Refusal && placed.problem !== undefined ? new Refusal(placed.problem) : error;
@@ -91,6 +100,17 @@ function expandStrict(
  * text the rules should judge. See the file header.
  */
 export function expandCommand(command: string, options: ExpandOptions): Program {
+	const folded = foldSubstitutions(command, options);
+	if (folded === undefined) return expandConstructs(command, options);
+	const { text, problem, modules } = expandConstructs(folded, options, true);
+	if (problem === undefined) return { text, changed: true, ...(modules === undefined ? {} : { modules }) };
+	// judged as typed, for what is wrong there or else with the output
+	const typed = expandConstructs(command, options);
+	const says = typed.problem === PROBLEMS.substitution || (typed.problem === undefined && /^what `\$|python/.test(problem));
+	return says ? { ...typed, problem } : typed;
+}
+
+function expandConstructs(command: string, options: ExpandOptions, folded = false): Program {
 	let segments: PySegment[] = [];
 	let hasConstruct = false;
 	try {
@@ -101,10 +121,10 @@ export function expandCommand(command: string, options: ExpandOptions): Program 
 		if (error instanceof Refusal) return { text: command, changed: false, problem: error.message };
 		hasConstruct = false;
 	}
-	if (!hasConstruct) return { text: command, changed: false };
+	if (!hasConstruct && !folded) return { text: command, changed: false };
 	try {
 		const modules = new Set<string>();
-		const { text, problem } = expandStrict(command, segments, options, modules);
+		const { text, problem } = expandStrict(command, segments, options, modules, folded);
 		return {
 			text,
 			changed: text !== command,
