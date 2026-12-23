@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_FILE, parseConfig } from "./config.ts";
-import { createFile, ensureStateDir, isObject, stateFile } from "./files.ts";
+import { createFile, ensureStateDir, isObject, stateFile, writeFileAtomic } from "./files.ts";
 import { OLD_PROJECT_RULE_DIR } from "./paths.ts";
 import { RULE_FILE } from "./rulebook.ts";
 import { TRUST_FILE } from "./trust.ts";
@@ -53,7 +53,34 @@ const sources = (agentDir: string): Source[] => [
 	},
 ];
 
-/** Run the import if it has not run yet. Returns one line per thing that could not be copied. Never throws. */
+interface Marker {
+	readonly from: "pi-keeper";
+	readonly at: string;
+	/** What could not be copied and the user has not been told yet. */
+	readonly problems?: readonly string[];
+}
+
+/** The user has seen what could not be copied: a session without a UI cannot show it, so it waits in the marker. Never throws. */
+export function importProblemsShown(agentDir: string): void {
+	const marker = stateFile(agentDir, IMPORT_MARKER);
+	try {
+		const { problems: _shown, ...rest } = JSON.parse(readFileSync(marker, "utf8")) as Marker;
+		writeFileAtomic(marker, `${JSON.stringify(rest)}\n`);
+	} catch {
+		/* no marker: the import runs again and tells again */
+	}
+}
+
+function waitingProblems(marker: string): string[] {
+	try {
+		const { problems } = JSON.parse(readFileSync(marker, "utf8")) as Partial<Marker>;
+		return Array.isArray(problems) ? problems.filter((line) => typeof line === "string") : [];
+	} catch {
+		return []; // a damaged marker still says that the import ran
+	}
+}
+
+/** Run the import if it has not run yet. Returns one line per thing that could not be copied and was not shown yet. Never throws. */
 export function importFromKeeper(agentDir: string): string[] {
 	const problems: string[] = [];
 	const failed = (file: string, error: unknown): void => {
@@ -61,7 +88,9 @@ export function importFromKeeper(agentDir: string): string[] {
 	};
 	const marker = stateFile(agentDir, IMPORT_MARKER);
 	try {
-		if (existsSync(marker)) return problems;
+		if (existsSync(marker)) {
+			return waitingProblems(marker);
+		}
 		ensureStateDir(agentDir);
 	} catch (error) {
 		failed(marker, error);
@@ -78,7 +107,8 @@ export function importFromKeeper(agentDir: string): string[] {
 		}
 	}
 	try {
-		createFile(marker, `${JSON.stringify({ from: "pi-keeper", at: new Date().toISOString() })}\n`);
+		const done: Marker = { from: "pi-keeper", at: new Date().toISOString(), ...(problems.length > 0 ? { problems } : {}) };
+		createFile(marker, `${JSON.stringify(done)}\n`);
 	} catch (error) {
 		failed(marker, error);
 	}

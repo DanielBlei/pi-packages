@@ -162,7 +162,7 @@ export function lexLine(command: string): LineToken[] | null {
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /** Words that can stand before a command without running it differently. */
-const LEADING_WORDS = new Set(["{", "!", "if", "then", "else", "elif", "do", "while", "until", "exec", "builtin", "noglob"]);
+const LEADING_WORDS = new Set(["{", "if", "then", "else", "elif", "do", "while", "until", "exec", "builtin", "noglob"]);
 
 /** Launchers, with their options that take the next word as a value. */
 const LAUNCHERS: Readonly<Record<string, readonly string[]>> = {

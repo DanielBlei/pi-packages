@@ -28,14 +28,33 @@ function queue(): Queue {
 	return found.tail instanceof Promise && typeof found.queued === "number" ? (found as Queue) : privateQueue;
 }
 
-/** Ends of the dialogs this copy has open. */
-const open = new Set<() => void>();
+/** Whose dialog it is. Each session of a process has its own session manager, and two sessions can share this module. */
+export interface DialogOwner {
+	readonly sessionManager: object;
+}
 
-/** Runs fn once every earlier dialog has closed; undefined without running it when `signal` aborts first. */
-export function withDialogLock<T>(fn: () => Promise<T>): Promise<T>;
-export function withDialogLock<T>(fn: () => Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined>;
-export async function withDialogLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+interface SessionDialogs {
+	/** Ends of the dialogs that are open. */
+	readonly open: Set<() => void>;
+	/** Aborts when the session ends, for the dialogs still in line. */
+	readonly closed: AbortController;
+}
+const sessions = new WeakMap<object, SessionDialogs>();
+
+function dialogsOf(owner: DialogOwner): SessionDialogs {
+	let dialogs = sessions.get(owner.sessionManager);
+	if (dialogs === undefined) {
+		dialogs = { open: new Set(), closed: new AbortController() };
+		sessions.set(owner.sessionManager, dialogs);
+	}
+	return dialogs;
+}
+
+/** Runs fn once every earlier dialog has closed; undefined without running it when `signal` aborts or the session ends first. */
+export async function withDialogLock<T>(owner: DialogOwner, fn: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
 	if (signal?.aborted) return undefined;
+	const { open, closed } = dialogsOf(owner);
+	const gaveUp = signal === undefined ? closed.signal : AbortSignal.any([signal, closed.signal]);
 	const line = queue();
 	const previous = line.tail;
 	const free = line.queued === 0;
@@ -62,15 +81,15 @@ export async function withDialogLock<T>(fn: () => Promise<T>, signal?: AbortSign
 				previous.then(() => true),
 				new Promise<false>((resolve) => {
 					onAbort = () => resolve(false);
-					signal?.addEventListener("abort", onAbort, { once: true });
+					gaveUp.addEventListener("abort", onAbort, { once: true });
 				}),
 			]);
-			if (!turn || signal?.aborted) return undefined;
+			if (!turn || gaveUp.aborted) return undefined;
 		}
 		open.add(end);
 		return await fn();
 	} finally {
-		if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
+		if (onAbort !== undefined) gaveUp.removeEventListener("abort", onAbort);
 		end();
 	}
 }
@@ -81,10 +100,14 @@ export function isDialogLocked(): boolean {
 }
 
 /**
- * Give up the turn of every dialog this copy has open. For a main session's `session_shutdown`: pi drops the dialogs
- * that are open then and never settles them, and one of those would block every later dialog of the process. Not for
- * a subagent child, which can share this module with its parent.
+ * For `session_shutdown`: pi drops the dialogs that are open then and never settles them, and one of those, or one
+ * still in line that opens later, would block every later dialog of the process. Other sessions keep theirs.
  */
-export function releaseOpenDialogs(): void {
-	for (const end of [...open]) end();
+export function endDialogs(owner: DialogOwner): void {
+	const dialogs = sessions.get(owner.sessionManager);
+	if (dialogs === undefined) return;
+	// a reload keeps the session manager: its next dialogs start fresh
+	sessions.delete(owner.sessionManager);
+	dialogs.closed.abort();
+	for (const end of [...dialogs.open]) end();
 }

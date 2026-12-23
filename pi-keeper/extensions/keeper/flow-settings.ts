@@ -117,6 +117,7 @@ export function createFlowSettings({
 		const LATER = "Not now";
 		const NEVER = "Don't ask again";
 		const picked = await withDialogLock(
+			ctx,
 			() =>
 				ctx.ui.select(
 					`pi-cc-extensions hides pi-keeper's plan approval\npi-cc-extensions restyles tool rows, so the plan in plan mode's approval dialog is not shown. Adding exit_plan_mode to excludeRenderers in ${path} fixes it.`,

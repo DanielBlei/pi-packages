@@ -129,7 +129,7 @@ export function createRemoteAsks({
 		return {
 			dialog: (title, preview, options, escLabel, recheck) =>
 				permissionDialog(ctx, title, preview, options, escLabel, undefined, (data) => runModeShortcut(data, ctx), recheck),
-			input: (title) => withDialogLock(() => ctx.ui.input(title, undefined, { signal: ctx.signal }), ctx.signal),
+			input: (title) => withDialogLock(ctx, () => ctx.ui.input(title, undefined, { signal: ctx.signal }), ctx.signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
 	}
@@ -171,7 +171,7 @@ export function createRemoteAsks({
 			async input(request) {
 				attention(ctx, "pi: permission needed");
 				const signal = request.signal ?? ctx.signal;
-				return whileWaiting(ctx, () => withDialogLock(() => ctx.ui.input(request.title, undefined, { signal }), signal));
+				return whileWaiting(ctx, () => withDialogLock(ctx, () => ctx.ui.input(request.title, undefined, { signal }), signal));
 			},
 			notify: (message, type) => ctx.ui.notify(message, type ?? "info"),
 			sessionRules: () => ownGrants(ctx.cwd),
@@ -293,7 +293,7 @@ export function createRemoteAsks({
 					(data) => runModeShortcut(data, ctx),
 					recheck,
 				),
-			input: (title) => withDialogLock(() => ctx.ui.input(`${prefix} ${title}`, undefined, { signal }), signal),
+			input: (title) => withDialogLock(ctx, () => ctx.ui.input(`${prefix} ${title}`, undefined, { signal }), signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
 		const subject = remoteSubject(request, bgChildMode(request), { ui, signal, receivedAt });

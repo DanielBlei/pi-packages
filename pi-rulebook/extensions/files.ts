@@ -39,19 +39,39 @@ export function writeFileAtomic(file: string, text: string, mode = 0o600, verify
 	}
 }
 
-/** Write a file that must not exist yet, 0600: false when it does. It appears with all its text or not at all. */
-export function createFile(file: string, text: string): boolean {
+const exists = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "EEXIST";
+
+/**
+ * Write a file that must not exist yet, 0600: false when it does. It appears with all its text or not at all,
+ * except on a disk without hard links (exFAT, some network mounts), where it is written in place.
+ */
+export function createFile(file: string, text: string, link: typeof linkSync = linkSync): boolean {
 	const tmp = `${file}.${randomBytes(8).toString("hex")}.new`;
 	writeFileAtomic(tmp, text);
 	try {
-		linkSync(tmp, file);
+		link(tmp, file);
 		return true;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-		throw error;
+		if (exists(error)) return false;
 	} finally {
 		rmSync(tmp, { force: true });
 	}
+	let fd: number;
+	try {
+		fd = openSync(file, "wx", 0o600);
+	} catch (error) {
+		if (exists(error)) return false;
+		throw error;
+	}
+	try {
+		writeSync(fd, text);
+	} catch (error) {
+		rmSync(file, { force: true });
+		throw error;
+	} finally {
+		closeSync(fd);
+	}
+	return true;
 }
 
 export const stateDir = (agentDir: string): string => join(agentDir, "pi-rulebook");

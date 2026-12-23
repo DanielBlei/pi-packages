@@ -2,6 +2,8 @@
 
 import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
+import { findProjectRoot } from "../project-rules/files.ts";
+import { reviewPages } from "./review-pages.ts";
 import { trustedHash, recordTrust } from "../project-rules/trust.ts";
 import { type LoadedRulebook, loadRulebook } from "../rulebook/rulebook.ts";
 import { judgeWarnings } from "../rulebook/verdict.ts";
@@ -63,19 +65,27 @@ export function createRulebookReview({ off, rulebookState, whileWaiting, judgeMo
 			ctx.ui.notify(sanitizeForTerminal(`pi-keeper: rulebook judge:\n${judge.join("\n")}`), "warning");
 		}
 		if (book.untrusted.length === 0 || rulebookState.reviewKey === key || rulebookState.ignoredKey === key || !ctx.hasUI) return;
-		const shown = book.untrusted.slice(0, 8).map((entry) => `  ${basename(entry.file)}`);
-		if (book.untrusted.length > shown.length) shown.push(`  …and ${book.untrusted.length - shown.length} more`);
 		attention(ctx, "pi: rules need review");
+		const what = book.untrusted.length === 1 ? "a rulebook rule" : `${book.untrusted.length} rulebook rules`;
 		const choice = await whileWaiting(ctx, () =>
 			withDialogLock(
-				() =>
-					ctx.ui.select(
-						sanitizeForTerminal(
-							`Load ${book.untrusted.length === 1 ? "a rulebook rule" : `${book.untrusted.length} rulebook rules`} from this project?\n(A project file can change how the model works. Nothing here was written by pi-keeper, or it changed since you last said yes.)\n\n${shown.join("\n")}`,
-						),
-						[LOAD_RULES, IGNORE_RULES],
-						ctx.signal === undefined ? undefined : { signal: ctx.signal },
-					),
+				ctx,
+				async () => {
+					const pages = reviewPages(book.untrusted, findProjectRoot(ctx.cwd));
+					for (const [at, page] of pages.entries()) {
+						const last = at === pages.length - 1;
+						const next = `Next page (${at + 2} of ${pages.length})`;
+						const picked = await ctx.ui.select(
+							sanitizeForTerminal(
+								`Load ${what} from this project?${pages.length > 1 ? ` Page ${at + 1} of ${pages.length}` : ""}\n(A project file can change how the model works. Nothing here was written by pi-keeper, or it changed since you last said yes.)\n\n${page}`,
+							),
+							[last ? LOAD_RULES : next, IGNORE_RULES],
+							ctx.signal === undefined ? undefined : { signal: ctx.signal },
+						);
+						if (last || picked !== next) return picked;
+					}
+					return undefined;
+				},
 				ctx.signal,
 			),
 		);

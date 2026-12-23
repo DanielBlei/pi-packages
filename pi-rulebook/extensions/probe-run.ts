@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getPackageDir } from "@earendil-works/pi-coding-agent";
 import type { ProbeResult } from "./probe.ts";
@@ -37,6 +37,9 @@ function jitiRegister(): string | undefined {
 /** The bounded probe's answer: the comparison, or why there is none. */
 export type BoundedProbe = { readonly result: ProbeResult } | { readonly skipped: "timeout" | "failed" };
 
+/** A compiled pi (Bun, SEA) is its own `execPath`: started with a script, it would run pi with our stdin as the prompt. */
+export const isNode = (execPath: string): boolean => /^node/i.test(basename(execPath));
+
 /**
  * `probeRule` in a child process with a deadline (RB-25): the condition in a
  * proposed rule file is the model's, not the user's, so a pattern that
@@ -52,11 +55,13 @@ export function boundedProbe(
 	newText: string,
 	answers: readonly string[],
 	deadline = PROBE_DEADLINE_MS,
+	runtime = process.execPath,
 ): BoundedProbe {
+	if (!isNode(runtime)) return { skipped: "failed" };
 	try {
 		const register = jitiRegister();
 		const child = join(HERE, "probe-child.ts");
-		const run = spawnSync(process.execPath, register === undefined ? [child] : ["--import", register, child], {
+		const run = spawnSync(runtime, register === undefined ? [child] : ["--import", register, child], {
 			input: JSON.stringify({ file, kind, oldText, newText, answers }),
 			timeout: deadline,
 			killSignal: "SIGKILL",

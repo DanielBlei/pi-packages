@@ -84,7 +84,7 @@ export function registerAskApprovalTool({
 					clearTimeout(timer);
 				}
 			},
-			input: (title) => withDialogLock(() => ctx.ui.input(title, undefined, { signal }), signal),
+			input: (title) => withDialogLock(ctx, () => ctx.ui.input(title, undefined, { signal }), signal),
 			notify: (message, type) => ctx.ui.notify(message, type),
 		};
 		let note: string | undefined;

@@ -82,7 +82,7 @@ import { registerShortcuts } from "./keeper/shortcuts.ts";
 import { dialogCheck, registerRuleProbe } from "./rulebook/probe-events.ts";
 import { notifyRuleFiles } from "./rule-files-notice.ts";
 import { rulebookElsewhere } from "./rulebook-owner.ts";
-import { releaseOpenDialogs } from "./dialog-lock.ts";
+import { type DialogOwner, endDialogs } from "./dialog-lock.ts";
 import { registerRulebookEvents } from "./rulebook/session-events.ts";
 import { registerSessionEvents } from "./keeper/session-events.ts";
 import { registerCallEvents } from "./keeper/call-events.ts";
@@ -206,6 +206,7 @@ export default function keeperExtension(
 	let elsewhere = false;
 	const rulesOff = (): boolean => childMode !== undefined || elsewhere;
 	pi.on("session_start", (_event, ctx) => {
+		dialogs = { sessionManager: ctx.sessionManager };
 		elsewhere = rulebookElsewhere(pi);
 		if (elsewhere) return;
 		registerRulesCommand({
@@ -219,9 +220,10 @@ export default function keeperExtension(
 		if (childMode === undefined) notifyRuleFiles(ctx, getAgentDir());
 	});
 	pi.on("resources_discover", () => (rulesOff() ? undefined : { promptPaths: [NEW_RULE_TEMPLATE] }));
+	/** Kept from the start: a host can discard the session before it shuts down, and its context throws from then on. */
+	let dialogs: DialogOwner | undefined;
 	pi.on("session_shutdown", () => {
-		// a child can share this process with its parent, whose dialogs are not its own to end
-		if (childMode === undefined) releaseOpenDialogs();
+		if (dialogs !== undefined) endDialogs(dialogs);
 	});
 
 	const scratchState: ScratchState = {

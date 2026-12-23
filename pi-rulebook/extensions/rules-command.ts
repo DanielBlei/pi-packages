@@ -44,7 +44,7 @@ export function registerRulesCommand({ pi, session, cwd, readRules }: RulesComma
 			const book = readRules({ cwd });
 			const items = [...book.rules, ...book.disabled]
 				.filter((rule) => rule.name.toLowerCase().startsWith(wanted))
-				.map((rule) => ({ value: rule.name, label: rule.name, description: rule.description }));
+				.map((rule) => ({ value: rule.name, label: sanitizeForTerminal(rule.name), description: sanitizeForTerminal(rule.description) }));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
@@ -132,6 +132,7 @@ export function registerRulesCommand({ pi, session, cwd, readRules }: RulesComma
 				if (pick.kind === "new") {
 					const words = (
 						await withDialogLock(
+							ctx,
 							() =>
 								ctx.ui.input(
 									"New rule: what must the model not say or do?",

@@ -1,6 +1,6 @@
 /**
  * pi-keeper and pi-rulebook together on the real pi: one engine at any time, no repeated correction, and no rule
- * that stops without a word (pi-rulebook/docs/adr/0003-beside-pi-keeper.md, pi-keeper/docs/adr/0010-rulebook.md).
+ * that stops without a word (pi-rulebook/docs/adr/0003-beside-pi-keeper.md; MOVE-1 to MOVE-7 in pi-keeper/docs/adr/0010-rulebook.md).
  */
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -167,6 +167,14 @@ test("a pi started from a child's shell, pi -p, and a second main session all ke
 	assert.deepEqual([await claim(first), await claim(second)], [1, 1]);
 });
 
+test("a script that disposes each session, with no shutdown event, keeps its rules in every one", async () => {
+	for (let task = 0; task < 3; task++) {
+		const pi = await open(withRule(), { load: [RULEBOOK], mode: "print" });
+		assert.equal(await claim(pi), 1, `session ${task + 1}`);
+		pi.session.dispose();
+	}
+});
+
 test("/new, /resume and /fork keep the rules running", async () => {
 	for (const load of [[KEEPER], [KEEPER, RULEBOOK]]) {
 		const pi = await open(withRule(), { load });
@@ -219,6 +227,7 @@ test("another extension's continuation survives a fire that asks for none, in bo
 test("a dialog left open at /reload does not block the next permission prompt", async () => {
 	const pi = await open(withRule(), { load: [KEEPER, RULEBOOK] });
 	void pi.session.prompt("/rules");
+	void pi.session.prompt("/keeper"); // waits in line, and must not open later
 	while (pi.dialogs.length === 0) await new Promise((resolve) => setImmediate(resolve));
 	await pi.reload();
 	const run = pi.say(fauxToolCall("bash", { command: "touch /somewhere/else" }));

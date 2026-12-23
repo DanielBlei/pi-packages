@@ -67,6 +67,7 @@ export function createProjectReview({ pi, projectRulesState, whileWaiting }: Pro
 		attention(ctx, "pi: rules need review");
 		const choice = await whileWaiting(ctx, () =>
 			withDialogLock(
+				ctx,
 				() =>
 					ctx.ui.select(
 						sanitizeForTerminal(

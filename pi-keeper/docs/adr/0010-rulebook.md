@@ -114,12 +114,17 @@ that you did not run it.
 
 The rulebook decides nothing about permissions, so it moved to `pi-rulebook`. Until 0.4.0 both packages have one, and exactly one runs:
 
-- At `session_start`, before any dialog or command, pi-keeper asks who runs the rules (`rulebook-owner.ts`): one synchronous event that stores nothing, so the answer is right in every load order and after `/reload`. When pi-rulebook answers, everything in this record is off here: fires, records, the review, the regex check, `/rules` and `/new-rule`.
-- `/rules` is registered after the question. An older pi-keeper has it before, which is how pi-rulebook knows that one cannot stand down.
-- `/new-rule` is offered through `resources_discover`, not in `package.json`: a template listed there cannot be withdrawn.
-- Without an answer the rulebook runs as before. A user who has rules gets one notice per session with the install command (`rule-files-notice.ts`). It counts files and compiles nothing, because a project's rules may not have been reviewed.
-- Session entries of either package count, so a change of package does not repeat a correction.
-- The dialog lock is one file, copied into both packages, with its queue on `globalThis`.
+| ID | Rule |
+|---|---|
+| **MOVE-1** | At `session_start`, before any dialog or command, pi-keeper asks once who runs the rules (`rulebook-owner.ts`): one synchronous event that stores nothing, so the answer is right in every load order and after `/reload`. |
+| **MOVE-2** | When pi-rulebook answers, everything in this record is off here: fires, records, the review, the regex check, `/rules` and `/new-rule`. |
+| **MOVE-3** | `/rules` is registered only after the question. An older pi-keeper has it before, which is how pi-rulebook knows that one cannot stand down. |
+| **MOVE-4** | `/new-rule` is offered through `resources_discover`, not in `package.json`: a template listed there cannot be withdrawn. |
+| **MOVE-5** | Without an answer the rulebook runs as before. A user who has rules gets one notice per session with the install command, as a warning: `/reload` replaces an info notice. It counts files and compiles nothing, because a project's rules may not have been reviewed. |
+| **MOVE-6** | Session entries of either package count, so a change of package does not repeat a correction. |
+| **MOVE-7** | The dialog lock is one file, copied into both packages, with its queue on `globalThis`. At `session_shutdown` a session ends its own dialogs, open and waiting, and no others. |
+
+Until 0.4.0 a bug that both packages have is fixed in both. The review of project rules shows their whole text, as in pi-rulebook (TRUST-5 there).
 
 The check of a proposed rule in the approval dialog (RB-26) exists only while pi-keeper runs the rules; pi-rulebook checks right after the write.
 

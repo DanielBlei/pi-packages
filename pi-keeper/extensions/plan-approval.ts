@@ -222,7 +222,7 @@ export interface PlanSelectorOptions {
 export async function selectPlanAction(ctx: ExtensionContext, selector: PlanSelectorOptions): Promise<PlanChoice> {
 	// one dialog at a time (dialog-lock.ts); aborted while waiting for the slot = aborted
 	const open = async (): Promise<PlanChoice> => (selector.recheck?.() === false ? { kind: "abort" } : openPlanSelector(ctx, selector));
-	return (await withDialogLock(open, selector.signal)) ?? { kind: "abort" };
+	return (await withDialogLock(ctx, open, selector.signal)) ?? { kind: "abort" };
 }
 
 async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOptions): Promise<PlanChoice> {

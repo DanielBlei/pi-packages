@@ -274,7 +274,7 @@ export async function openRulePanel(
 		recordTrust: (file, hash) => recordTrust(agentDir, file, hash),
 	};
 	const models = (): SelectItem[] => modelChoices(ctx.modelRegistry.getAvailable(), rule, deps.settingsState.config);
-	await withDialogLock(() =>
+	await withDialogLock(ctx, () =>
 		settingsPanel(
 			ctx,
 			sanitizeForTerminal(

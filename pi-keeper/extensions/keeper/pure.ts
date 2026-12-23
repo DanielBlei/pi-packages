@@ -21,7 +21,7 @@ export function attention(ctx: ExtensionContext, label: AttentionLabel): void {
 /** A dialog the user asked for (a command): taken in turn, after any approval already on screen, which it would otherwise replace. */
 export function userDialog<T>(ctx: ExtensionContext, open: () => Promise<T>): Promise<T | undefined> {
 	if (isDialogLocked()) ctx.ui.notify("An approval is waiting; this opens after it.", "info");
-	return withDialogLock(open, ctx.signal);
+	return withDialogLock(ctx, open, ctx.signal);
 }
 
 /** A child's dialogs, relayed to the parent's UI. Every call fails closed: a relay error is an unanswered dialog (reject), notifications are dropped. */

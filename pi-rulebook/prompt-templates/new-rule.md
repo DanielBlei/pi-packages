@@ -30,8 +30,8 @@ that you did not run it.
 How to write it well:
 1. Write `intent` first: what the rule is for and when it does not apply ("a small change needs no proof").
 2. `condition` is one JavaScript regex, matched against the end of the answer's text blocks (not thinking, not tool arguments). A leading `(?i)` makes it case-insensitive. Use `\b` at both ends. Aim at the claim, not the topic.
-3. Put negations and other exceptions in `except`, a regex tested only on the sentence that matched, instead of lookbehinds in `condition`.
-4. If a command proves the claim (a test run proves "tests pass"), add `unless-ran:` with a regex for that command, matched from the start of the command: the rule then stays quiet when it succeeded after the last edit.
+3. Put negations and other exceptions in `except`, a regex tested only on the sentence that matched, instead of lookbehinds in `condition`. Write contractions as `\w+n['’]t` (can't, won't, isn't): `\bn't\b` never matches.
+4. If a command proves the claim (a test run proves "tests pass"), add `unless-ran:` with a regex for that command, matched from the start of the command: the rule then stays quiet when it succeeded after the last edit. Say in the body to run it on its own: a pipe or a trailing `; echo $?` hides its exit code, and it does not count.
 5. Add at least two `fires:` lines (sentences that must fire) and two `quiet:` lines (sentences that must not). pi-rulebook checks them every time it loads the rule and skips a rule that breaks them.
 6. If my request says "from-last", take the sentence from your previous answer that this rule is about and make it the first `fires:` line, word for word.
 7. The body says what to do instead, in one or two short sentences. A forgiving body ("if you did run it, quote the line") is better than a stern one.

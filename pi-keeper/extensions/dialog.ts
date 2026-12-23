@@ -143,16 +143,20 @@ export function permissionDialog(
 	recheck?: () => boolean,
 ): Promise<string | undefined> {
 	// the one choke point of every permission select, the parent's own and a child's relayed ask
-	return withDialogLock(async () => {
-		if (recheck !== undefined) {
-			// Yield one macrotask first: the dialog that held the lock just before may still be on its way
-			// to recording its answer (a grant is written after its promise settles, a few microtasks later),
-			// and the recheck must see that grant.
-			await new Promise((resolve) => setImmediate(resolve));
-			if (recheck() === true) return ALLOW_ONCE;
-		}
-		return openPermissionDialog(ctx, title, preview, options, escLabel, signalOverride, onModeShortcut);
-	}, signalOverride ?? ctx.signal);
+	return withDialogLock(
+		ctx,
+		async () => {
+			if (recheck !== undefined) {
+				// Yield one macrotask first: the dialog that held the lock just before may still be on its way
+				// to recording its answer (a grant is written after its promise settles, a few microtasks later),
+				// and the recheck must see that grant.
+				await new Promise((resolve) => setImmediate(resolve));
+				if (recheck() === true) return ALLOW_ONCE;
+			}
+			return openPermissionDialog(ctx, title, preview, options, escLabel, signalOverride, onModeShortcut);
+		},
+		signalOverride ?? ctx.signal,
+	);
 }
 
 async function openPermissionDialog(

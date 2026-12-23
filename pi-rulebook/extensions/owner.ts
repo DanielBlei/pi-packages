@@ -14,11 +14,16 @@ const MAIN_SESSIONS = Symbol.for("pi-rulebook.owners.v1");
 /** `main` runs the rules; `child` is a subagent; `yields` leaves them to an old pi-keeper. */
 export type Role = "main" | "child" | "yields";
 
-function mainSessions(): Set<unknown> {
+interface MainSession {
+	/** False once pi has discarded the session. The SDK's `dispose()` does that without a `session_shutdown`. */
+	alive(): boolean;
+}
+
+function mainSessions(): Set<MainSession> {
 	const root = globalThis as Record<symbol, unknown>;
 	const found = root[MAIN_SESSIONS];
-	if (found instanceof Set) return found;
-	const created = new Set<unknown>();
+	if (found instanceof Set) return found as Set<MainSession>;
+	const created = new Set<MainSession>();
 	root[MAIN_SESSIONS] = created;
 	return created;
 }
@@ -48,13 +53,13 @@ export function isChild(
 export interface Owner {
 	/** Decided once, at the first call. */
 	role(ctx: ExtensionContext): Role;
-	/** Leave the main sessions; returns whether this was one. */
-	leave(): boolean;
+	/** Leave the main sessions. */
+	leave(): void;
 }
 
 /** Call it in the extension's factory: pi-keeper can ask before this extension's `session_start`. */
 export function createOwner(pi: ExtensionAPI): Owner {
-	const self = Symbol("session");
+	let self: MainSession | undefined;
 	let role: Role | undefined;
 	pi.events.on(PRESENCE, (question) => {
 		if (typeof question !== "object" || question === null) return;
@@ -64,14 +69,26 @@ export function createOwner(pi: ExtensionAPI): Owner {
 		role(ctx) {
 			if (role === undefined) {
 				const sessions = mainSessions();
+				for (const session of sessions) if (!session.alive()) sessions.delete(session);
 				if (isChild(ctx, sessions.size)) role = "child";
 				else {
+					self = {
+						alive: () => {
+							try {
+								return ctx.sessionManager !== undefined;
+							} catch {
+								return false;
+							}
+						},
+					};
 					sessions.add(self);
 					role = oldKeeperLoaded(pi) ? "yields" : "main";
 				}
 			}
 			return role;
 		},
-		leave: () => mainSessions().delete(self),
+		leave() {
+			if (self !== undefined) mainSessions().delete(self);
+		},
 	};
 }

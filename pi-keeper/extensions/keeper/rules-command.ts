@@ -47,7 +47,7 @@ export function registerRulesCommand({ pi, childMode, rulebookState, settingsSta
 			const book = childMode === undefined ? syncRulebook({ cwd: publicationState.cwd ?? process.cwd() }) : undefined;
 			const items = [...(book?.rules ?? []), ...(book?.disabled ?? [])]
 				.filter((rule) => rule.name.toLowerCase().startsWith(wanted))
-				.map((rule) => ({ value: rule.name, label: rule.name, description: rule.description }));
+				.map((rule) => ({ value: rule.name, label: sanitizeForTerminal(rule.name), description: sanitizeForTerminal(rule.description) }));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {

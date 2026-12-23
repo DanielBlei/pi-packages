@@ -60,6 +60,7 @@ async function open(
 	let component: Component | undefined;
 	const ctx = {
 		mode: "tui",
+		sessionManager: {},
 		ui: {
 			custom: (factory: (...args: unknown[]) => Component) =>
 				new Promise((resolve) => {
@@ -345,7 +346,11 @@ test("an abort resolves the selector, and an already-aborted signal never mounts
 	assert.deepEqual(await result, { kind: "abort" });
 
 	let mounted = false;
-	const ctx = { mode: "tui", ui: { custom: () => ((mounted = true), Promise.resolve({ kind: "reject" })) } } as unknown as ExtensionContext;
+	const ctx = {
+		mode: "tui",
+		sessionManager: {},
+		ui: { custom: () => ((mounted = true), Promise.resolve({ kind: "reject" })) },
+	} as unknown as ExtensionContext;
 	assert.deepEqual(await selectPlanAction(ctx, { options: OPTIONS, signal: AbortSignal.abort() }), { kind: "abort" });
 	assert.equal(mounted, false);
 });
@@ -355,6 +360,7 @@ test("outside the TUI: a select, then an input for the feedback", async () => {
 	const make = (picked: string | undefined, typed: string | undefined) =>
 		({
 			mode: "rpc",
+			sessionManager: {},
 			ui: {
 				select: async (_title: string, options: string[]) => (calls.push(`select ${options.length}`), picked),
 				input: async () => (calls.push("input"), typed),

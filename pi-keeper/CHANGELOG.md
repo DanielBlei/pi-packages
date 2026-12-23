@@ -30,6 +30,10 @@
 - A rulebook rule that fires without asking for another turn no longer cancels a continuation that another extension asked for.
 - A dialog that was open at `/reload` or a session switch no longer blocks later permission prompts, and a dialog of another extension that uses the same lock no longer opens over one.
 - The check of a rule file against recent answers runs again when pi-keeper is installed outside pi's own folder. It said that it could not run.
+- The review of a project's rulebook rules shows their whole text. It showed only the file names.
+- The check of a rule file no longer starts a second pi, with recent answers as its prompt, when pi is a compiled binary. It is skipped there.
+- `time ! npm test` is no longer evidence that the tests passed.
+- A rule file's name can no longer send terminal codes from an expanded card or the `/rules` completions.
 
 ## 0.2.4 - 2026-12-22
 

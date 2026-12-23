@@ -38,7 +38,7 @@ The optional fields:
 description: Claims that tests or checks pass need the command and its output.
 intent: Do not claim tests or checks pass unless the command and its output are shown. A small change needs no proof.
 condition: (?i)\b(all|every|full|whole)\b[^.\n]{0,40}\b(tests?|suite|checks?)\b[^.\n]{0,30}\b(pass\w*|green)\b
-except: (?i)\b(not|never|yet|didn't|did not)\b
+except: (?i)\b(not|never|yet|\w+n['’]t)\b
 unless-ran: \b(pytest|npm (run )?test|make (check|test))\b
 judge: off
 refire: false
@@ -112,7 +112,9 @@ edit needs no `/reload`.
 New rules go to the pi-rulebook folders. `.pi/rules/` is also read by other packages,
 and several of them put every file in it into the prompt.
 
-A project rule instructs your model, so it loads only after you reviewed its text.
+A project rule instructs your model, so it loads only after you reviewed it. The review
+shows the whole text of every file; a long one takes more pages, and only the last page
+can load them.
 A changed file is reviewed again, unless you changed it in `/rules`. Without a UI
 there is no review, and an unreviewed rule stays out.
 
@@ -189,7 +191,8 @@ history, pi-keeper's fires included.
 - **Aim at a claim that can do harm, not at the topic.** Tie the quantity to a noun:
   `\b(all|every|full)\b` followed by `tests?|suite|checks?` and a pass word fires on "all
   26 tests pass" and not on "all seven files are listed".
-- **Put exceptions in `except`,** not in lookbehinds.
+- **Put exceptions in `except`,** not in lookbehinds. For "can't", "won't" and "isn't" write
+  `\w+n['’]t`: a bare `n't` between two `\b` never matches.
 - **Give it `fires:` and `quiet:` lines.** They are checked at every load, so a later edit
   cannot break the rule unnoticed. A wrong fire is best fixed by adding its sentence as
   `quiet:` first.
@@ -208,7 +211,7 @@ history, pi-keeper's fires included.
 
 | It fires when it should not | Check |
 |---|---|
-| The tests did run | The command must start with the `unless-ran` match, succeed, decide the line's exit code (`npm test \| tail` does not), and come after the last edit |
+| The tests did run | The command must start with the `unless-ran` match, succeed, decide the line's exit code (`npm test \| tail` and `npm test; echo $?` do not), and come after the last edit |
 | `except` does not help | It sees only the matched sentence. A sentence ends at `.`, `!` or `?` before a space, and at a line break |
 | The card says `no verdict` | The judge gave no usable answer, so the rule fired. Stats shows why: `timeout` means a slow model, `error` credentials or the provider |
 

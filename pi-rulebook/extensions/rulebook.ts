@@ -137,7 +137,7 @@ export interface LoadedRulebook {
 	/** One line per skipped file. */
 	readonly problems: readonly RulebookProblem[];
 	/** Project files whose content the user has not reviewed yet (trust gate). */
-	readonly untrusted: readonly { readonly file: string; readonly hash: string }[];
+	readonly untrusted: readonly { readonly file: string; readonly hash: string; readonly text: string }[];
 	/** Rules turned off with `enabled: false`: listed by `/rules`, never matched (RB-16). */
 	readonly disabled: readonly RulebookRule[];
 }
@@ -339,7 +339,7 @@ export interface LoadRulebookInput {
 export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput): LoadedRulebook {
 	const rules: RulebookRule[] = [];
 	const problems: RulebookProblem[] = [];
-	const untrusted: Array<{ file: string; hash: string }> = [];
+	const untrusted: Array<{ file: string; hash: string; text: string }> = [];
 	const disabled: RulebookRule[] = [];
 	const seen = new Set<string>();
 
@@ -354,7 +354,7 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 		if (kind === "project") {
 			const hash = sha256(text);
 			if (trustedHash(file) !== hash) {
-				untrusted.push({ file, hash });
+				untrusted.push({ file, hash, text });
 				return;
 			}
 		}

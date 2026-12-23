@@ -1,6 +1,7 @@
 /** The four rule folders (docs/adr/0003-beside-pi-keeper.md, FILE-2 and FILE-3): loading, the review, the regex check and `/rules` all read this list. */
 
-import { join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, relative, resolve, sep } from "node:path";
 import { findProjectRoot } from "./project.ts";
 
 export type RuleKind = "user" | "project";
@@ -17,6 +18,11 @@ export const OLD_PROJECT_RULE_DIR = join(".pi", "rules");
 
 /** The user's folder for new rules. */
 export const userRuleDir = (agentDir: string): string => resolve(agentDir, "pi-rulebook", "rules");
+/** The same, as the user reads it. */
+export const shownUserRuleDir = (agentDir: string): string => {
+	const dir = userRuleDir(agentDir);
+	return dir.startsWith(join(homedir(), sep)) ? join("~", relative(homedir(), dir)) : dir;
+};
 /** pi-keeper's user folder: read, and changed only when the user edits a rule in it (FILE-4). */
 export const oldUserRuleDir = (agentDir: string): string => resolve(agentDir, "pi-keeper", "rules");
 

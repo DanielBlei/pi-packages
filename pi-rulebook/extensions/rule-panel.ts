@@ -274,6 +274,7 @@ export async function openRulePanel(
 	};
 	const models = (): SelectItem[] => modelChoices(ctx.modelRegistry.getAvailable(), rule, deps.session.config);
 	await withDialogLock(
+		ctx,
 		() =>
 			settingsPanel(
 				ctx,

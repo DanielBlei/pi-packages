@@ -234,7 +234,7 @@ export async function rulesPanel(ctx: ExtensionContext, input: RulesViewInput, a
 	if (ctx.mode !== "tui") return undefined;
 	const rows: RulesRow[] = [...rulesRows(input), { kind: "new" }];
 	const opens = (row: RulesRow | undefined): boolean => row?.kind === "rule" || row?.kind === "new";
-	return withDialogLock(() =>
+	return withDialogLock(ctx, () =>
 		ctx.ui.custom<RulesPick>((_tui, piTheme, _keybindings, finish) => {
 			const theme = piTheme as unknown as RulesTheme;
 			const named = rows.findIndex((row) => row.kind === "rule" && row.rule.name === at);

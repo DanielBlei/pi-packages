@@ -89,7 +89,9 @@ export function registerRenderers({ pi, callsState }: RenderersDeps) {
 				lines.push(
 					theme.fg(
 						"dim",
-						`${data.kind ?? "user"} rule · ${typeof data.at === "string" ? data.at : ""} · the correction went to the model as a hidden message (see /rules ${data.rule})`,
+						sanitizeForTerminal(
+							`${data.kind ?? "user"} rule · ${typeof data.at === "string" ? data.at : ""} · the correction went to the model as a hidden message (see /rules ${data.rule})`,
+						),
 					),
 				);
 			return new Text(lines.join("\n"), 0, 0);

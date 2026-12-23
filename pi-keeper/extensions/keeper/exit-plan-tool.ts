@@ -191,7 +191,7 @@ export function registerExitPlanTool({
 			draft = choice.feedback;
 			row = choice.row;
 			notice = undefined;
-			const revised = await withDialogLock(() => ctx.ui.editor("Edit plan", plan), signal);
+			const revised = await withDialogLock(ctx, () => ctx.ui.editor("Edit plan", plan), signal);
 			if (signal?.aborted) return abortResult();
 			// the external editor strips a trailing newline: compare without it, or every round trip counts as an edit
 			if (revised !== undefined && revised.trimEnd() !== plan.trimEnd()) {

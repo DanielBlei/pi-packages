@@ -293,6 +293,13 @@ export async function startPi(options: StartOptions) {
 		}
 	}
 
+	// one object per session, as in pi
+	const sessionManager = {
+		getBranch: () => harness.branch ?? entries,
+		getSessionId: () => sessionId,
+		// pi keeps one folder per project under <agent dir>/sessions
+		getSessionDir: () => join(sandbox.agentDir, "sessions", "--project--"),
+	};
 	const makeContext = (): ExtensionContext =>
 		// cast: only the parts of ExtensionContext the extension uses are provided
 		({
@@ -300,12 +307,7 @@ export async function startPi(options: StartOptions) {
 			mode: uiMode === "none" ? "print" : uiMode,
 			hasUI: uiMode !== "none",
 			cwd: sandbox.cwd,
-			sessionManager: {
-				getBranch: () => harness.branch ?? entries,
-				getSessionId: () => sessionId,
-				// pi keeps one folder per project under <agent dir>/sessions
-				getSessionDir: () => join(sandbox.agentDir, "sessions", "--project--"),
-			},
+			sessionManager,
 			signal,
 			isIdle: () => harness.idle,
 			get model() {

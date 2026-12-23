@@ -40,6 +40,7 @@ async function open(
 		: { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 	const ctx = {
 		mode: "tui",
+		sessionManager: {},
 		signal: options.signal,
 		ui: {
 			custom: (factory: (...args: unknown[]) => Component) =>
@@ -416,6 +417,7 @@ test("non-TUI sessions get the plain title and preview in a select, capped", asy
 	let title = "";
 	const ctx = {
 		mode: "rpc",
+		sessionManager: {},
 		ui: {
 			select: async (t: string, options: string[]) => {
 				title = t;

@@ -13,9 +13,10 @@
  * (tests/unit/rules-view.test.ts). The component adds only key handling.
  */
 
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import { withDialogLock } from "./dialog-lock.ts";
+import { shownUserRuleDir } from "./paths.ts";
 import type { RulebookRule } from "./rulebook.ts";
 import { sanitizeForTerminal } from "./terminal.ts";
 
@@ -200,7 +201,7 @@ function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: numb
 				theme.fg("text", "No rulebook rules yet."),
 				theme.fg(
 					"dim",
-					"Put one .md file per rule in ~/.pi/agent/pi-rulebook/rules/ (all projects) or <project>/.pi/rulebook/ (one project).",
+					`Put one .md file per rule in ${shownUserRuleDir(getAgentDir())}/ (all projects) or <project>/.pi/rulebook/ (one project).`,
 				),
 				"",
 			];
@@ -222,7 +223,7 @@ export function rulesText(input: RulesViewInput): string {
 			);
 	}
 	lines.push(
-		"A fired rule sends one hidden correction and shows a card. New rules go in ~/.pi/agent/pi-rulebook/rules/ or .pi/rulebook/. /rules <name> shows one.",
+		`A fired rule sends one hidden correction and shows a card. New rules go in ${shownUserRuleDir(getAgentDir())}/ or .pi/rulebook/. /rules <name> shows one.`,
 	);
 	return lines.join("\n");
 }
@@ -243,6 +244,7 @@ export async function rulesPanel(
 	const rows: RulesRow[] = [...rulesRows(input), { kind: "new" }];
 	const opens = (row: RulesRow | undefined): boolean => row?.kind === "rule" || row?.kind === "new";
 	return withDialogLock(
+		ctx,
 		() =>
 			ctx.ui.custom<RulesPick>((_tui, piTheme, _keybindings, finish) => {
 				const theme = piTheme as unknown as RulesTheme;

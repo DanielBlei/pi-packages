@@ -86,8 +86,7 @@ export function provesClaim(command: string, pattern: RegExp): boolean {
 	if (trailing !== "" && trailing !== ";") return false;
 	const single = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""));
 	return commands.some((words, i) => {
-		// `! npm test` succeeds when the tests fail
-		if (words[0] === "!") return false;
+		// `!` stays in front of the launched command, so `time ! npm test`, which succeeds when the tests fail, matches nothing
 		const match = single.exec(launchedCommand(words).join(" "));
 		if (match === null || match.index !== 0) return false;
 		return joins.slice(0, i).every((op) => op === "&&" || op === ";") && joins.slice(i).every((op) => op === "&&");

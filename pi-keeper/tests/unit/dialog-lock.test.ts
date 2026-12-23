@@ -19,12 +19,13 @@ function dialog(log: string[], name: string): { run: () => Promise<string>; clos
 	};
 }
 
+const SESSION = { sessionManager: {} };
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 describe("withDialogLock", () => {
 	it("runs a free lock's function in the same tick", () => {
 		let ran = false;
-		void withDialogLock(async () => {
+		void withDialogLock(SESSION, async () => {
 			ran = true;
 		});
 		assert.equal(ran, true);
@@ -35,7 +36,7 @@ describe("withDialogLock", () => {
 		const a = dialog(log, "a");
 		const b = dialog(log, "b");
 		const c = dialog(log, "c");
-		const results = [withDialogLock(a.run), withDialogLock(b.run), withDialogLock(c.run)];
+		const results = [withDialogLock(SESSION, a.run), withDialogLock(SESSION, b.run), withDialogLock(SESSION, c.run)];
 		await tick();
 		assert.deepEqual(log, ["open a"]);
 		a.close();
@@ -48,35 +49,39 @@ describe("withDialogLock", () => {
 	});
 
 	it("a rejection reaches its own caller only, and later waiters still run", async () => {
-		const failing = withDialogLock(async () => {
+		const failing = withDialogLock(SESSION, async () => {
 			throw new Error("boom");
 		});
-		const after = withDialogLock(async () => "ok");
+		const after = withDialogLock(SESSION, async () => "ok");
 		await assert.rejects(failing, /boom/);
 		assert.equal(await after, "ok");
-		assert.equal(await withDialogLock(async () => "again"), "again");
+		assert.equal(await withDialogLock(SESSION, async () => "again"), "again");
 	});
 
 	it("a synchronous throw does not poison the chain either", async () => {
 		await assert.rejects(
-			withDialogLock((() => {
+			withDialogLock(SESSION, (() => {
 				throw new Error("sync");
 			}) as () => Promise<string>),
 			/sync/,
 		);
-		assert.equal(await withDialogLock(async () => "ok"), "ok");
+		assert.equal(await withDialogLock(SESSION, async () => "ok"), "ok");
 	});
 
 	it("a waiter aborted before its turn gives up without running, and the line moves on", async () => {
 		const log: string[] = [];
 		const first = dialog(log, "first");
 		const controller = new AbortController();
-		const holder = withDialogLock(first.run);
-		const skipped = withDialogLock(async () => {
-			log.push("open skipped");
-			return "skipped";
-		}, controller.signal);
-		const last = withDialogLock(async () => {
+		const holder = withDialogLock(SESSION, first.run);
+		const skipped = withDialogLock(
+			SESSION,
+			async () => {
+				log.push("open skipped");
+				return "skipped";
+			},
+			controller.signal,
+		);
+		const last = withDialogLock(SESSION, async () => {
 			log.push("open last");
 			return "last";
 		});
@@ -95,21 +100,29 @@ describe("withDialogLock", () => {
 		const controller = new AbortController();
 		controller.abort();
 		let ran = false;
-		const result = await withDialogLock(async () => {
-			ran = true;
-			return "x";
-		}, controller.signal);
+		const result = await withDialogLock(
+			SESSION,
+			async () => {
+				ran = true;
+				return "x";
+			},
+			controller.signal,
+		);
 		assert.equal(result, undefined);
 		assert.equal(ran, false);
-		assert.equal(await withDialogLock(async () => "next"), "next");
+		assert.equal(await withDialogLock(SESSION, async () => "next"), "next");
 	});
 
 	it("an abort after the turn came does not interrupt the running function", async () => {
 		const controller = new AbortController();
-		const result = withDialogLock(async () => {
-			await tick();
-			return "done";
-		}, controller.signal);
+		const result = withDialogLock(
+			SESSION,
+			async () => {
+				await tick();
+				return "done";
+			},
+			controller.signal,
+		);
 		controller.abort();
 		assert.equal(await result, "done");
 	});

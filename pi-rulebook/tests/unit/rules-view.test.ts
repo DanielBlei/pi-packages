@@ -172,6 +172,7 @@ async function openList(input: RulesViewInput, at?: string) {
 	let picked: unknown = "open";
 	const ctx = {
 		mode: "tui",
+		sessionManager: {},
 		ui: {
 			custom: (factory: (...args: unknown[]) => unknown) =>
 				new Promise((resolve) => {
