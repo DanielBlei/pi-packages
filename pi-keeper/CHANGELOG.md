@@ -23,6 +23,7 @@
 - A `>` or a write word inside a text no longer counts as a write to a protected path when every command of the line only reads: `jq 'select(.a > 1)' ~/.pi/agent/sessions/…` runs.
 - `find <dir> | xargs grep x` over pi's session files, temp or a folder you allowed is checked for secret files instead of always asking.
 - A loop of reads after a `cd` no longer counts as running a command there.
+- A rulebook rule that fires without asking for another turn no longer cancels a continuation that another extension asked for.
 
 ## 0.2.4 - 2026-12-22
 

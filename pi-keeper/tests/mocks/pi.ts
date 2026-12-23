@@ -388,11 +388,11 @@ export interface Harness {
 	/**
 	 * Fires `turn_end` with this assistant message (see `assistantMessage`), applies the
 	 * custom / custom_message drafts the handlers return the way pi does, and reports
-	 * whether a continuation was asked for.
+	 * whether a continuation was asked for. `continueBefore` is what an extension loaded earlier proposed.
 	 */
 	turnEnd(
 		message: unknown,
-		options?: { outcome?: "completed" | "aborted" | "error"; toolResults?: unknown[] },
+		options?: { outcome?: "completed" | "aborted" | "error"; toolResults?: unknown[]; continueBefore?: boolean },
 	): Promise<{ continue: boolean }>;
 	/** Renders a custom entry with the renderer registered for its `customType`; [] when there is none or it draws nothing. */
 	renderEntry(customType: string, data: unknown, options?: { expanded?: boolean }): string[];
@@ -1051,7 +1051,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 		},
 		async turnEnd(message, opts = {}) {
 			const proposal: Array<Record<string, unknown>> = [];
-			let cont = false;
+			let cont = opts.continueBefore ?? false;
 			for (const handler of handlers.get("turn_end") ?? []) {
 				const event = {
 					type: "turn_end",
@@ -1061,7 +1061,7 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 					messageEntryId: `e${idCounter}`,
 					toolResultEntryIds: [],
 					entries: [...proposal],
-					continue: false,
+					continue: cont,
 					outcome: opts.outcome ?? "completed",
 					context: {},
 				};

@@ -720,6 +720,18 @@ describe("refire: a rule that keeps nudging", () => {
 		assert.equal((await h.turnEnd(BREAKS)).continue, true);
 	});
 
+	it("a fire that asks for no turn leaves another extension's continuation alone", async () => {
+		const sb = sandboxed();
+		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nrefire: true`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		await h.prompt("go");
+		const other = { continueBefore: true };
+		assert.equal((await h.turnEnd(BREAKS, { ...other, toolResults: [{}] })).continue, true, "a turn with tool results");
+		for (let i = 0; i < 3; i++) assert.equal((await h.turnEnd(BREAKS, other)).continue, true, `fire ${i + 1}, the last past the cap`);
+		assert.equal(h.delivered(RULE_MESSAGE).length, 4, "every answer fired");
+	});
+
 	it("a plain rule still fires once while its correction is in context", async () => {
 		const sb = sandboxed();
 		writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);

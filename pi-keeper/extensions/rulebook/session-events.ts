@@ -200,7 +200,8 @@ export function registerRulebookEvents({ pi, childMode, state, syncRulebook, con
 		updateRuleStats(getAgentDir(), ctx.cwd, stats);
 		const cont = event.toolResults.length === 0 && state.runFires < RULES_PER_RUN_CAP;
 		if (cont) state.runFires++;
-		return { entries, continue: cont };
+		// pi keeps the last defined value: an explicit false would cancel another extension's continuation
+		return cont ? { entries, continue: true } : { entries };
 	});
 
 	// RB-3 to RB-5: what ran, for `unless-ran` rules. Recorded in the session, so evidence survives a resume;
