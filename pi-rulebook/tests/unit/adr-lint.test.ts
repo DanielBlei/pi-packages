@@ -40,9 +40,6 @@ const PENDING = new Set<string>([
 	"CHILD-1",
 	"CHILD-2",
 	"CHILD-3",
-	"LOCK-1",
-	"LOCK-2",
-	"LOCK-3",
 	"TRUST-3",
 ]);
 
