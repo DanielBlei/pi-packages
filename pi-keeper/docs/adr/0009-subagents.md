@@ -22,6 +22,7 @@ a child whose asks can reach the user.
 | **SUB-6** | A child never switches modes, and starts with no more than the session has (`background-auto-fallback` is the opt-in exception) | all | all | all |
 | **SUB-7** | Session grants apply to children, except exact-command and workflow grants, and an answer given for a child applies to the session | all | all | all |
 | **SUB-8** | Launching a subagent runs; the gate commands and output file it leaves behind are judged as the session's own | run | run | run |
+| **SUB-9** | A launch in a local directory where the child would be locked (outside the session's project and its worktrees) is refused, with the correction | no run | no run | no run |
 
 In an agentic session children run in the auto lane, whatever SUB-3's setting says,
 and what would ask is blocked and listed instead ([0011](0011-agentic-mode.md),
@@ -29,6 +30,10 @@ AGENT-9): a default-lane child would have every edit blocked.
 
 A child with no way to ask (`background asks` off, or a session without UI) has
 its asks denied.
+
+The child's own lock stays (SUB-9 only says it earlier): a launch with no tool call
+behind it needs it. An agent that is not a pi child has no such lock, but is
+refused too, since the call doesn't say which it is.
 
 **Limits:** a temp entry a child creates is not known to the session as its own,
 so the session asks before deleting it; and see the report-folder gap below.

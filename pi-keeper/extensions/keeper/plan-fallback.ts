@@ -91,6 +91,17 @@ export function registerPlanFallback({ pi, childMode, modeState, runState, revie
 		}
 	};
 
+	function showPlanRow(id: string, details: PlanDetails): void {
+		const shown = rows.has(id);
+		rows.set(id, details);
+		if (!shown) pi.appendEntry(PLAN_REVIEW_ENTRY, { id, ...details });
+	}
+
+	function endPlanRow(id: string, details: PlanDetails): void {
+		rows.set(id, details);
+		pi.appendEntry(PLAN_REVIEW_END_ENTRY, { id, ...details });
+	}
+
 	function decide(outcome: Decision["outcome"]): void {
 		const hash = planHash(readPlan());
 		if (decision?.hash === hash && decision.outcome === outcome) return;
@@ -139,10 +150,7 @@ export function registerPlanFallback({ pi, childMode, modeState, runState, revie
 				{},
 				own.signal,
 				(update) => {
-					if (update.details === undefined) return;
-					const shown = rows.has(id);
-					rows.set(id, update.details);
-					if (!shown) pi.appendEntry(PLAN_REVIEW_ENTRY, { id, ...update.details });
+					if (update.details !== undefined) showPlanRow(id, update.details);
 				},
 				ctx,
 				{
@@ -160,8 +168,8 @@ export function registerPlanFallback({ pi, childMode, modeState, runState, revie
 				},
 			);
 			if (result.details !== undefined && rows.has(id)) {
-				rows.set(id, result.details);
-				if (!own.signal.aborted) pi.appendEntry(PLAN_REVIEW_END_ENTRY, { id, ...result.details });
+				if (own.signal.aborted) rows.set(id, result.details);
+				else endPlanRow(id, result.details);
 			}
 			// closed under the user by a new run or another session: nothing was decided
 			if (own.signal.aborted || result.details === undefined) return;
@@ -277,5 +285,5 @@ export function registerPlanFallback({ pi, childMode, modeState, runState, revie
 		});
 	}
 
-	return { onReviewed, reviewNow };
+	return { onReviewed, reviewNow, showPlanRow, endPlanRow };
 }

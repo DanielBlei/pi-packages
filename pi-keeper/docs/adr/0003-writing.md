@@ -27,6 +27,12 @@
   runs, so a link made by one is invisible to another; only an OS sandbox would
   close that. The analysis assumes bash.
 
+**A `>` in a text is not a write.** When every command of a line only reads and
+each redirect names a plain, unprotected file, a protected path in it is being
+read: `jq 'select(.a > 1)' <session file>` runs. Any other line that names a
+protected path next to a `>` or a write word still asks, since a program nested in
+an argument (`awk '{print > "…"}'`, `eval`) can't be listed.
+
 ## Alternatives
 
 - **All of temp writable.** Lets the agent change `jiti` or another session's dir.

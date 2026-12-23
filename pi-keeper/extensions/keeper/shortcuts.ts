@@ -20,5 +20,5 @@ export function registerShortcuts({ pi, keys, nextMode, switchMode }: ShortcutsD
 	// it is Enter); Alt+M works everywhere. config.ts checked every key is a pi key id.
 	setModeShortcutKeys(keys); // the plan review and other custom dialogs match the same keys
 	for (const key of keys)
-		pi.registerShortcut(key as KeyId, { description: "Cycle pi-keeper mode (default -> auto -> plan)", handler: cycle });
+		pi.registerShortcut(key as KeyId, { description: "Cycle pi-keeper mode (default -> auto -> agentic -> plan)", handler: cycle });
 }

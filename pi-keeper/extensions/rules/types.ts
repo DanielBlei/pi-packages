@@ -40,7 +40,9 @@ export type Matcher =
 	/** Never matched by a mode rule: the gate's decision, in agentic mode, for a command too large to check (oversize.ts). */
 	| "oversize"
 	/** Never matched by a mode rule: the gate's decision for a child launched outside its parent's project (child-cwd.ts). */
-	| "childCwdLocked";
+	| "childCwdLocked"
+	/** Never matched by a mode rule: the gate's decision for a launch whose child would be locked by its directory (SUB-9). */
+	| "launchCwd";
 
 export interface Rule {
 	/** Tool names this rule applies to, or `["*"]` for any tool. */

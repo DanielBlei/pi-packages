@@ -5,7 +5,13 @@ import type { ChildMode } from "../modes/prompts.ts";
 import { SUBAGENT_THINKING_MODES, type SubagentThinkingMode } from "../thinking.ts";
 import { withDialogLock } from "../dialog-lock.ts";
 import { setPreviewTextColor } from "../dialog.ts";
-import { type CcExtensionsStatus, ccExtensionsStatus, ccSettingsPath, excludeExitPlanMode } from "../cc-extensions-compat.ts";
+import {
+	type CcExtensionsStatus,
+	ccExtensionsLoaded,
+	ccExtensionsStatus,
+	ccSettingsPath,
+	excludeExitPlanMode,
+} from "../cc-extensions-compat.ts";
 import {
 	saveConfig,
 	POPUP_MODES,
@@ -92,10 +98,7 @@ export function createFlowSettings({
 
 	/** pi-cc-extensions: pi lists its `/ccstyle` command (the fact the status check trusts most). */
 	function ccExtensionsStatusNow(): CcExtensionsStatus {
-		return ccExtensionsStatus(
-			getAgentDir(),
-			pi.getCommands().some((command) => command.source === "extension" && command.name === "ccstyle"),
-		);
+		return ccExtensionsStatus(getAgentDir(), ccExtensionsLoaded(pi.getCommands()));
 	}
 
 	/**
@@ -315,7 +318,7 @@ export function createFlowSettings({
 				name: () => "Mode in the footer",
 				label: () => `Mode in the footer: ${settingsState.config.modeStatus ? "on" : "off"}`,
 				summary:
-					"Shows the current mode (default, auto, plan) in the footer status line. Off hides it; the mode still applies, and the mode line after a switch and Alt+M work as before.",
+					"Shows the current mode (default, auto, agentic, plan) in the footer status line. Off hides it; the mode still applies, and the mode line after a switch and Alt+M work as before.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { modeStatus: value });
 					if (problem !== undefined) return problem;
@@ -348,7 +351,7 @@ export function createFlowSettings({
 				name: () => "Mode shortcut",
 				label: () => `Mode shortcut: ${modeShortcutsNote()}`,
 				summary:
-					"The keys that cycle default → auto → plan, comma-separated: ctrl+shift+m, alt+m (the default), alt+k, f6. Use ctrl, alt or super with a key; F1 to F12 work alone. default restores the pair. Applies after /reload.",
+					"The keys that cycle default → auto → agentic → plan, comma-separated: ctrl+shift+m, alt+m (the default), alt+k, f6. Use ctrl, alt or super with a key; F1 to F12 work alone. default restores the pair. Applies after /reload.",
 				set(value) {
 					const parsed = parseModeShortcuts(value);
 					if ("problem" in parsed) return parsed.problem;

@@ -9,7 +9,7 @@ import { type ToolCall, commandOf } from "../rules/calls.ts";
 import type { Decision, ToolHints } from "../rules/types.ts";
 import { PROBLEMS } from "../program/limits.ts";
 import { PYTHON_PROBLEMS } from "../python.ts";
-import { scratchOf } from "../bash/paths.ts";
+import { gitRepoRootOf, scratchOf } from "../bash/paths.ts";
 import {
 	deriveCommandPrefixes,
 	isRememberablePrefix,
@@ -222,9 +222,8 @@ export function createAsk({
 		}
 	}
 
-	/** Whether to offer the project read rule: reading `dirs` is all the ask is about (never beside a write, a run or a secret). */
-	function offerProjectRead(call: ToolCall, dirs: readonly string[] | undefined, ctx: ExtensionContext, subject: AskSubject): boolean {
-		if (dirs === undefined || !settingsState.config.projectReadApprovals) return false;
+	/** Whether reading `dirs` is all the ask is about (never beside a write, a run or a secret). */
+	function readingSettles(call: ToolCall, dirs: readonly string[], ctx: ExtensionContext, subject: AskSubject): boolean {
 		try {
 			const evalCtx = evalContext(ctx, subject);
 			return (
@@ -236,6 +235,19 @@ export function createAsk({
 		} catch {
 			return false;
 		}
+	}
+
+	/**
+	 * The directories a read grant would name for this ask. Plan asks about any line that is not read-only before it
+	 * comes to outside reads, so there the grant is offered when it would settle the ask. Git needs its whole repository.
+	 */
+	function readOffer(call: ToolCall, decision: Decision, ctx: ExtensionContext, subject: AskSubject): string[] | undefined {
+		const match = decision.rule?.match;
+		if (match !== "outsideCwdRead" && !(match === "unapprovedBash" && call.toolName === "bash")) return undefined;
+		const dirs = readGrantDirsOf(call, pathContext(ctx, subject));
+		if (dirs === undefined) return undefined;
+		const repos = [...new Set(dirs.map((dir) => gitRepoRootOf(dir) ?? dir))];
+		return [dirs, repos].find((named) => readingSettles(call, named, ctx, subject)) ?? (match === "outsideCwdRead" ? dirs : undefined);
 	}
 
 	/** What an ask offers: the options of the dialog, and what each of them would grant. */
@@ -298,7 +310,7 @@ export function createAsk({
 			projectExactAllowed && projectExactCommandsTokens === undefined ? projectVerbatimOf(commandOf(call.input)) : undefined;
 		const projectExactOffered = projectExactCommandsTokens !== undefined || projectExactVerbatim !== undefined;
 		// an outside read: offer to allow the directories (not for "/" or the home dir; those take the all-reads option)
-		const grantDirs = decision.rule?.match === "outsideCwdRead" ? readGrantDirsOf(call, pathContext(ctx, subject)) : undefined;
+		const grantDirs = readOffer(call, decision, ctx, subject);
 		// a curl/wget GET to a host not yet allowed: offer the host (only when that is all the ask is about)
 		const fetchMatch = decision.rule?.match === undefined || decision.rule.match === "unapprovedBash";
 		const hostContext = call.toolName === "bash" && fetchMatch ? pathContext(ctx, subject) : undefined;
@@ -334,7 +346,9 @@ export function createAsk({
 			projectExactCommands: secretKey === undefined && projectExactOffered,
 			readGrantLabel: grantDirs === undefined ? undefined : readGrantLabel(grantDirs),
 			projectReadGrantLabel:
-				grantDirs === undefined || !offerProjectRead(call, grantDirs, ctx, subject) ? undefined : projectReadGrantLabel(grantDirs),
+				grantDirs === undefined || !settingsState.config.projectReadApprovals || !readingSettles(call, grantDirs, ctx, subject)
+					? undefined
+					: projectReadGrantLabel(grantDirs),
 			fetchGrantLabel: hostGrant === undefined ? undefined : fetchGrantLabel(hostGrant),
 			projectFetchGrantLabel:
 				hostGrant === undefined || !settingsState.config.projectCommandApprovals ? undefined : projectFetchGrantLabel(hostGrant),

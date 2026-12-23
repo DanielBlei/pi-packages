@@ -4,13 +4,25 @@
 
 ### Added
 
-- **Agentic mode** (`/mode agentic`, red; not in the shortcut cycle): auto without the stops ([ADR 0011](docs/adr/0011-agentic-mode.md)). What auto asks about is blocked with a reason, a safer route and an id, and the work goes on. The model can escalate one blocked call with the new `ask_approval` tool; the dialog waits two minutes, and *Yes* runs that exact call once. `sudo` and project `deny` rules can't be escalated. Ordinary outside reads run when no secret file is found under them. What is too large to check (a loop over 1024 rounds, a python file over 256 KB or not read to its end, a command over 128 KB) is blocked. Subagents follow the same rules.
+- **Agentic mode** (red; `/mode agentic`, the mode shortcut, or "Yes, in agentic mode" when you approve a plan): auto without the stops ([ADR 0011](docs/adr/0011-agentic-mode.md)). What auto asks about is blocked with a reason, a safer route and an id, and the work goes on. The model can escalate one blocked call with the new `ask_approval` tool; the dialog waits two minutes, and *Yes* runs that exact call once. `sudo` and project `deny` rules can't be escalated. Ordinary outside reads run when no secret file is found under them. What is too large to check (a loop over 1024 rounds, a python file over 256 KB or not read to its end, a command over 128 KB) is blocked. Subagents follow the same rules.
 - A run that leaves blocked calls ends with a row that lists them. `/blocked` approves them and lets the model finish.
 - `/keeper` has an **Agentic** tab: `agentic-ask-timeout` (default `2m`) and `agentic-blocks-in-a-row` (default `3`). The 10th blocked call of a run also brings the model one reminder.
 
 ### Changed
 
+- The mode shortcut cycles `default → auto → agentic → plan`.
+- Read-only git in another repository (`git -C ../lib log`, `cd ../lib && git status`) runs in every mode, for subagents too, once you allowed reading that repository ([ADR 0004](docs/adr/0004-grants-and-running-elsewhere.md)). In temp it no longer asks. Plan mode's dialog now offers the read grants when one would settle the ask. A repository nested in the project still asks.
+- A subagent launch in a directory where the child could do nothing (`/tmp`, another project) is refused at once, and the message says how to correct it ([ADR 0009](docs/adr/0009-subagents.md), SUB-9).
+- Block texts name the protected path, suggest absolute paths instead of a `cd`, and ask a subagent to report the block's id and command.
 - The tool list has one more tool, `ask_approval`, in every mode, so it stays the same when you switch. A session resumed from 0.2.4 sends its prompt prefix anew once.
+
+### Fixed
+
+- `git grep --untracked` and `--no-index` could print a `.env` that git does not track without asking, in every mode but agentic. They now ask like `grep -r`; a `.env` that `.gitignore` names and the search skips does not.
+- With pi-cc-extensions loaded, the plan was missing from the review when `exit_plan_mode` stood next to another tool call: pi-cc-extensions folded both into one card, whatever `excludeRenderers` says. The plan now has a transcript row of its own there. pi also tells the terminal that it waits for you while the review is open.
+- A `>` or a write word inside a text no longer counts as a write to a protected path when every command of the line only reads: `jq 'select(.a > 1)' ~/.pi/agent/sessions/…` runs.
+- `find <dir> | xargs grep x` over pi's session files, temp or a folder you allowed is checked for secret files instead of always asking.
+- A loop of reads after a `cd` no longer counts as running a command there.
 
 ## 0.2.4 - 2026-12-22
 

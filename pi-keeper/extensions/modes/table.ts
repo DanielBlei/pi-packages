@@ -221,8 +221,8 @@ export const GLOBAL_RULES: ModeRules["rules"] = [
 /** Every tool any mode activates; tools outside this set are preserved as-is. */
 export const MANAGED_TOOLS = new Set<string>(Object.values(MODES).flatMap((m) => m.tools));
 
-/** Ctrl+Shift+M / Alt+M cycle in this order. Agentic is left out on purpose: only `/mode` enters it (AGENT-10). */
-export const MODE_CYCLE: ModeName[] = ["default", "auto", "plan"];
+/** Ctrl+Shift+M / Alt+M cycle in this order. Plan is last on purpose: the key never leads from an unapproved plan into agentic (AGENT-10). */
+export const MODE_CYCLE: ModeName[] = ["default", "auto", "agentic", "plan"];
 
 /** Every mode, for `/mode`: its selector, completions and usage text. */
 export const MODE_NAMES: ModeName[] = ["default", "auto", "agentic", "plan"];

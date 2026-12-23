@@ -201,10 +201,11 @@ export function outsideRunTargets(command: string, ctx: PathContext): string[] {
 	}
 	for (const { unit, dirs, runs } of walkUnits(command, ctx.cwd)) {
 		if (DIR_CHANGERS.has(basename(unit[0] ?? ""))) continue;
+		// a loop header, a closing word and `read` run nothing: the body, and a command in the header, are units of their own
+		if (CLOSING_WORDS.has(unit[0] ?? "") || unit[0] === "read") continue;
 		// `make -C "$X"` goes somewhere unknown from where it starts: starting outside still counts
 		const places = runs.includes(undefined) ? [...new Set([...runs, ...dirs])] : runs;
-		// a loop header or closing word runs nothing: it is judged only where the line lands, not where a skipped `cd` could leave it
-		for (const at of CLOSING_WORDS.has(unit[0] ?? "") ? places.slice(0, 1) : places) {
+		for (const at of places) {
 			if (at === undefined || isRunnableDir(at, ctx)) continue;
 			// git is judged as if the repository were granted: a `log` or `status` there stays a read
 			if (

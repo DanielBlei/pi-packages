@@ -13,6 +13,8 @@
 - Recursive searches over a tree that holds a secret, and uploads of a secret
   file, ask even when a rule covers the command. A secret file that git tracks
   is repository content and does not ask in searches.
+- `git grep` reads only tracked files, so it runs. With `--untracked` or
+  `--no-index` it is a recursive search, less what it skips through `.gitignore`.
 - Printing a credential is the same harm as reading the file that holds it.
 - A session "yes" for a secret covers that same file, or that command in that
   directory, only. In another mode it lifts the secret warning alone: an answer

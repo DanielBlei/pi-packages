@@ -343,6 +343,7 @@ export function logPattern(pi: ExtensionAPI, toolCallId: string, pattern: string
 
 export type PlanOutcome =
 	| "execute-auto"
+	| "execute-agentic"
 	| "execute-manual"
 	| "execute-manual-commands"
 	| "execute-manual-feedback"

@@ -94,7 +94,7 @@ describe("flow 4: plan, approve, execute", () => {
 		const plan = telemetry(h, "plan").pop();
 		assert.equal(plan?.outcome, "execute-manual-commands");
 		assert.deepEqual(plan?.commands, ["npm test", "git commit"]);
-		assert.equal((h.dialogs.at(-1)?.options ?? []).length, 4, "three Yes rows and the feedback field");
+		assert.equal((h.dialogs.at(-1)?.options ?? []).length, 5, "four Yes rows and the feedback field");
 		h.assertNoPendingAnswers();
 	});
 
@@ -143,6 +143,23 @@ describe("flow 4: plan, approve, execute", () => {
 		assert.match(result.text, /Plan approved by the user/);
 		assert.match(lastStatus(h), /auto/);
 		assert.equal(telemetry(h, "plan").pop()?.outcome, "execute-auto");
+		assert.doesNotMatch(result.text, /# Agentic mode/);
+		h.assertNoPendingAnswers();
+	});
+
+	it("approving for agentic mode switches to it and hands over its instructions with the plan", async () => {
+		await h.command("plan");
+		// row 3, by digit: 2 stays manual approval
+		h.answer(/Plan ready/, { keys: ["3", KEY.enter] });
+		const result = await h.runTool("exit_plan_mode", {});
+		assert.match(result.text, /^Plan approved by the user/);
+		assert.match(lastStatus(h), /agentic/);
+		assert.equal(telemetry(h, "plan").pop()?.outcome, "execute-agentic");
+		assert.match(result.content.at(-1)?.text ?? "", /# Agentic mode[\s\S]*Caveats/);
+		assert.match(
+			h.renderToolResult("exit_plan_mode", { content: result.content as never, details: result.details }).lines[1],
+			/Plan approved · agentic mode/,
+		);
 		h.assertNoPendingAnswers();
 	});
 });
@@ -212,7 +229,7 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 
 	it("shift+tab approves with manual approval and sends the feedback as a second part", async () => {
 		const { h } = await planning();
-		h.answer(READY, { keys: [KEY.down, KEY.down, ..."also tests", KEY.shiftTab] });
+		h.answer(READY, { keys: [KEY.down, KEY.down, KEY.down, ..."also tests", KEY.shiftTab] });
 		const run = await h.runTool("exit_plan_mode", {});
 		assert.match(run.text, /^Plan approved by the user/);
 		assert.match(lastStatus(h), /default/);
@@ -253,7 +270,7 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 
 	it("the draft feedback and the selected row survive ctrl+g", async () => {
 		const { h } = await planning();
-		h.answer(READY, { keys: [KEY.down, KEY.down, ..."keep this", KEY.ctrlG] });
+		h.answer(READY, { keys: [KEY.down, KEY.down, KEY.down, ..."keep this", KEY.ctrlG] });
 		h.answer(/Edit plan/, "esc");
 		h.answer(READY, { keys: [KEY.enter] });
 		const run = await h.runTool("exit_plan_mode", {});
@@ -291,11 +308,11 @@ describe("flow 4b: the plan in the transcript, feedback, editing and the mode gu
 
 	it("a mode shortcut that cycles back into plan mode re-opens the review with the draft intact", async () => {
 		const { h } = await planning();
-		// the mode moved to auto while the plan editor was open, so the shortcut in the re-opened selector cycles auto -> plan
+		// the mode moved to agentic while the plan editor was open, so the shortcut in the re-opened selector cycles agentic -> plan
 		h.answer(READY, { keys: [KEY.ctrlG] });
-		h.answer(/Edit plan/, { input: "# Plan\n- [ ] run the tests", during: () => h.command("mode", "auto") });
+		h.answer(/Edit plan/, { input: "# Plan\n- [ ] run the tests", during: () => h.command("mode", "agentic") });
 		// down to the feedback field, type a draft, then the shortcut: the re-opened selector must still hold it
-		h.answer(READY, { keys: [KEY.down, KEY.down, "d", "r", "a", "f", KEY.altM] });
+		h.answer(READY, { keys: [KEY.down, KEY.down, KEY.down, "d", "r", "a", "f", KEY.altM] });
 		h.answer(READY, MANUAL);
 		const run = await h.runTool("exit_plan_mode", {});
 		h.assertNoPendingAnswers();

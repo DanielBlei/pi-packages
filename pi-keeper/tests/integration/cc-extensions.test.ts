@@ -1,12 +1,14 @@
 /**
  * pi-cc-extensions compatibility in the parent session: the one-time dialog at
- * session start and its four choices. Run: npm run test:integration
+ * session start and its four choices, and the plan row. Run: npm run test:integration
  */
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { makeSandbox, planFileOf, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
+import { PLAN_REVIEW_ENTRY } from "../../extensions/keeper/plan-fallback.ts";
+import { PlanView, type PlanDetails } from "../../extensions/plan-approval.ts";
 import { RELAY_KEY } from "../../extensions/ui-relay.ts";
 
 after(() => restoreBell());
@@ -148,5 +150,50 @@ describe("pi-cc-extensions dialog at session start", () => {
 		await sessionStart(next);
 		assert.equal(dialogsOf(next), 0);
 		next.assertNoPendingAnswers();
+	});
+});
+
+describe("the plan stays readable when pi-cc-extensions folds the tool row", () => {
+	async function review(ccLoaded: boolean, answer: Parameters<Harness["answer"]>[1]) {
+		const h = await harnessFor(sandboxed({ excludeRenderers: ["exit_plan_mode"] }), ccLoaded);
+		await h.session();
+		await h.command("plan");
+		await h.prompt("go");
+		const planFile = planFileOf(h);
+		mkdirSync(dirname(planFile), { recursive: true });
+		writeFileSync(planFile, "# Plan\n\n- [ ] add the parser\n\n## Verification\n\nrun the tests\n");
+		h.answer(/Plan ready/, answer);
+		const run = await h.runTool("exit_plan_mode", {});
+		return { h, details: run.details as PlanDetails | undefined, rows: h.entries.filter((e) => e.customType === PLAN_REVIEW_ENTRY) };
+	}
+	const theme = { fg: (_: string, text: string) => text, bg: (_: string, text: string) => text, bold: (text: string) => text };
+
+	it("the plan has one row of its own that follows the outcome; the tool row is only the header", async () => {
+		const { h, details, rows } = await review(true, "Yes, in auto mode");
+		assert.equal(rows.length, 1);
+		const drawn = h.renderEntry(PLAN_REVIEW_ENTRY, rows[0].data).join("\n");
+		assert.match(drawn, /add the parser/);
+		assert.match(drawn, /Plan approved · auto mode/);
+		assert.ok(details);
+		const row = new PlanView(details, theme).render(100).join("\n");
+		assert.match(row, /Plan approved · auto mode/);
+		assert.doesNotMatch(row, /add the parser/);
+	});
+
+	it("Esc is shown on the row too, and opens no second review", async () => {
+		const { h, rows } = await review(true, "esc");
+		assert.match(h.renderEntry(PLAN_REVIEW_ENTRY, rows[0].data).join("\n"), /Plan declined/);
+		await h.agentEnd("stop");
+		await h.settle({});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.equal(h.dialogs.filter((d) => /Plan ready/.test(d.title)).length, 1);
+	});
+
+	it("without pi-cc-extensions the tool row holds the plan and no row is added", async () => {
+		const { details, rows } = await review(false, "Yes, in auto mode");
+		assert.equal(rows.length, 0);
+		assert.ok(details);
+		assert.equal(details.apart, undefined);
+		assert.match(new PlanView(details, theme).render(100).join("\n"), /add the parser/);
 	});
 });

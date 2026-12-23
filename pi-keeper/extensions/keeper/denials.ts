@@ -46,6 +46,9 @@ export function createDenials({
 		if (decision.rule?.match === "bridgeInactive") {
 			return `pi-keeper couldn't attach to subagent children; refusing to launch unchecked subagents (pi-subagents' required-extension registry is unavailable, or already taken for this session). "${description}" was blocked. Do the work yourself, or tell the user.`;
 		}
+		if (decision.rule?.match === "launchCwd") {
+			return `Nothing was launched: a subagent started in ${decision.detail ?? "that directory"} is outside this session's project, so every call it makes would be denied. Start it in the project (leave \`cwd\` out, or name a directory of the project) and give the paths it needs in its task.`;
+		}
 		if (decision.rule?.match === "launchNested") {
 			const what = decision.detail === undefined ? "part of the child's own work" : `(${decision.detail})`;
 			// a shell command is denied for being dangerous; a write, because only the plan file may change

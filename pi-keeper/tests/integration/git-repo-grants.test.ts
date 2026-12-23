@@ -49,11 +49,11 @@ function repo(dir: string): string {
 }
 
 /**
- * Two repositories outside the session's project (cwd): harbor and third. They sit under the
- * temp dir, which reads outside the cwd never ask about, so the only ask is the git one.
+ * Two repositories nested in the session's project (cwd): harbor and third. Reading there never asks, and a
+ * nested repository is not the project's own, so the only ask is the git one.
  */
 function otherRepos(sb: Sandbox): { harbor: string; third: string } {
-	const base = realpathSync(sb.tmp);
+	const base = realpathSync(sb.cwd);
 	return { harbor: repo(join(base, "harbor")), third: repo(join(base, "third")) };
 }
 

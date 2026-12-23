@@ -210,7 +210,7 @@ const kinds: Kind[] = [
 		name: "git repo",
 		choice: /^Yes, and allow git in .* this session/,
 		calls: (sb) => {
-			const harbor = repo(join(realpathSync(sb.tmp), "harbor"));
+			const harbor = repo(join(realpathSync(sb.cwd), "harbor"));
 			return {
 				first: ["bash", { command: `cd ${harbor} && git log --oneline -5; echo x; find . -maxdepth 2 -type d 2>/dev/null | head` }],
 				second: ["bash", { command: `git -C ${harbor} log --oneline -3` }],

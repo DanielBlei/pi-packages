@@ -5,14 +5,14 @@ This is the full guide. The [README](../README.md) has the short version. The ru
 ## Modes at a glance
 
 Switch with **Alt+M** (or **Ctrl+Shift+M**), cycling `default → auto →
-plan`, or `/mode` (a selector; `/mode <name>` jumps), or `/plan
+agentic → plan`, or `/mode` (a selector; `/mode <name>` jumps), or `/plan
 [prompt|open]`. Alt+M works everywhere; Ctrl+Shift+M only in terminals
 with the kitty/CSI-u keyboard protocol (elsewhere it arrives as Enter —
 JetBrains IDE terminals among them). pi reserves Shift+Tab for thinking
 levels. A startup `[Extension issues]` warning means a key didn't register.
 Other keys: `/keeper` → **Mode shortcut** (below).
-`agentic` is not in that cycle: only `/mode agentic` (or the selector) enters it,
-and the key leaves it for `default`.
+The key never goes from `plan` to `agentic`, so it can't start unsupervised work
+from an open plan review.
 A new session starts in `default`; the mode is restored per branch on
 resume.
 
@@ -244,7 +244,7 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   runs unasked. `shopt -s dotglob` or
   `GLOBIGNORE=` makes any unquoted glob ask.
   So do a recursive or hidden-file search over a tree that holds one (`grep -r
-  KEY .`, `rg --hidden KEY`), an upload of one (`curl -d @.env URL`, even in
+  KEY .`, `rg --hidden KEY`, `git grep --untracked KEY`), an upload of one (`curl -d @.env URL`, even in
   auto), a file list piped to a reader (`ls | xargs cat`), a glob under `~` or
   outside the project, and a dump of the environment (`printenv`, `env`).
   `--exclude=.env` and `rg -g '!.env'` do not ask. `echo` of a credential-named
@@ -785,11 +785,13 @@ only tools whose annotations say read-only, as before. Auto mode is unchanged.
    transcript as formatted Markdown, with a selector docked under it. It is
    part of the conversation, so scrollback and search work, and a resumed
    session shows the plan as it was approved. The header tracks the outcome
-   (`● Plan ready for review`, `● Plan approved · auto mode`, `● Kept
+   (`● Plan ready for review`, `● Plan approved · auto mode` (or `agentic mode`), `● Kept
    planning: "..."`, `● Plan declined`, `· edited` after a ctrl+g edit).
 4. You choose:
    - **Yes, in auto mode.**
    - **Yes, approving each edit** (default mode).
+   - **Yes, in agentic mode** (red): the plan is carried out to the end, and what
+     auto would ask about is [blocked and listed](#agentic-mode).
    - **Yes, approving each edit, and allow `npm test`, `git commit` for this
      session**: only when the plan lists commands (`exit_plan_mode` takes an
      optional `commands` list; dangerous, removal, interpreter and read-only
@@ -893,7 +895,8 @@ Links are followed: the secret, protected-path and outside-project checks also j
 Auto without the stops, for a goal you hand over. What auto would ask about is
 **blocked** instead: the model gets the reason, a safer route and an id (`B1`),
 and goes on. It ends with what is done and a **Caveats** list of what is left for
-you. Enter it with `/mode agentic`. The rules are
+you. Enter it with the mode shortcut, `/mode agentic`, or "Yes, in agentic mode"
+when you approve a plan. The rules are
 [ADR 0011](adr/0011-agentic-mode.md).
 
 It is still an accident guard, not a sandbox: what auto runs unseen, agentic runs
@@ -907,6 +910,7 @@ unseen with nobody watching. Use a container or VM for work you don't trust.
 | Your project's `deny` rules | blocked | blocked, never approvable |
 | `sudo` & co | blocked, the run stops | blocked, never approvable, the run goes on |
 | First read of an outside directory | asks | **runs** if no secret file is found under it |
+| Listing names elsewhere (`ls`, `find`, `du`, also through `grep` or `head`), home included | asks | **runs** |
 | An outside read of home itself, a file directly in home, or a tree too large to check | asks | **blocked**, can be escalated |
 | Loop of more than 1024 rounds, project python file over 256 KB or not read to its end | runs | **blocked**, can be escalated |
 | Command over 128 KB | runs | **blocked**, never approvable |
@@ -1445,6 +1449,10 @@ rendering.
   creating the list if it is missing. pi-cc-extensions 1.0.20 requires pi ^1.5.1 according to its
   README. The script `scripts/exclude_exit_plan_mode.py` in a checkout of this
   repository does the same edit from a shell.
+- **pi-cc-extensions and neighbouring calls:** it also folds tool rows that stand
+  next to each other into one card, and that ignores `excludeRenderers`. While it is
+  loaded, pi-keeper therefore shows the plan in a transcript row of its own, and the
+  `exit_plan_mode` row keeps only the header.
 - **Footer colors:** upstream pi-cc-extensions strips ANSI colors from
   extension status chips, so pi-keeper's badges render dim there.
 - **Claude models behind a gateway, and mode switches:** the system prompt and

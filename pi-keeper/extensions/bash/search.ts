@@ -22,6 +22,7 @@ import {
 import { DIR_CHANGERS, redirectPlaces, unitsWithDirs, walkUnits, type Dir } from "./walk.ts";
 import { targetProblem } from "./segment.ts";
 import { autoWritableWord, inRunDir } from "./places.ts";
+import { isOutsideCwdRead } from "./outside-reads.ts";
 
 /**
  * How deep and how wide a recursive search is scanned for secret files; hitting
@@ -234,7 +235,7 @@ const trackedFiles = new Map<string, { tracked: boolean; at: number }>();
  * a submodule is judged by the submodule. No git, no repository, an error or
  * a timeout all answer false, so the search still asks.
  */
-function isTrackedFile(file: string): boolean {
+export function isTrackedFile(file: string): boolean {
 	const now = Date.now();
 	const cached = trackedFiles.get(file);
 	if (cached !== undefined && now - cached.at < TRACKED_CACHE_TTL_MS) return cached.tracked;
@@ -253,6 +254,45 @@ function isTrackedFile(file: string): boolean {
 	if (trackedFiles.size >= TRACKED_CACHE_LIMIT) trackedFiles.clear();
 	trackedFiles.set(file, { tracked, at: now });
 	return tracked;
+}
+
+/** True when git ignores `file`. No git, no repository or an error answers false, so the search still asks. */
+function isIgnoredFile(file: string): boolean {
+	const options = { stdio: "ignore", timeout: 5_000, windowsHide: true } as const;
+	return spawnSync("git", ["-C", dirname(file), "check-ignore", "-q", "--", basename(file)], options).status === 0;
+}
+
+/**
+ * A `git grep` that also reads files git does not track (git accepts shortened long options); undefined for any other
+ * git command. `keepsIgnored`: it leaves out what `.gitignore` names, as `--untracked` does by default.
+ */
+function untrackedGitGrep(
+	args: readonly string[],
+	dir: string | undefined,
+): { roots: Array<string | undefined>; scan: SearchScan; keepsIgnored: boolean } | undefined {
+	const at = args.indexOf("grep");
+	if (at === -1) return undefined;
+	const rest = args.slice(at + 1);
+	const end = rest.indexOf("--");
+	const flags = end === -1 ? rest : rest.slice(0, end);
+	const noIndex = flags.some((a) => /^--no-in/.test(a));
+	if (!noIndex && !flags.some((a) => /^--unt/.test(a))) return undefined;
+	let from = dir;
+	for (let i = 0; i < at; i++) {
+		if (args[i] === "-c") i++;
+		else if (args[i] === "-C") {
+			const target = args[++i] ?? "";
+			from = /[$`]/.test(target) || (from === undefined && !/^[/~]/.test(target)) ? undefined : resolvePath(target, from ?? "/");
+		} else if (/^--(git-dir|work-tree)/.test(args[i] ?? "")) from = undefined;
+	}
+	const scan = scanSearch("grep", rest);
+	// `:(exclude)x` and other pathspec magic: the whole directory
+	const words = scan.roots.map((word) => (word.startsWith(":") ? "." : word));
+	const roots = words.flatMap((word) =>
+		/[$`]/.test(word) || (from === undefined && !/^[/~]/.test(word)) ? [undefined] : expandSearchRoot(word, from ?? "/"),
+	);
+	const keepsIgnored = noIndex ? flags.some((a) => /^--exc/.test(a)) : !flags.some((a) => /^--no-exc/.test(a));
+	return { roots, scan: { ...scan, includes: [], excludes: [], excludeDirs: [] }, keepsIgnored };
 }
 
 /**
@@ -351,17 +391,18 @@ function expandSearchRoot(word: string, dir: string): string[] {
  *   `rtk grep KEY .` runs ripgrep, which skips dotfiles like plain `rg`
  *   (checked with rtk 0.42: `.env` is not read), so it is silent; with `-r`
  *   rtk does read `.env`.
+ * - `git grep --untracked` / `--no-index`; a plain `git grep` reads only what git tracks.
  * The walk is bounded (see secretFilesUnder); a bound hit, or a search path
  * that can't be resolved (`$DIR`, a relative path after an unresolvable
  * `cd`), fails closed. A named file (`grep -r x .env`) is secretBash's job.
  */
-export function secretSearchHits(command: string, ctx: PathContext): SearchHit[] {
+export function secretSearchHits(command: string, ctx: PathContext & { outsideReadsAllowed?: boolean }): SearchHit[] {
 	const hits: SearchHit[] = [];
 	const shown = (path: string): string => {
 		const rel = relative(ctx.cwd, path);
 		return rel !== "" && !rel.startsWith("..") && !rel.startsWith(sep) ? rel : path;
 	};
-	const searches: Array<{ roots: Array<string | undefined>; scan: SearchScan; pipe?: boolean }> = [];
+	const searches: Array<{ roots: Array<string | undefined>; scan: SearchScan; pipe?: boolean; keepsIgnored?: boolean }> = [];
 	for (const { unit, dir } of unitsWithDirs(command, ctx)) {
 		const viaRtk = basename(unit[0] ?? "") === "rtk";
 		let name = basename(unit[0] ?? "");
@@ -370,6 +411,11 @@ export function secretSearchHits(command: string, ctx: PathContext): SearchHit[]
 			const at = args.findIndex((a) => !RTK_DISPLAY_FLAGS.test(a));
 			name = args[at] ?? "";
 			args = at === -1 ? [] : args.slice(at + 1);
+		}
+		if (name === "git") {
+			const search = untrackedGitGrep(args, dir);
+			if (search !== undefined) searches.push(search);
+			continue;
 		}
 		let kind: SearchKind | undefined;
 		if (name === "grep") kind = viaRtk ? "rtkgrep" : "grep";
@@ -386,7 +432,7 @@ export function secretSearchHits(command: string, ctx: PathContext): SearchHit[]
 		if (triggers) searches.push({ roots, scan });
 	}
 	searches.push(...pipedListSearches(command, ctx));
-	for (const { roots, scan, pipe } of searches) {
+	for (const { roots, scan, pipe, keepsIgnored } of searches) {
 		for (const root of roots) {
 			if (root === undefined) {
 				hits.push({ path: "(search path)", why: "unchecked" });
@@ -395,20 +441,25 @@ export function secretSearchHits(command: string, ctx: PathContext): SearchHit[]
 			// a committed fixture under a directory this session may read is repository content, not the user's credential
 			const real = realpathLoose(resolve(root));
 			const readable = isInside(real, resolve(ctx.cwd)) || (ctx.outsideReadDirs ?? []).some((dir) => isInside(real, dir));
-			// a file list of a directory outside the project is not walked: it is an outside read
-			if (pipe === true && !readable) {
+			// a file list of a directory outside the project is not walked while reading there is still to be asked
+			const listed = pipe === true && !readable;
+			if (listed && ctx.outsideReadsAllowed !== true && isOutsideCwdRead(root, ctx)) {
 				hits.push({ path: shown(root), why: "unchecked" });
 				continue;
 			}
-			const { secrets, limit } = secretFilesUnder(root, ctx, scan);
-			for (const secret of uncommittedSecrets(secrets, readable)) hits.push({ path: shown(secret), why: "secret" });
+			// the listed files are read whatever folder or link they come from, so the walk goes there too
+			const { secrets, limit } = secretFilesUnder(root, ctx, scan, listed);
+			const read = uncommittedSecrets(secrets, readable);
+			// the walk stops at three, so with three found another one may not be ignored
+			if (keepsIgnored === true && secrets.length < 3 && !limit && read.every(isIgnoredFile)) continue;
+			for (const secret of read) hits.push({ path: shown(secret), why: "secret" });
 			if (limit && secrets.length === 0) hits.push({ path: shown(root), why: "limit" });
 		}
 	}
 	return hits;
 }
 
-/** A search over `roots` from a file list: `pipe` is set, so a root outside the project is not walked. */
+/** A search over `roots` from a file list: `pipe` is set, so a root outside the project is walked only if it may be read. */
 interface ListSearch {
 	roots: Array<string | undefined>;
 	scan: SearchScan;

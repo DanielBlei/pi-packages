@@ -7,8 +7,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { EXIT_PLAN_TOOL, BUILTIN_TOOLS_FLAG } from "../modes/tool-names.ts";
 import { type ModeName, MODES } from "../modes/table.ts";
 import { planCommandPrefixes } from "../bash/prefix-grants.ts";
+import { ccExtensionsLoaded } from "../cc-extensions-compat.ts";
 import { withDialogLock } from "../dialog-lock.ts";
-import { asPlanDetails, PlanView, type PlanDetails, PLAN_KEEP, type PlanChoice, selectPlanAction } from "../plan-approval.ts";
+import {
+	asPlanDetails,
+	PlanView,
+	type PlanDetails,
+	PLAN_KEEP,
+	type PlanChoice,
+	type PlanTarget,
+	selectPlanAction,
+} from "../plan-approval.ts";
 import { type TitleSegment, seg } from "../title.ts";
 import { logPlanApproval } from "../telemetry.ts";
 import { sanitizeForTerminal } from "../preview.ts";
@@ -18,6 +27,7 @@ import {
 	PLAN_LABEL_COMMANDS_LIMIT,
 	PLAN_AUTO,
 	PLAN_MANUAL,
+	PLAN_AGENTIC,
 	PLAN_ABORTED_TEXT,
 	PLAN_ECHO_LIMIT,
 	APPROVED_MODE_NOTE,
@@ -48,7 +58,15 @@ export interface ExitPlanToolDeps {
 	applyMode: (mode: ModeName, ctx: ExtensionContext, options: { announce: boolean }) => void;
 	nextMode: () => ModeName;
 	switchMode: (mode: ModeName, ctx: ExtensionContext, options?: { announce?: boolean }) => void;
+	/** Says that agentic overrides "subagents follow auto", when that is off. */
+	noteChildLane: (mode: ModeName, ctx: ExtensionContext) => void;
+	/** The current mode's instructions, as a mode message carries them. */
+	modeMessageText: () => string;
 	onReviewed: (outcome: PlanDetails["outcome"]) => void;
+	/** Puts the plan in a transcript row of its own, or updates that row (plan-fallback.ts). */
+	showPlanRow: (id: string, details: PlanDetails) => void;
+	/** Stores how the review of that row ended. */
+	endPlanRow: (id: string, details: PlanDetails) => void;
 }
 
 export function registerExitPlanTool({
@@ -60,7 +78,11 @@ export function registerExitPlanTool({
 	applyMode,
 	nextMode,
 	switchMode,
+	noteChildLane,
+	modeMessageText,
 	onReviewed,
+	showPlanRow,
+	endPlanRow,
 }: ExitPlanToolDeps) {
 	/** The review itself: `exit_plan_mode` runs it, and so does pi-keeper when a planning run ends without the tool (plan-fallback.ts). */
 	async function reviewPlan(
@@ -95,7 +117,14 @@ export function registerExitPlanTool({
 		const planned = planCommandPrefixes((params.commands ?? []).slice(0, MAX_PLAN_COMMANDS), pathContext(ctx));
 		const plannedText = planned.map((p) => `\`${p.join(" ")}\``).join(", ");
 		const plannedLabel = `Yes, approving each edit, and allow ${plannedText.length > PLAN_LABEL_COMMANDS_LIMIT ? `${plannedText.slice(0, PLAN_LABEL_COMMANDS_LIMIT)}…` : plannedText} for this session`;
-		const planOptions = planned.length > 0 ? [PLAN_AUTO, PLAN_MANUAL, sanitizeForTerminal(plannedLabel)] : [PLAN_AUTO, PLAN_MANUAL];
+		// agentic is third: "2, Enter" keeps meaning manual approval, never the mode with the least supervision
+		const rows: Array<{ label: string; target: PlanTarget; withCommands?: true }> = [
+			{ label: PLAN_AUTO, target: "auto" },
+			{ label: PLAN_MANUAL, target: "default" },
+			{ label: PLAN_AGENTIC, target: "agentic" },
+			...(planned.length > 0 ? [{ label: sanitizeForTerminal(plannedLabel), target: "default", withCommands: true } as const] : []),
+		];
+		const planOptions = rows.map((r) => r.label);
 		const telemetryOptions = [...planOptions, PLAN_KEEP];
 		const commandSegments: TitleSegment[] = planned.flatMap((p, i) => [
 			...(i === 0 ? [] : [seg(", ", "dim")]),
@@ -136,6 +165,7 @@ export function registerExitPlanTool({
 			choice = await whileWaiting(ctx, () =>
 				selectPlanAction(ctx, {
 					options: planOptions,
+					rowColors: { [planOptions.indexOf(PLAN_AGENTIC)]: MODES.agentic.color },
 					commandSegments,
 					signal,
 					initialFeedback: draft,
@@ -188,8 +218,7 @@ export function registerExitPlanTool({
 
 		const commandList = planned.map((p) => p.join(" "));
 		if (choice.kind === "approve") {
-			const withCommands = planned.length > 0 && choice.row === 2;
-			const target: ModeName = choice.row === 0 ? "auto" : "default";
+			const { target, withCommands = false } = rows[choice.row] ?? { target: "default" as const };
 			const feedback = choice.feedback;
 			logPlanApproval(
 				pi,
@@ -198,8 +227,8 @@ export function registerExitPlanTool({
 				planOptions[choice.row] ?? null,
 				feedback !== undefined
 					? "execute-manual-feedback"
-					: choice.row === 0
-						? "execute-auto"
+					: target !== "default"
+						? `execute-${target}`
 						: withCommands
 							? "execute-manual-commands"
 							: "execute-manual",
@@ -217,6 +246,7 @@ export function registerExitPlanTool({
 			}
 			// The tool result tells the model; no separate announcement
 			applyMode(target, ctx, { announce: false });
+			noteChildLane(target, ctx);
 			ctx.ui.notify(`Mode: ${MODES[target].badge} · executing plan`, "info");
 			// the plan is always echoed: it was built from incremental edits that compaction can lose
 			const echoed = plan.length > PLAN_ECHO_LIMIT ? `${plan.slice(0, PLAN_ECHO_LIMIT)}\n…(truncated; see the plan file)` : plan;
@@ -224,7 +254,13 @@ export function registerExitPlanTool({
 				`Plan approved by the user. Plan mode is over and its restrictions no longer apply: start executing the plan now. Work through its checkbox steps in order, ticking each off in the plan file (${planFile}) as you finish it, then summarize. ${APPROVED_MODE_NOTE[target]}${withCommands ? ` Pre-approved for this session: ${commandList.join(", ")}.` : ""}\n\n## Approved plan${edited ? " (the user edited it)" : ""}:\n${echoed}`,
 				false,
 				snapshot("approved", { target, ...(feedback === undefined ? {} : { feedback }) }),
-				{ more: feedback === undefined ? [] : [`The user's note on this plan: ${feedback}`] },
+				{
+					more: [
+						...(feedback === undefined ? [] : [`The user's note on this plan: ${feedback}`]),
+						// no mode message is sent on approval, and agentic has rules the model must know before its first block
+						...(target === "agentic" ? [modeMessageText()] : []),
+					],
+				},
 			);
 		}
 		if (choice.kind === "feedback") {
@@ -285,9 +321,24 @@ export function registerExitPlanTool({
 			return new PlanView(details, theme);
 		},
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			const reviewed = await reviewPlan(toolCallId, params, signal, onUpdate, ctx);
-			if (reviewed.details !== undefined) onReviewed(reviewed.details.outcome);
-			return reviewed;
+			// pi-cc-extensions folds this tool's row into one line when another call is next to it
+			const apart = ccExtensionsLoaded(pi.getCommands());
+			const reviewed = await reviewPlan(
+				toolCallId,
+				params,
+				signal,
+				(update) => {
+					if (!apart || update.details === undefined) return onUpdate?.(update);
+					showPlanRow(toolCallId, update.details);
+					onUpdate?.({ ...update, details: { ...update.details, apart } });
+				},
+				ctx,
+			);
+			if (reviewed.details === undefined) return reviewed;
+			onReviewed(reviewed.details.outcome);
+			if (!apart) return reviewed;
+			endPlanRow(toolCallId, reviewed.details);
+			return { ...reviewed, details: { ...reviewed.details, apart } };
 		},
 	});
 

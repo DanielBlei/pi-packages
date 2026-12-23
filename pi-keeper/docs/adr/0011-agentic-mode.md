@@ -17,7 +17,7 @@ list of what was blocked.
 | ID | Rule |
 |---|---|
 | **AGENT-1** | Every rule that runs in auto runs in agentic. Every rule that asks in auto is **blocked**: no dialog, a reason and an id (`B1`) to the model, and the run continues. A project `ask` rule is blocked too |
-| **AGENT-2** | READ-2: a read outside the project runs when its directory can be named (never `/`, home or its ancestors, nor a file directly in home) and no secret is found under any directory it reads. A tree too large to check is blocked. SEC-1 still blocks |
+| **AGENT-2** | READ-2: a read outside the project runs when its directory can be named (never `/`, home or its ancestors, nor a file directly in home) and no secret is found under any directory it reads. A tree too large to check is blocked. SEC-1 still blocks. Only what the line can read counts: one that shows names, sizes or types (`ls`, `find`, `du`, also through `grep` or `head`) runs anywhere, home included; one that names its files is judged by those; read-only git is blocked by a secret git tracks |
 | **AGENT-3** | `ask_approval {id, reason}` opens the normal dialog for that blocked call. On Yes, pi-keeper runs the stored call itself, once, and returns its result. A session option in the dialog grants what it says |
 | **AGENT-4** | A No or Esc on that dialog doesn't end the run, and is final until the user's next message |
 | **AGENT-4a** | The dialog waits `agentic-ask-timeout`; `off` never opens one. Unanswered means still blocked. After one unanswered ask, later ones answer at once until the user does something, so waits don't add up |
@@ -26,7 +26,7 @@ list of what was blocked.
 | **AGENT-7** | A turn counts when every call in it was blocked; any other turn, or a message from the user, resets the count. After `agentic-blocks-in-a-row` such turns the model is told to stop trying variants. After the same number again the run ends |
 | **AGENT-8** | A run that ends with open blocks shows a transcript row. `/blocked` approves entries and resumes the model |
 | **AGENT-9** | Subagents run in the auto lane, also with "subagents follow auto" off. Their asks are blocked, go in their report, and are listed as theirs. They can't escalate; the parent can try the call itself. A workflow launch is only listed: approving it would start nothing |
-| **AGENT-10** | Entered only by `/mode agentic` or the selector. The mode shortcut leaves it, to default |
+| **AGENT-10** | Entered by `/mode agentic`, the selector, the mode shortcut (default, auto, agentic, plan) or the plan approval ("Yes, in agentic mode", the third row). The shortcut never goes from plan to agentic, so an open plan review can't start it |
 | **AGENT-11** | What is too large to check is blocked: a loop of more than 1024 rounds, a python script file over 256 KB or that the reader could not finish (more than 64 effects, or out of time), a command over 128 KB (never approvable). A loop up to that size is unrolled and judged round by round. Length alone blocks nothing: everything up to those sizes is read to the end |
 | **AGENT-12** | The 10th blocked call of a run adds one line, once: look at them together, and leave the step if they serve the same one. It ends nothing and is not a setting. A message from the user starts the count again |
 
@@ -54,8 +54,18 @@ list of what was blocked.
 - **A project `ask` rule is blocked first.** The user asked to be asked, and
   nobody may be there. The model can still escalate it. Claude Code always
   prompts for an explicit ask rule.
-- **Out of the shortcut cycle (AGENT-10).** It is the mode with the least
-  supervision, so one key too many must not start it.
+- **Names are not content (AGENT-2).** `ls` of a tree with a `.env` in it reads no
+  secret. The lists are closed, since names become a read in many ways (`xargs`,
+  awk, `tar -T -`, a loop): a line with any other command is checked as before.
+- **In the shortcut cycle, before plan (AGENT-10).** It was left out at first, as
+  the mode with the least supervision. In use, typing the command was the cost and
+  a stray key was not a problem: agentic follows auto, is red, and starts no work.
+  Passing through it has two effects: a subagent launched at that moment gets the
+  auto lane, and a background ask that was waiting is blocked and listed. A dialog
+  already open stays open.
+- **Third in the plan approval.** The first two rows keep their numbers, so a habit
+  ("2, Enter") can't start unsupervised work. The result carries the mode's own
+  text, or the model would run without its rules.
 - **What gets blocked is not a setting.** The settings say how long to wait and
   when to stop, not what is safe.
 

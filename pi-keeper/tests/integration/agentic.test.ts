@@ -457,12 +457,12 @@ describe("AGENT-3 to AGENT-6: escalation", () => {
 		const h = await agentic(sandboxed());
 		await h.tool("bash", { ...PUSH });
 		await h.tool("bash", { command: "git push origin next" });
-		h.answer(PERMISSION, { keys: [KEY.altM, KEY.enter] });
+		h.answer(PERMISSION, { keys: [KEY.altM, KEY.altM, KEY.enter] });
 		await escalate(h, "B1");
-		assert.equal(h.executed.length, 1, "agentic -> default: the user said yes to this call");
+		assert.equal(h.executed.length, 1, "agentic -> plan -> default: the user said yes to this call");
 		await h.command("mode", "agentic");
-		// default, auto, plan: plan denies a push
-		h.answer(PERMISSION, { keys: [KEY.altM, KEY.altM, KEY.altM, KEY.enter] });
+		// the next mode is plan, which denies a push
+		h.answer(PERMISSION, { keys: [KEY.altM, KEY.enter] });
 		const run = await escalate(h, "B2");
 		assert.equal(run.isError, true);
 		assert.match(run.text, /Plan mode is active/);
@@ -694,7 +694,10 @@ describe("AGENT-9: subagents", () => {
 		assert.match(systemPrompt, /Your lane:.*blocked, not asked/);
 		assert.equal((await child.tool("edit", { path: "src/a.ts", oldText: "a", newText: "b" })).blocked, false);
 		const push = await child.tool("bash", { ...PUSH });
-		assert.match(push.reason ?? "", /^Blocked \(B1\): .*Say in your report what you skipped and why; your parent decides\./s);
+		assert.match(
+			push.reason ?? "",
+			/^Blocked \(B1\): .*Say in your report what you skipped and why, with the block's id and the exact command; your parent decides\./s,
+		);
 		assert.doesNotMatch(push.reason ?? "", /ask_approval|Caveats/);
 		assert.equal(parent.dialogs.length, 0);
 		assert.match((await escalate(parent, "B1")).text, /subagent/);
@@ -786,19 +789,56 @@ describe("AGENT-9: subagents", () => {
 });
 
 describe("AGENT-10: entering and leaving", () => {
-	it("the shortcut never enters it and leaves it to default", async () => {
+	it("the shortcut enters it after auto and leaves it to plan, never from plan", async () => {
 		const h = await startPi({ sandbox: sandboxed() });
 		started.push(h);
 		await h.session();
 		const seen: string[] = [];
-		for (let i = 0; i < 4; i++) {
+		for (let i = 0; i < 5; i++) {
 			await h.shortcut("alt+m");
 			seen.push(h.notifications.at(-1)?.message ?? "");
 		}
-		assert.deepEqual(seen, ["Mode: auto", "Mode: plan", "Mode: default", "Mode: auto"]);
-		await h.command("mode", "agentic");
-		await h.shortcut("alt+m");
-		assert.equal(h.notifications.at(-1)?.message, "Mode: default");
+		assert.deepEqual(seen, ["Mode: auto", "Mode: agentic", "Mode: plan", "Mode: default", "Mode: auto"]);
+	});
+
+	it("a dialog that is open when the shortcut reaches agentic stays open and its answer counts", async () => {
+		const h = await startPi({ sandbox: sandboxed() });
+		started.push(h);
+		await h.session();
+		await h.command("mode", "auto");
+		h.answer(PERMISSION, { keys: [KEY.altM, KEY.enter] });
+		assert.equal((await h.tool("bash", { ...PUSH })).blocked, false);
+		assert.equal(h.notifications.at(-1)?.message, "Mode: agentic");
+		assert.equal(h.dialogs.length, 1);
+		assert.equal((await h.tool("bash", { ...PUSH })).blocked, true, "the next one is blocked");
+		assert.equal(h.dialogs.length, 1);
+	});
+
+	it("a background ask that waits when the shortcut reaches agentic is denied and listed", async () => {
+		const parent = await startPi({ sandbox: sandboxed() });
+		started.push(parent);
+		await parent.session();
+		await parent.command("mode", "auto");
+		await parent.prompt("go");
+		const dir = askDirFor(parent.sandbox.agentDir, parent.sessionId);
+		const [id, nonce] = [newAskId(), newNonce()];
+		writeRequest(dir, {
+			v: 1,
+			id,
+			nonce,
+			childPid: process.pid,
+			childLabel: "bg-worker",
+			childMode: "auto",
+			cwd: parent.sandbox.cwd,
+			call: { toolName: "bash", input: { ...PUSH } },
+		});
+		await parent.shortcut("alt+m");
+		parent.pollAsks();
+		await until(() => readReply(dir, id, nonce) !== undefined);
+		assert.equal(readReply(dir, id, nonce)?.decision, "deny");
+		assert.equal(parent.dialogs.length, 0);
+		await parent.settle();
+		assert.match(rowText(parent), /bg-worker/);
 	});
 
 	it("/mode completes it and the selector offers it", async () => {

@@ -859,9 +859,10 @@ describe("The dialog is short: at most 5 primary options (6 for an outside read,
 	});
 });
 
-describe("Plan approval offers auto mode, manual approval and keep planning; Esc stops the turn, feedback continues, and the mode shortcut switches the mode without approving", () => {
+describe("Plan approval offers auto mode, manual approval, agentic mode and keep planning; Esc stops the turn, feedback continues, and the mode shortcut switches the mode without approving", () => {
 	const PLAN_AUTO = "Yes, in auto mode";
 	const PLAN_MANUAL = "Yes, approving each edit";
+	const PLAN_AGENTIC = "Yes, in agentic mode";
 	const PLAN_KEEP = "No, keep planning";
 
 	async function planning(sb: Sandbox): Promise<Harness> {
@@ -873,17 +874,18 @@ describe("Plan approval offers auto mode, manual approval and keep planning; Esc
 		return h;
 	}
 
-	it("offers the two Yes rows and the feedback field", async () => {
+	it("offers the three Yes rows and the feedback field", async () => {
 		const h = await planning(sandboxed());
 		h.answer(/Plan ready/, "esc");
 		await h.runTool("exit_plan_mode", {});
-		assert.deepEqual(h.dialogs.at(-1)?.options, [PLAN_AUTO, PLAN_MANUAL, PLAN_KEEP]);
+		assert.deepEqual(h.dialogs.at(-1)?.options, [PLAN_AUTO, PLAN_MANUAL, PLAN_AGENTIC, PLAN_KEEP]);
 	});
 
-	it("execute in auto mode / with manual approval switch the mode and hand over the plan", async () => {
+	it("execute in auto mode / with manual approval / in agentic mode switch the mode and hand over the plan", async () => {
 		for (const [choice, mode] of [
 			[PLAN_AUTO, /auto/],
 			[PLAN_MANUAL, /default/],
+			[PLAN_AGENTIC, /agentic/],
 		] as const) {
 			const h = await planning(sandboxed());
 			h.answer(/Plan ready/, choice);

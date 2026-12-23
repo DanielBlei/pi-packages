@@ -8,10 +8,11 @@ import { secretUploads, UNCHECKED_TREE } from "../bash/uploads.ts";
 import { workDirsOf, runGrantDirs, outsideDestructiveTargets } from "../bash/places.ts";
 import { outsideCwdReadPaths, readGrantDir, globDirectory } from "../bash/outside-reads.ts";
 import type { PathContext } from "../bash/scan.ts";
-import { outsideCwdBashWrites } from "../bash/write-judge.ts";
+import { outsideCwdBashWrites, protectedWrite } from "../bash/write-judge.ts";
 import { secretSearchHits } from "../bash/search.ts";
 import { type ProjectPermissions, RULES_FILE } from "../project-rules/parse.ts";
 import type { LoadedRules } from "../project-rules/store.ts";
+import type { PlanTarget } from "../plan-approval.ts";
 import type { UiRelay } from "../ui-relay.ts";
 import type { DialogTitle } from "../title.ts";
 import { DESCRIBE_COMMAND_LIMIT, type Preview } from "../preview.ts";
@@ -69,6 +70,8 @@ export const PLAN_AUTO = "Yes, in auto mode";
 
 export const PLAN_MANUAL = "Yes, approving each edit";
 
+export const PLAN_AGENTIC = "Yes, in agentic mode";
+
 export const TYPE_PATTERN = "Type a pattern\u2026";
 
 export const SCOPE_SESSION = "For this session";
@@ -99,10 +102,11 @@ export const PLAN_REJECTED_TEXT =
 export const PLAN_ABORTED_TEXT =
 	"The plan review was cut off before the user decided. The plan was NOT approved and plan mode is still active. Stop here and wait for the user's next instruction.";
 
-/** One sentence on how edits behave after approval, by the mode the plan runs in. */
-export const APPROVED_MODE_NOTE: Record<"auto" | "default", string> = {
+/** How edits behave after approval, by the mode the plan runs in. */
+export const APPROVED_MODE_NOTE: Record<PlanTarget, string> = {
 	auto: "Edits and commands run without asking; only dangerous commands, protected paths, outside-the-project changes and commands, and secrets still ask.",
 	default: "Each file edit or command outside the pre-approved ones shows the user a prompt; that is expected, so keep going.",
+	agentic: "It runs in agentic mode: nothing asks, and what needs approval is blocked. The agentic mode instructions follow the plan.",
 };
 
 export const NOT_IN_PLAN_MODE =
@@ -169,6 +173,10 @@ export function askHint(match: string | undefined, command: string, paths: PathC
 		if (file?.endsWith(UNCHECKED_TREE))
 			return `Uploads \`${file.slice(0, -UNCHECKED_TREE.length)}\`, which may hold secret files: it is too large or unreadable to check.`;
 		if (file !== undefined) return `Uploads the secret file \`${file}\`.`;
+	}
+	if (match === "dangerousBash") {
+		const path = protectedWrite(command, paths);
+		if (path !== undefined) return `May change \`${path}\`, a protected path (repository or tool configuration).`;
 	}
 	if (match === "oversize") return detail;
 	if (match === "outsideCwdRead" && detail !== undefined) return detail;

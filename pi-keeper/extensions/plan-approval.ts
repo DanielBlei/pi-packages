@@ -12,7 +12,7 @@
  * it reaches the view.
  */
 
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import {
 	Input,
@@ -34,17 +34,22 @@ import { blankLine, dialogTitle, seg, type TitleSegment } from "./title.ts";
 /** How the plan review ended; `pending` while the selector is open. */
 export type PlanReviewOutcome = "pending" | "approved" | "kept-planning" | "rejected" | "aborted" | "superseded";
 
+/** The modes a plan can be approved into. */
+export type PlanTarget = "auto" | "default" | "agentic";
+
 /** The snapshot kept in the tool result, so a resumed session shows the plan that was approved. */
 export interface PlanDetails {
 	plan: string;
 	planFile: string;
 	outcome: PlanReviewOutcome;
 	/** The mode the plan was approved into. */
-	target?: "auto" | "default";
+	target?: PlanTarget;
 	/** Feedback typed into the field (kept planning, or approved with feedback). */
 	feedback?: string;
 	/** The user edited the plan (ctrl+g) before deciding. */
 	edited: boolean;
+	/** The plan has a transcript row of its own, so the tool row shows only the header. */
+	apart?: true;
 }
 
 const OUTCOMES: readonly string[] = ["pending", "approved", "kept-planning", "rejected", "aborted", "superseded"];
@@ -68,7 +73,7 @@ export function planHeaderText(details: PlanDetails): string {
 		case "pending":
 			return `● Plan ready for review${edited}`;
 		case "approved": {
-			const mode = details.target === "auto" ? "auto mode" : "manual approval";
+			const mode = details.target === "auto" || details.target === "agentic" ? `${details.target} mode` : "manual approval";
 			return `● Plan approved · ${mode}${details.feedback === undefined ? "" : " · + feedback"}${edited}`;
 		}
 		case "kept-planning": {
@@ -149,6 +154,7 @@ export class PlanView implements Component {
 	render(width: number): string[] {
 		const w = Math.max(1, width);
 		const header = this.theme.bold(this.theme.fg(MODES.plan.color, planHeaderText(this.details)));
+		if (this.details.apart === true) return paintPlanBackground(this.theme, [truncateToWidth(header, w)], w);
 		const lines = [header, this.theme.fg("dim", `  Plan file: ${this.details.planFile}`), ""];
 		// the text column is capped, so lines stay readable on a wide terminal; 1 column of left padding
 		const markdownWidth = Math.max(3, Math.min(w, MAX_PLAN_WIDTH + 2));
@@ -174,13 +180,17 @@ export type PlanChoice =
 export const PLAN_KEEP = "No, keep planning";
 export const FEEDBACK_PLACEHOLDER = "Tell pi what to change";
 const SELECTOR_QUESTION = "The plan is ready. Start working on it?";
+/** What pi tells the terminal while the selector waits. */
+const BLOCKED_STATUS = { blocked: { kind: "permission", message: "Plan ready" } } as const;
 /** The Yes row shift+tab approves into: manual approval (second row). */
 const MANUAL_ROW = 1;
 
 export interface PlanSelectorOptions {
 	/** The Yes rows, in order; the feedback field row follows them. */
 	options: string[];
-	/** Commands the third Yes row pre-approves, as styled title segments (shown above the rows). */
+	/** Rows shown in a color of their own, by index. */
+	rowColors?: Readonly<Record<number, ThemeColor>>;
+	/** Commands the last Yes row pre-approves, as styled title segments (shown above the rows). */
 	commandSegments?: TitleSegment[];
 	signal?: AbortSignal;
 	/** Feedback typed earlier, restored after the plan editor closes. */
@@ -301,7 +311,7 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 				});
 				const rows = options.flatMap((option, i) => {
 					const prefix = i === selected ? theme.fg("accent", "> ") : "  ";
-					const label = theme.fg(i === selected ? "accent" : "text", `${i + 1}. ${option}`);
+					const label = theme.fg(selector.rowColors?.[i] ?? (i === selected ? "accent" : "text"), `${i + 1}. ${option}`);
 					return wrapTextWithAnsi(`${prefix}${label}`, w);
 				});
 				// the field row: the label, then the input (placeholder while empty) on the same line
@@ -340,7 +350,7 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 					input.invalidate();
 				},
 			};
-		});
+		}, BLOCKED_STATUS);
 	} finally {
 		if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
 	}

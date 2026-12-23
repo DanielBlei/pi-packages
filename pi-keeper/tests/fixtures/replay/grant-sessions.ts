@@ -3,7 +3,7 @@
  * leak between cases. Call `g1` is answered with the grant; the later calls are judged with it. Synthetic only.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { shrinkTarget } from "./session-tree.ts";
 
 const T0 = Date.parse("2026-01-02T10:00:00Z");
@@ -28,7 +28,8 @@ export interface GrantCase {
  * directory are free, so the outside-read cases name system files that exist.
  */
 export function grantCases(outside: string): GrantCase[] {
-	const repo = join(outside, "repo");
+	// nested in the project buildGrantSession makes for the case: reads there never ask, git does
+	const repo = join(dirname(outside), "git-dirs", "project", "repo");
 	mkdirSync(join(repo, ".git"), { recursive: true });
 	const loop = 'for f in data/*.json; do cat "$f"; done';
 	const whileScript = "python3 -c 'n = 0\nwhile n < 3:\n    n += 1\nprint(n)'";

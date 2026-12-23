@@ -1,7 +1,7 @@
 /**
  * pi-keeper
  *
- * Permission modes for Pi, cycled with Ctrl+Shift+M (or Alt+M): default -> auto -> plan -> default. Agentic is entered with /mode only.
+ * Permission modes for Pi, cycled with Ctrl+Shift+M (or Alt+M): default -> auto -> agentic -> plan -> default.
  *
  * - default: reads, read-only bash and read-only tools run; everything else asks
  * - auto:    everything runs, except dangerous commands, protected paths, secrets and paths outside the cwd, which ask
@@ -380,7 +380,7 @@ export default function keeperExtension(
 			ownGrants: (...args) => ownGrants(...args),
 		});
 
-	const { applyMode, nextMode, runModeShortcut, switchMode, restoreState } = createModes({
+	const { applyMode, nextMode, runModeShortcut, switchMode, noteChildLane, restoreState } = createModes({
 		pi,
 		childMode,
 		modeState,
@@ -516,6 +516,8 @@ export default function keeperExtension(
 	const { reviewPlan } = registerExitPlanTool({
 		pi,
 		onReviewed: (...args) => onReviewed(...args),
+		showPlanRow: (...args) => showPlanRow(...args),
+		endPlanRow: (...args) => endPlanRow(...args),
 		modeState,
 		pathContext: (...args) => pathContext(...args),
 		rememberForSession: (...args) => rememberForSession(...args),
@@ -523,6 +525,8 @@ export default function keeperExtension(
 		applyMode: (...args) => applyMode(...args),
 		nextMode: (...args) => nextMode(...args),
 		switchMode: (...args) => switchMode(...args),
+		noteChildLane: (...args) => noteChildLane(...args),
+		modeMessageText: (...args) => modeMessageText(...args),
 	});
 
 	registerModeCommands({
@@ -643,7 +647,7 @@ export default function keeperExtension(
 	});
 
 	// after the session events: it reads the plan file path they restore
-	const { onReviewed, reviewNow } = registerPlanFallback({
+	const { onReviewed, reviewNow, showPlanRow, endPlanRow } = registerPlanFallback({
 		pi,
 		childMode,
 		modeState,

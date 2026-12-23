@@ -6,6 +6,9 @@
  * keeping every other setting. At session start keeper/flow-settings.ts offers that edit in a dialog
  * when the status is needs-fix, and scripts/exclude_exit_plan_mode.py does the same from a shell.
  *
+ * It also folds neighbouring tool rows into one card, excluded or not, so while it is loaded the plan gets a
+ * transcript row of its own (keeper/exit-plan-tool.ts).
+ *
  * Detection: pi reports the registered slash commands (pi.getCommands()), and
  * pi-cc-extensions registers `/ccstyle`; the caller passes that as `loaded`. Without
  * it, the package counts as present when `<agent dir>/settings.json` lists it or
@@ -45,6 +48,11 @@ function listedInSettings(agentDir: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** pi-cc-extensions runs in this session: pi lists its `/ccstyle` command. */
+export function ccExtensionsLoaded(commands: ReadonlyArray<{ source: string; name: string }>): boolean {
+	return commands.some((command) => command.source === "extension" && command.name === "ccstyle");
 }
 
 /** The status of pi-cc-extensions for this agent dir. `loaded`: pi reports its `/ccstyle` command. Never throws. */

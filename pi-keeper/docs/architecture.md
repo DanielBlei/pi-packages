@@ -46,7 +46,7 @@ it names files and symbols, not line numbers, so it stays true longer.
 | Rulebook | `extensions/rulebook/` (`rulebook.ts`, `evidence.ts`, `verdict.ts`, `fires.ts`, `edit.ts`, `state.ts`, `session-events.ts`, `edit-shape.ts`, `prompts.ts`, `stats.ts`, `probe.ts`, `probe-events.ts`, `probe-child.ts`, `review.ts`) | The rulebook engine and its files, kept apart for a split into its own package (ADR 0010, "Toward its own package"): discovery and matching, evidence and the judge, the fire path and outcomes, the regex check on rule-file writes, the Review… request |
 | UI | `extensions/keeper/rule-panel.ts`, `extensions/rulebook/edit.ts` | One rule as a settings panel: `applyRuleChange` (testable with fake effects), `setRuleField` and `editRuleFile` (pure / one synchronous read-check-write) |
 | UI | `extensions/dialog-lock.ts` | `withDialogLock`/`isDialogLocked`: a FIFO lock so only one dialog is open (pi has one editor slot and does not queue); every user-facing dialog takes it |
-| UI | `extensions/plan-approval.ts` | `PlanView` transcript row and the docked plan selector |
+| UI | `extensions/plan-approval.ts` | `PlanView` transcript row and the docked plan selector. With pi-cc-extensions loaded, the plan is a transcript entry of its own (`showPlanRow` in `keeper/plan-fallback.ts`), because that package folds neighbouring tool rows |
 | Integration | `extensions/subagents-bridge.ts`, `ui-relay.ts` | pi-subagents registry, parent UI relay for foreground child asks; `relaylessChildMode` (the mode of a child with no UI relay) |
 | Integration | `extensions/session-grants.ts`, `session-grant-store.ts` | The parent's session grants published to a per-session file, read by background children |
 | Background asks | `extensions/ask-mailbox.ts` | The file mailbox schema and hardened I/O: request, reply and cancel files under `<agent dir>/pi-keeper/asks/<sha256(parent session)>/`, strict validation, claim-by-rename, caps, sweep |
@@ -463,7 +463,7 @@ Two paths run constantly: a decision on every tool call, and a poll of the empty
 | Tool `ask_approval` | Escalates one blocked call in agentic mode (`defaultActive: false`; declared in every mode so the tool list never changes; default and plan deny it, auto answers that it works only in agentic) |
 | Command `/blocked`, `agent_settled` | Lists and approves blocked calls; the row at the end of a run (`keeper/blocked-command.ts`) |
 | Commands `/mode`, `/plan`, `/permissions`, `/rules`, `/keeper`, `/approvals` | Mode picker, plan file, rule management, the rulebook listing, settings (selector + `<setting> <value>`: on/off, a choice or a duration, persisted to the config file), open the waiting background asks (parent only) |
-| Shortcuts Alt+M, Ctrl+Shift+M (`modeShortcuts`, `/keeper`) | Cycle default → auto → plan |
+| Shortcuts Alt+M, Ctrl+Shift+M (`modeShortcuts`, `/keeper`) | Cycle default → auto → agentic → plan |
 | Flag `--enable-builtin-tools` | Bring back pi's grep/find/ls |
 
 ## State

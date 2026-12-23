@@ -50,7 +50,7 @@ export const SAFER_ROUTES: Record<string, string> = {
 	outsideCwdBashWrite: "Write it in the project or the scratch dir and name where it should go.",
 	outsideCwd: "Write it in the project or the scratch dir and name where it should go.",
 	outsideCwdDestructive: "Leave the target alone. If it is a variable, use the literal path so it can be checked.",
-	outsideCwdRun: "Run it in the project, or on a copy in the scratch dir.",
+	outsideCwdRun: "Run it in the project, or on a copy in the scratch dir. If it only reads, name the files by absolute path, without `cd`.",
 	protectedPath: "These files change how later work is run or checked. Put the proposed change in the caveats.",
 	secretFile: "Work without the value: use its name, a placeholder or a fixture.",
 	secretBash: "Work without the value: use its name, a placeholder or a fixture.",
@@ -70,7 +70,7 @@ const MOVE_ON =
 const REMIND_AT = 10;
 const LOOK_BACK = `${REMIND_AT} calls were blocked in this run. Look at them together: if they serve the same step, leave that step and`;
 const CHILD_ENDING =
-	"Don't reach the same effect another way. If nothing safer serves the task, leave this step and go on with the rest. Say in your report what you skipped and why; your parent decides.";
+	"Don't reach the same effect another way. If nothing safer serves the task, leave this step and go on with the rest. Say in your report what you skipped and why, with the block's id and the exact command; your parent decides.";
 
 export const saidNo = (id: string, note?: string): string =>
 	`Your user said no to ${id}. That is final for this run: don't ask again and don't look for another route to it. ${

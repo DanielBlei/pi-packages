@@ -382,20 +382,27 @@ describe("dialog catalogue", () => {
 describe("dialog catalogue: plan approval and /permissions", () => {
 	const PLAN_AUTO = "Yes, in auto mode";
 	const PLAN_MANUAL = "Yes, approving each edit";
+	const PLAN_AGENTIC = "Yes, in agentic mode";
 	const PLAN_KEEP = "No, keep planning";
 
 	const PLAN_ROWS: Array<{ name: string; params: Record<string, unknown>; title: RegExp; options: string[] }> = [
 		{
-			name: "15a. exit_plan_mode without commands: 3 rows, the last one is the feedback field",
+			name: "15a. exit_plan_mode without commands: 4 rows, the last one is the feedback field",
 			params: {},
 			title: /Plan ready\n .*Start working on it\?/,
-			options: [PLAN_AUTO, PLAN_MANUAL, PLAN_KEEP],
+			options: [PLAN_AUTO, PLAN_MANUAL, PLAN_AGENTIC, PLAN_KEEP],
 		},
 		{
-			name: "15b. exit_plan_mode with commands: 4 rows, the third allows them for the session",
+			name: "15b. exit_plan_mode with commands: 5 rows, the fourth allows them for the session",
 			params: { commands: ["npm test", "rtk git commit -m x", "git push"] },
 			title: /Commands to allow for the session if you choose that option: `npm test`, `git commit`/,
-			options: [PLAN_AUTO, PLAN_MANUAL, "Yes, approving each edit, and allow `npm test`, `git commit` for this session", PLAN_KEEP],
+			options: [
+				PLAN_AUTO,
+				PLAN_MANUAL,
+				PLAN_AGENTIC,
+				"Yes, approving each edit, and allow `npm test`, `git commit` for this session",
+				PLAN_KEEP,
+			],
 		},
 	];
 	for (const row of PLAN_ROWS) {
@@ -427,7 +434,7 @@ describe("dialog catalogue: plan approval and /permissions", () => {
 		withSandbox(async (sb) => {
 			const { h } = await startPlanning(sb);
 			// down to the field, Enter on the empty field (ignored), then type and Enter
-			h.answer(/Plan ready/, { keys: [KEY.down, KEY.down, KEY.enter, "m", "o", "r", "e", KEY.enter] });
+			h.answer(/Plan ready/, { keys: [KEY.down, KEY.down, KEY.down, KEY.enter, "m", "o", "r", "e", KEY.enter] });
 			const run = await h.runTool("exit_plan_mode", {});
 			h.assertNoPendingAnswers();
 			assert.match(run.text, /more/);

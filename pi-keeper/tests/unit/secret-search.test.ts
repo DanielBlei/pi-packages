@@ -260,7 +260,8 @@ test("a file list reaches its reader through redirections, quotes, filters, grou
 });
 
 test("a file list of a directory outside the project is an unchecked hit at once, not a walk", () => {
-	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdf-outside-")));
+	// not under the temp dir, which may be read and is walked
+	const base = realpathSync(mkdtempSync("/var/tmp/pdf-outside-"));
 	try {
 		const project = join(base, "project");
 		const outside = join(base, "outside");

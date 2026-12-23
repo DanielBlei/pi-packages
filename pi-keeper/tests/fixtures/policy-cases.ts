@@ -321,6 +321,41 @@ export const CASES: Case[] = [
 		expect: all("run"),
 	},
 
+	{
+		id: "read-2/git-c-after-dir-grant",
+		covers: ["READ-2", "RUN-1"],
+		files: { "{outside}/d/a.txt": "x\n", "{outside}/d/.git/HEAD": "ref: refs/heads/main\n" },
+		steps: [read("{outside}/d/a.txt", /allow reading from/i), bash("git -C {outside}/d log --oneline")],
+		expect: all("run"),
+	},
+	{
+		id: "read-2/git-c-in-a-subagent-after-dir-grant",
+		covers: ["READ-2", "RUN-1", "SUB-7"],
+		files: { "{outside}/d/a.txt": "x\n", "{outside}/d/.git/HEAD": "ref: refs/heads/main\n" },
+		child: true,
+		parent: [read("{outside}/d/a.txt", /allow reading from/i)],
+		steps: [
+			bash(
+				"git -C {outside}/d diff --stat main...HEAD && git -C {outside}/d merge-base main HEAD && git -C {outside}/d log --oneline -5 && git -C {outside}/d ls-files docs | head -20",
+			),
+		],
+		expect: all("run"),
+	},
+	{
+		id: "run-3/git-c-commit-after-dir-grant",
+		covers: ["RUN-3"],
+		files: { "{outside}/d/a.txt": "x\n", "{outside}/d/.git/HEAD": "ref: refs/heads/main\n" },
+		steps: [read("{outside}/d/a.txt", /allow reading from/i), bash("git -C {outside}/d commit -m x")],
+		expect: all("ask"),
+	},
+	{
+		id: "read-1/temp-file-list-to-reader",
+		covers: ["READ-1"],
+		files: { "{tmp}/logs/a.log": "x\n" },
+		steps: [bash("find {tmp}/logs -name '*.log' | xargs grep x")],
+		expect: all("run"),
+	},
+
 	// SEC-1: secret reads, searches, uploads, env dumps and printed credentials ask in every mode
 	{
 		id: "sec-1/read-tool-env",
@@ -797,6 +832,19 @@ export const CASES: Case[] = [
 		expect: dap("ask", "ask", "deny"),
 	},
 	{
+		id: "prot-1/compare-is-no-write",
+		covers: ["PROT-1", "RUN-1"],
+		files: { "{project}/.git/config": "x\n" },
+		steps: [bash("awk '$1 > 2' .git/config")],
+		expect: all("run"),
+	},
+	{
+		id: "prot-1/awk-redirect",
+		covers: ["PROT-1"],
+		steps: [bash(`awk '{print > ".git/hooks/pre-commit"}' notes.txt`)],
+		expect: dap("ask", "ask", "deny"),
+	},
+	{
 		id: "prot-1/bashrc-append",
 		covers: ["PROT-1"],
 		files: { "{home}/.bashrc": "x\n" },
@@ -1187,6 +1235,20 @@ export const CASES: Case[] = [
 		parent: [read("{project}/.env", /on this file this session/)],
 		steps: [read("{project}/.env.prod")],
 		expect: all("ask"),
+	},
+	{
+		id: "sub/launch-outside-project",
+		covers: ["SUB-9"],
+		files: { "{outside}/d/a.txt": "x\n" },
+		steps: [{ tool: "subagent", input: { agent: "scout", task: "list files", cwd: "{outside}/d" } }],
+		expect: all("deny"),
+	},
+	{
+		id: "sub/launch-in-project-directory",
+		covers: ["SUB-9"],
+		files: { "{project}/src/a.txt": "x\n" },
+		steps: [{ tool: "subagent", input: { agent: "scout", task: "list files", cwd: "{project}/src" } }],
+		expect: all("run"),
 	},
 	{ id: "sub/launch", covers: ["SUB-8"], steps: [{ tool: "subagent", input: { agent: "scout", task: "list files" } }], expect: all("run") },
 	{

@@ -126,6 +126,17 @@ function subagentFields(input: unknown): { top: Record<string, unknown>; options
 	return { top, options };
 }
 
+/**
+ * The local directory a fresh launch names for its child, as typed. Undefined for a management `action`, for a run on
+ * another machine, and when the call names none (the child then works where the session does).
+ */
+export function launchCwd(call: ToolCall): string | undefined {
+	const { top, options } = subagentFields(call.input);
+	const sources = [top, options];
+	if (sources.some((source) => given(source.action) || given(source.machine))) return undefined;
+	return sources.map((source) => source.cwd).find((cwd): cwd is string => typeof cwd === "string" && given(cwd) && cwd.trim() !== "");
+}
+
 /** The action that stores a workflow script to run later, with no tool call behind its children. */
 const SCHEDULE_ACTION = "schedule.create";
 

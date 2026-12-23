@@ -114,17 +114,21 @@ export function createModes({
 		return true;
 	};
 
+	function noteChildLane(mode: ModeName, ctx: ExtensionContext): void {
+		if (MODES[mode].unattended === true && !settingsState.config.subagentsFollowAuto)
+			ctx.ui.notify(
+				"subagents-follow-auto is off, but in agentic mode subagents run in the auto lane; what they would ask about is blocked.",
+				"info",
+			);
+	}
+
 	function switchMode(mode: ModeName, ctx: ExtensionContext, options: { announce?: boolean } = {}): void {
 		if (childMode !== undefined) {
 			ctx.ui.notify(`Subagent children stay in ${childMode} mode (set by the parent)`, "warning");
 			return;
 		}
 		applyMode(mode, ctx, { announce: options.announce ?? true });
-		if (MODES[mode].unattended === true && !settingsState.config.subagentsFollowAuto)
-			ctx.ui.notify(
-				"subagents-follow-auto is off, but in agentic mode subagents run in the auto lane; what they would ask about is blocked.",
-				"info",
-			);
+		noteChildLane(mode, ctx);
 		ctx.ui.notify(`Mode: ${MODES[mode].badge}`, "info");
 	}
 
@@ -154,5 +158,5 @@ export function createModes({
 		applyMode(modeState.current, ctx, { announce: false });
 	}
 
-	return { applyMode, nextMode, runModeShortcut, switchMode, restoreState };
+	return { applyMode, nextMode, runModeShortcut, switchMode, noteChildLane, restoreState };
 }

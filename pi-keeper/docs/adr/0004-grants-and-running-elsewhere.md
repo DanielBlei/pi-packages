@@ -8,6 +8,16 @@
 - **Running elsewhere asks.** A command that is not read-only, run outside the
   project (`cd`, `pushd`, `git -C`, `make -C`, `npm --prefix`), runs code and can
   write anywhere in that tree. A read grant never covers it: its label says read.
+- **Read-only git elsewhere is a read.** `git -C <repo> log`, or git after a `cd`,
+  runs where the whole repository may be read: the project's own, temp, scratch, a
+  granted folder that holds its root, or all outside reads. Only git: npm, yarn and
+  gh run code of the folder they start in. Git also reads the repository's config,
+  which can name a program (`core.fsmonitor`); auto already accepts that. A
+  repository nested in the project still asks, and a remembered git rule never
+  applies through a read grant. When a read grant would settle an ask, plan's
+  dialog offers it too.
+- **A loop header runs nothing.** After a `cd`, `for`, `done` or `read` is no
+  command: the body is judged by itself.
 - **Two levels of folder grant:** *read* and *work in*. "Work in `<dir>`" means
   auto treats it like the project; one clear answer instead of separate grants
   for running, writing and deleting.

@@ -156,7 +156,7 @@ export function dialogOptions(input: DialogOptionsInput): DialogOptions {
 	if (input.runGrantLabel !== undefined) primary.push(input.runGrantLabel);
 	if (input.secretGrant === true) primary.push(secretGrantLabel(input.toolName));
 	// all outside reads for the session, one choice away like the per-directory grant
-	if (input.ruleMatch === "outsideCwdRead") primary.push(ALLOW_OUTSIDE_READS);
+	if (input.ruleMatch === "outsideCwdRead" || input.readGrantLabel !== undefined) primary.push(ALLOW_OUTSIDE_READS);
 	if (input.toolGrantLabel !== undefined) primary.push(input.toolGrantLabel);
 	if (input.projectToolGrantLabel !== undefined) primary.push(input.projectToolGrantLabel);
 	if (input.loopGlobsGrant === true && !runsFreely(input.mode))

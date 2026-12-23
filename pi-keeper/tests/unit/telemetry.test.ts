@@ -384,7 +384,7 @@ async function answered(
 	mkdirSync(join(sandbox.cwd, "data"), { recursive: true });
 	writeFileSync(join(sandbox.cwd, "data", "a.json"), "{}");
 	writeFileSync(join(sandbox.cwd, ".env"), "TOKEN=synthetic\n");
-	mkdirSync(join(sandbox.tmp, "repo", ".git"), { recursive: true });
+	mkdirSync(join(sandbox.cwd, "repo", ".git"), { recursive: true });
 	const h = await startPi({ sandbox });
 	await h.session();
 	if (mode !== undefined) await h.command("mode", mode);
@@ -415,7 +415,7 @@ test("each dialog answer that makes a session grant logs its kind", async () => 
 		const { row } = await answered(tool, input, [choice], mode);
 		assert.deepEqual(row.grant, grant, `${tool} ${JSON.stringify(input)}`);
 	}
-	const git = await answered("bash", (sb) => bash(`cd ${join(sb.tmp, "repo")} && git log`), [/^Yes, and allow git in /]);
+	const git = await answered("bash", (sb) => bash(`cd ${join(sb.cwd, "repo")} && git log`), [/^Yes, and allow git in /]);
 	assert.equal((git.row.grant as { kind: string }).kind, "git-dirs");
 	assert.deepEqual(
 		(git.row.grant as { dirs: string[] }).dirs.map((d) => `git in ${d}/`),

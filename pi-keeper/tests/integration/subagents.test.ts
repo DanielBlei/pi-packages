@@ -6,7 +6,7 @@
  */
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox } from "../mocks/pi.ts";
@@ -808,5 +808,42 @@ describe("parent: single subagent launches (gate, acceptance, output)", () => {
 		];
 		for (const input of calls) assert.equal((await h.tool("subagent", input)).blocked, false, JSON.stringify(input));
 		assert.deepEqual(h.dialogs, []);
+	});
+});
+
+describe("SUB-9: a launch whose child would be locked by its directory is refused", () => {
+	it("in every mode, with the correction in the message; valid launches still run", async () => {
+		const sb = sandboxed();
+		mkdirSync(join(sb.cwd, ".git"), { recursive: true });
+		mkdirSync(join(sb.cwd, "src"));
+		const other = join(sb.root, "other");
+		mkdirSync(other);
+		const h = await startPi({ sandbox: sb });
+		await h.session();
+		for (const mode of ["default", "plan", "auto", "agentic"]) {
+			await h.command("mode", mode);
+			await h.prompt("go");
+			for (const [tool, input] of [
+				["subagent", { agent: "scout", task: "look", cwd: other }],
+				["subagent", { agent: "scout", task: "look", options: { cwd: other } }],
+				["subagent", { agent: "scout", task: "look", cwd: "../other" }],
+				["subagent_launch", { agent: "scout", task: "look", cwd: "/" }],
+			] as const) {
+				const refused = await h.tool(tool, input);
+				assert.equal(refused.blocked, true, `${mode} ${JSON.stringify(input)}`);
+				assert.match(refused.reason ?? "", /Nothing was launched: .* Start it in the project/);
+			}
+			for (const [tool, input] of [
+				["subagent", { agent: "scout", task: "look" }],
+				["subagent", { agent: "scout", task: "look", cwd: join(sb.cwd, "src") }],
+				["subagent_launch", { agent: "scout", task: "look", cwd: sb.cwd }],
+				["subagent", { action: "list", cwd: other }],
+				["subagent", { agent: "scout", task: "look", cwd: other, machine: "box" }],
+				["subagent", { agent: "scout", task: "look", cwd: other, options: { machine: "box" } }],
+				["subagent", { agent: "scout", task: "look", cwd: join(sb.root, "not-there") }],
+			] as const)
+				assert.equal((await h.tool(tool, input)).blocked, false, `${mode} ${JSON.stringify(input)}`);
+		}
+		assert.equal(h.dialogs.length, 0);
 	});
 });

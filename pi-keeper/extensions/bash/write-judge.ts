@@ -15,6 +15,7 @@ import {
 	scratchOf,
 	type Segment,
 } from "./paths.ts";
+import { lexLine, lineCommands } from "./lexer.ts";
 import { DOTDOT, climbsThroughLink, feedScripts, joinContinuations, looseUnits, tokenize } from "./tokenizer.ts";
 import { extractStdinFeeds, maskForAnalysis, stripPrefixes } from "./prefix.ts";
 import { hasRemoval, nestedScripts, runnerInner, scanUnits, type PathContext } from "./scan.ts";
@@ -26,33 +27,61 @@ import { HARMLESS_DEVICES, landsAt, segmentBlocker, segmentDirs, targetProblem, 
 import { REMOVERS, autoWritableWord, inRunDir, isAbsent, isDangerousUnit, tempTop, xargsFed } from "./places.ts";
 import { redirectTargets } from "./search.ts";
 
+/** A redirect target the shell still expands: `bashWriteTargets` can't say which file it opens. */
+const EXPANDS = /[$`*?[{]/;
+
+/**
+ * True when every command of the line is on the read-only list and each redirect names a literal, unprotected file. A
+ * `>` or a word such as `rm` in its text is then data (`jq 'select(.a > 1)'`). `bashWriteTargets` does not list every
+ * protected file (`~/.bashrc`), so the redirects are checked here too. An allowlist on purpose: programs nested in other commands' arguments can't be listed.
+ */
+export function provenRead(text: string, ctx: PathContext): boolean {
+	if (/`|\$\(|[<>]\(/.test(text)) return false;
+	const tokens = lexLine(text);
+	if (tokens === null) return false;
+	const commands = lineCommands(tokens);
+	// after a `cd`, where a group's redirect lands is not tracked (`cd .git; { cd ..; } > config`)
+	const moves = commands.some(({ argv }) => DIR_CHANGERS.has(argv[0] ?? ""));
+	const unsure = (target: string): boolean =>
+		EXPANDS.test(target) || DOTDOT.test(target) || (moves && !/^[/~]/.test(target)) || isProtectedPath(target, ctx);
+	if (tokens.some((token) => "redirect" in token && unsure(token.redirect))) return false;
+	return commands.every(
+		({ argv }) => DIR_CHANGERS.has(argv[0] ?? "") || segmentBlocker({ argv, globs: argv.map(() => false) }, ctx.cwd) === undefined,
+	);
+}
+
 /**
  * True when the command looks dangerous (ask in default and auto):
  * DANGEROUS_COMMANDS, critical-path rm, safety-off flags, download-and-run,
- * and writes that name a protected path. Accident guard only.
+ * and writes that name a protected path. Accident guard only. `readsOnly`: the
+ * caller proved that what the command expands to only reads.
  */
-export function isDangerousCommand(command: string, ctx: PathContext): boolean {
+export function isDangerousCommand(command: string, ctx: PathContext, readsOnly = false): boolean {
 	// heredoc/here-string text is data, except when a shell reads it or bash expands substitutions in it
 	const { text, feeds } = extractStdinFeeds(command);
 	if (feedScripts(feeds).some((script) => isDangerousCommand(script, ctx))) return true;
 	const joined = joinContinuations(text);
 	if (DANGEROUS_RAW_PATTERNS.some((pattern) => pattern.test(text) || pattern.test(joined))) return true;
-	const units = scanUnits(command);
 	for (const { unit, runs } of walkUnits(command, ctx.cwd)) {
 		if (!DIR_CHANGERS.has(basename(unit[0] ?? "")) && runs.some((cwd) => isDangerousUnit(unit, ctx, cwd))) return true;
 	}
+	return protectedWrite(command, ctx, readsOnly) !== undefined;
+}
+
+/** The protected path a command writes, or names next to something that may write it; undefined for none. */
+export function protectedWrite(command: string, ctx: PathContext, readsOnly = false): string | undefined {
 	// a write command naming a protected path (`mkdir .git/hooks`, `tar -C .git`)
-	if (bashWriteTargets(command, ctx, "protected").length > 0) return true;
-	if (WRITE_INDICATORS.test(text)) {
-		const words = units.flat().concat(looseUnits(text).flat());
-		// a `..` after a link is also read as the kernel follows it (`rm link/../hooks/x`)
-		const lands = (w: string): boolean =>
-			DOTDOT.test(w) &&
-			climbsThroughLink(expandHome(w, homedir(), ctx.cwd), ctx.cwd) &&
-			isProtectedPath(landsAt(expandHome(w, homedir(), ctx.cwd), ctx.cwd), ctx);
-		if (words.some((w) => looksLikePath(w) && (isProtectedPath(w, ctx) || lands(w)) && !isSubagentArtifactPath(w, ctx))) return true;
-	}
-	return false;
+	const [target] = bashWriteTargets(command, ctx, "protected");
+	if (target !== undefined) return target;
+	const { text } = extractStdinFeeds(command);
+	if (!WRITE_INDICATORS.test(text) || readsOnly || provenRead(text, ctx)) return undefined;
+	const words = scanUnits(command).flat().concat(looseUnits(text).flat());
+	// a `..` after a link is also read as the kernel follows it (`rm link/../hooks/x`)
+	const lands = (w: string): boolean =>
+		DOTDOT.test(w) &&
+		climbsThroughLink(expandHome(w, homedir(), ctx.cwd), ctx.cwd) &&
+		isProtectedPath(landsAt(expandHome(w, homedir(), ctx.cwd), ctx.cwd), ctx);
+	return words.find((w) => looksLikePath(w) && (isProtectedPath(w, ctx) || lands(w)) && !isSubagentArtifactPath(w, ctx));
 }
 
 /**

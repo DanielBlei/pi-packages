@@ -53,6 +53,15 @@ describe("a planning run that ends without exit_plan_mode", () => {
 		assert.deepEqual(answers(h)[0].options, { triggerTurn: true });
 	});
 
+	it("approval into agentic mode hands over its instructions: no mode message goes out here", async () => {
+		const { h } = await planning();
+		h.answer(READY, "Yes, in agentic mode");
+		await endRun(h);
+		h.assertNoPendingAnswers();
+		assert.match(lastStatus(h), /agentic/);
+		assert.match(String(answers(h)[0].message.content), /^Plan approved by the user[\s\S]*# Agentic mode[\s\S]*Caveats/);
+	});
+
 	it("does nothing after the model called the tool, whatever the user decided", async () => {
 		for (const decision of ["Yes, in auto mode", "esc"]) {
 			const { h } = await planning();

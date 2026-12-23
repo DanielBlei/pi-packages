@@ -4,6 +4,7 @@ import { hasSubstitution } from "../bash/tokenizer.ts";
 import { commandUnits, type PathContext } from "../bash/scan.ts";
 import { unitsWithDirs } from "../bash/walk.ts";
 import { isCoveredByPrefixes } from "../bash/prefix-grants.ts";
+import { isDangerousCommand, provenRead } from "../bash/write-judge.ts";
 import { ANY_TOOL } from "../modes/tool-names.ts";
 import { expandCommand } from "../program/entry.ts";
 import { isPlainShell } from "../program/python-scan.ts";
@@ -59,6 +60,7 @@ export const MATCHER_KIND: Record<Matcher, MatcherKind> = {
 	outsideCwd: "blind",
 	secretFile: "blind",
 	childCwdLocked: "blind",
+	launchCwd: "blind",
 	launchNested: "blind",
 	oversize: "blind",
 };
@@ -244,6 +246,9 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 			if ((seam.everywhere || PYTHON_EVERYWHERE.has(matcher)) && seam.python().some((line) => body(matcher, line, ctx))) return true;
 			const p = seam.hazard();
 			if (p?.plain === true && JUDGED_EXPANDED.has(matcher)) return body(matcher, p.call, ctx);
+			// inline python that expands to plain reads: a `>` in its text is a comparison
+			const reads = matcher === "dangerousBash" ? seam.expanded() : undefined;
+			if (reads !== undefined && provenRead(commandOf(reads.input), ctx)) return isDangerousCommand(commandOf(call.input), ctx, true);
 			if (body(matcher, call, ctx)) return true;
 			// secrets and project denies hold in every mode; the rest where the expansion is what would be allowed
 			return (

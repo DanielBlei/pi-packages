@@ -1,21 +1,22 @@
 /** Who a call is judged as, and the context it is judged in. */
 
 import { type ExtensionContext, getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync } from "node:fs";
 import { LAUNCH_TOOLS } from "../modes/tool-names.ts";
 import type { ChildMode } from "../modes/prompts.ts";
 import { MODES, GLOBAL_RULES, runsFreely } from "../modes/table.ts";
 import { evaluate } from "../rules/evaluate.ts";
 import { type ToolCall, pathOf } from "../rules/calls.ts";
-import { launchNestedCalls, launchNestedHazards } from "../rules/launch.ts";
+import { launchCwd, launchNestedCalls, launchNestedHazards } from "../rules/launch.ts";
 import { type EvalContext, type ToolHints, type Decision, SEVERITY } from "../rules/types.ts";
-import { createScratchDir, isClaimableScratchDir, isSubagentOutputPath } from "../bash/paths.ts";
+import { createScratchDir, isClaimableScratchDir, isSubagentOutputPath, resolvePath } from "../bash/paths.ts";
 import { readGrantDir } from "../bash/outside-reads.ts";
 import type { PathContext } from "../bash/scan.ts";
 import type { ProjectPermissions } from "../project-rules/parse.ts";
+import { childCwdProblem } from "../child-cwd.ts";
 import { findUiRelay } from "../ui-relay.ts";
 import { type AskSubject, describe, type AskUI, readGrantDirsOf, SCRATCH_ENTRY } from "./shared.ts";
-import { secretUnderRead } from "./outside-read.ts";
+import { listsNames, secretUnderRead } from "./outside-read.ts";
 import { measure, TOO_LONG, tooLongToCheck } from "./oversize.ts";
 import { relayUi } from "./pure.ts";
 import type { ModeState, AsksState, ScratchState, GrantedState, CallsState, SettingsState } from "./state.ts";
@@ -289,6 +290,8 @@ export function createSubjects({
 	 * this one judgement, so everything else the call does is still judged.
 	 */
 	function readUnattended(call: ToolCall, decision: Decision, evalCtx: EvalContext, subject: AskSubject): Decision {
+		// names are no content: nothing to scan, and home may be listed too
+		if (listsNames(call)) return evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, { ...evalCtx, outsideReadsAllowed: true });
 		const dirs = readGrantDirsOf(call, evalCtx);
 		if (dirs === undefined) return { ...decision, detail: "Reads home, a directory above it, or a file directly in home." };
 		const secret = secretUnderRead(call, evalCtx);
@@ -333,6 +336,14 @@ export function createSubjects({
 				? { action: "ask" }
 				: judged;
 		if (!LAUNCH_TOOLS.includes(call.toolName)) return decision;
+		// the child would lock itself at its first call (child-cwd.ts): say so now, while the launch can be corrected (SUB-9)
+		const childCwd = launchCwd(call);
+		if (childCwd !== undefined && decision.action !== "deny") {
+			const at = resolvePath(childCwd, subject.cwd);
+			const problem = existsSync(at) ? childCwdProblem(at, sharedRules()?.cwd ?? subject.cwd) : undefined;
+			if (problem !== undefined)
+				return { action: "deny", rule: { tools: [call.toolName], match: "launchCwd", action: "deny" }, detail: at };
+		}
 		// A launch also runs the child's gate and acceptance commands and writes its output file: judge those as if this
 		// session ran them and keep the strictest answer, so no workflow gets past what the mode would ask about.
 		let strictest = decision;

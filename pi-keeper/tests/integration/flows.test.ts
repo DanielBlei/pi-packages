@@ -617,25 +617,28 @@ describe("flow 13: mode persistence", () => {
 		assert.match(lastStatus(h), /● default/);
 	});
 
-	it("Alt+M cycles default, auto, plan and back; each change is persisted and shown", async () => {
+	it("Alt+M cycles default, auto, agentic, plan and back; each change is persisted and shown", async () => {
 		await h.shortcut("alt+m");
 		assert.match(lastStatus(h), /^»\s+auto/);
+		await h.shortcut("alt+m");
+		assert.match(lastStatus(h), /^»»\s+agentic/);
 		await h.shortcut("alt+m");
 		assert.match(lastStatus(h), /≡ plan/);
 		await h.shortcut("alt+m");
 		assert.match(lastStatus(h), /● default/);
 		assert.deepEqual(
 			states().map((s) => s.mode),
-			["auto", "plan", "default"],
+			["auto", "agentic", "plan", "default"],
 		);
-		assert.ok(states()[1].planFilePath?.startsWith(join(sb.agentDir, "plans")));
+		assert.ok(states()[2].planFilePath?.startsWith(join(sb.agentDir, "plans")));
 		assert.deepEqual(
 			notes(h).filter((m) => m.startsWith("Mode:")),
-			["Mode: auto", "Mode: plan", "Mode: default"],
+			["Mode: auto", "Mode: agentic", "Mode: plan", "Mode: default"],
 		);
 		assert.equal(h.sentMessages.length, 0, "an idle switch sends nothing: the next prompt carries the mode");
 		await h.shortcut("ctrl+shift+m");
 		assert.match(lastStatus(h), /auto/);
+		await h.shortcut("alt+m");
 		await h.shortcut("alt+m");
 		await h.shortcut("alt+m");
 		await h.command("mode", "bogus");

@@ -3,11 +3,12 @@ import { tokenize } from "./tokenizer.ts";
 import { maskForAnalysis } from "./prefix.ts";
 import type { Blocker } from "./git-and-flags.ts";
 import { urlHost } from "./fetch.ts";
-import { isCoveredSegment, normalizeGitSegments, reasonOf, rootOf, segmentBlocker, segmentDirs, unparseableReason } from "./segment.ts";
+import { isCoveredSegment, normalizeGitSegments, reasonOf, segmentBlocker, segmentDirs, unparseableReason } from "./segment.ts";
 import {
 	CD_GIT_REASON,
 	dataLine,
 	gitInOtherRepoAfterCd,
+	gitReadsAsPlain,
 	hidesHazard,
 	readsWhereItLands,
 	stripDataFeeds,
@@ -113,15 +114,23 @@ function classifySegments(
 		const source = covered.find((c) => isCoveredSegment(normalized[k], c.prefixes, cwd, c.exact, scratch, dirs[k], gitRepos));
 		return { segment, blocker, reason: reasonOf(blocker, cwd, dir ?? null, scratch), coveredBy: source?.label };
 	});
-	const changesDirWithGit = gitInOtherRepoAfterCd(segments, normalized, cwd, gitRepos);
-	if (
-		reads !== undefined &&
-		cwd !== undefined &&
-		items.some((item) => item.blocker !== undefined && rootOf(item.segment) === "cd") &&
-		items.every((item) => item.blocker === undefined || item.segment.argv[0] === "cd") &&
-		readsWhereItLands(text, { ...reads, cwd }, scratch)
-	) {
-		for (const item of items) delete item.blocker;
+	let changesDirWithGit = gitInOtherRepoAfterCd(segments, normalized, cwd, gitRepos);
+	if (reads !== undefined && cwd !== undefined && items.some((item) => item.blocker !== undefined)) {
+		// read-only git in a repository this session may read, by `-C` or after a `cd`, is a read (ADR 0004)
+		const plain = gitReadsAsPlain(segments, { ...reads, cwd }, scratch);
+		const blocked = items.filter(
+			(item, k) =>
+				item.blocker !== undefined &&
+				(plain[k] === item.segment ||
+					segmentBlocker(plain[k] as Segment, cwd, scratch, false, dirs[k][0], fetchHosts, gitRepos) !== undefined),
+		);
+		if (
+			blocked.every((item) => item.segment.argv[0] === "cd") &&
+			(blocked.length === 0 ? !changesDirWithGit : readsWhereItLands(text, { ...reads, cwd }, scratch))
+		) {
+			for (const item of items) delete item.blocker;
+			changesDirWithGit = false;
+		}
 	}
 	if (fed && (changesDirWithGit || items.some((item) => item.blocker !== undefined)))
 		return { ...none, problem: unparseableReason(trimmed) };

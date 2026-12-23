@@ -182,6 +182,7 @@ export function body(matcher: Matcher, call: ToolCall, ctx: EvalContext): boolea
 			return isSecretFile(pathOf(call.input), ctx);
 		// set by the gate, never by a mode rule
 		case "childCwdLocked":
+		case "launchCwd":
 			return false;
 		case "launchNested":
 		case "oversize":

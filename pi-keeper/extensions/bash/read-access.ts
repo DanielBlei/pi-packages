@@ -2,20 +2,78 @@ import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { RTK_DISPLAY_FLAGS } from "../modes/command-names.ts";
 import { CHECKSUM_COMMANDS } from "../modes/write-flags.ts";
-import { canonicalize, expandHome, isInsideScratch, lstatOk, otherUserTilde, resolvePath, type Scratch, type Segment } from "./paths.ts";
+import {
+	canonicalize,
+	expandHome,
+	gitRepoRootOf,
+	isInProject,
+	isInsideScratch,
+	lstatOk,
+	otherUserTilde,
+	resolvePath,
+	type Scratch,
+	type Segment,
+} from "./paths.ts";
 import { climbsThroughLink } from "./tokenizer.ts";
 import { stripPrefixes } from "./prefix.ts";
 import type { PathContext } from "./scan.ts";
 import { lexLine } from "./lexer.ts";
 import { AWK_COMMANDS } from "./git-and-flags.ts";
 import { DIR_CHANGERS, canEnter } from "./walk.ts";
-import { gitRunsInOtherRepo, rootOf } from "./segment.ts";
+import { gitRunsInOtherRepo, rootOf, segmentDirs } from "./segment.ts";
+import { gitSubcommandStart } from "./git-repos.ts";
 import { secretSearchHits } from "./search.ts";
 import { isSecretCommand } from "./secrets.ts";
 import { NON_READING_COMMANDS, isOutsideCwdRead, outsideCwdReadPaths } from "./outside-reads.ts";
 
 /** The grants that say where a command may read: with them, a `cd` out of the project can be part of a read-only line. */
 export type ReadAccess = PathContext & { outsideReadsAllowed?: boolean };
+
+/**
+ * The repository git uses in `dir`, when this session may read all of it: the project's own, or one whose root needs
+ * no answer to read (ADR 0004). The root is judged, not `dir`: git shows the whole repository from any directory. A
+ * repository nested in the project is another one, and keeps asking.
+ */
+function readableRepo(dir: string, ctx: ReadAccess & { cwd: string }, scratch: Scratch | undefined): string | undefined {
+	const root = gitRepoRootOf(dir);
+	if (root === undefined || root === gitRepoRootOf(ctx.cwd)) return root;
+	if (isInProject(root, ctx.cwd)) return undefined;
+	const readable =
+		ctx.outsideReadsAllowed === true || !isOutsideCwdRead(root, ctx) || (scratch !== undefined && isInsideScratch(root, scratch));
+	return readable ? root : undefined;
+}
+
+/** Where `git [-C <dir>]… <sub>` works when it starts in `dir`; undefined for any other global option. */
+function gitWorksIn(argv: readonly string[], dir: string | undefined): string | undefined {
+	let at = dir;
+	for (let i = 1; i < argv.length && (argv[i] ?? "").startsWith("-"); i++) {
+		if (argv[i] === "--no-pager" || argv[i] === "--no-optional-locks") continue;
+		const target = argv[++i];
+		if (argv[i - 1] !== "-C" || target === undefined || at === undefined || /[$`*?[{]/.test(target) || otherUserTilde(target))
+			return undefined;
+		at = resolvePath(expandHome(target, homedir(), at), at);
+	}
+	return at;
+}
+
+/**
+ * The segments with `git -C <repo> <sub>` as `git <sub>` where that repository may be read, to judge whether the line
+ * only reads. Not for rule coverage: a remembered git rule never applies in a repository allowed for reading only.
+ */
+export function gitReadsAsPlain(segments: readonly Segment[], ctx: ReadAccess & { cwd: string }, scratch: Scratch | undefined): Segment[] {
+	const dirs = segmentDirs([...segments], ctx.cwd);
+	return segments.map((segment, k) => {
+		const stripped = stripPrefixes(segment.argv, segment.globs, true);
+		const argv = canonicalize(stripped?.argv ?? []);
+		if (stripped === null || basename(argv[0] ?? "") !== "git") return segment;
+		const [dir] = dirs[k] ?? [];
+		const at = gitWorksIn(argv, dir);
+		const repo = at === undefined ? undefined : readableRepo(at, ctx, scratch);
+		const globs = stripped.globs.slice(stripped.argv.length - argv.length);
+		const start = repo === undefined ? undefined : gitSubcommandStart(argv, globs, dir, ctx.cwd, [repo]);
+		return start === undefined ? segment : { argv: [argv[0] ?? "", ...argv.slice(start)], globs: [false, ...globs.slice(start)] };
+	});
+}
 
 /** Commands that only read, and load no config or code from the directory they run in (git, gh, npm and yarn do). */
 const CWD_NEUTRAL = new Set([
@@ -98,7 +156,7 @@ export function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: stri
 			moved = true;
 			skippable ||= mayStop;
 		} else {
-			if (moved && !readsOnlyThere(argv, dir, readable)) return false;
+			if (moved && !readsOnlyThere(argv, dir, readable, (at) => readableRepo(at, ctx, scratch) !== undefined)) return false;
 			mayStop = true;
 		}
 		if (op === ";") {
@@ -111,8 +169,13 @@ export function readsWhereItLands(command: string, ctx: ReadAccess & { cwd: stri
 	return moved;
 }
 
-/** A command that behaves the same in any directory, naming nothing there that may not be read. */
-function readsOnlyThere(argv: readonly string[], dir: string, readable: (path: string) => boolean): boolean {
+/** A command that behaves the same in any directory, or git in a repository that may be read, naming nothing there that may not be. */
+function readsOnlyThere(
+	argv: readonly string[],
+	dir: string,
+	readable: (path: string) => boolean,
+	readableGit: (dir: string) => boolean,
+): boolean {
 	const stripped = stripPrefixes(
 		[...argv],
 		argv.map(() => false),
@@ -120,7 +183,11 @@ function readsOnlyThere(argv: readonly string[], dir: string, readable: (path: s
 	);
 	const [root, ...args] = canonicalize(stripped?.argv ?? []);
 	if (root === undefined) return false;
-	if (root === "rtk" ? !RTK_FILE_READERS.has(args.find((a) => !RTK_DISPLAY_FLAGS.test(a)) ?? "") : !CWD_NEUTRAL.has(root)) return false;
+	if (root === "git") {
+		const at = gitWorksIn([root, ...args], dir);
+		if (at === undefined || !readableGit(at)) return false;
+	} else if (root === "rtk" ? !RTK_FILE_READERS.has(args.find((a) => !RTK_DISPLAY_FLAGS.test(a)) ?? "") : !CWD_NEUTRAL.has(root))
+		return false;
 	if (NON_READING_COMMANDS.has(root)) return true;
 	return args.every((arg) => {
 		// the value of `--flag=name` and of `-fname` is a name too
