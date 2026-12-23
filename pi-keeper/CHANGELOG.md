@@ -29,6 +29,7 @@
 - A loop of reads after a `cd` no longer counts as running a command there.
 - A rulebook rule that fires without asking for another turn no longer cancels a continuation that another extension asked for.
 - A dialog that was open at `/reload` or a session switch no longer blocks later permission prompts, and a dialog of another extension that uses the same lock no longer opens over one.
+- The check of a rule file against recent answers runs again when pi-keeper is installed outside pi's own folder. It said that it could not run.
 
 ## 0.2.4 - 2026-12-22
 

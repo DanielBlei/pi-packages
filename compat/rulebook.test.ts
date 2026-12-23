@@ -4,8 +4,8 @@
  */
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CLAIM, type Home, home, KEEPER, OLD_KEEPER, openPi, type Pi, RULEBOOK, writeRule } from "./pi.ts";
@@ -59,7 +59,7 @@ test("pi-keeper alone, with rules: they run, and one notice names pi-rulebook, a
 	assert.equal(await claim(pi), 1);
 	await pi.reload();
 	assert.equal(installNotices(pi).length, 1);
-	assert.match(installNotices(pi)[0] ?? "", /pi-keeper runs 1 rulebook rule of yours\. From 0\.4\.0 it will not/);
+	assert.match(installNotices(pi)[0] ?? "", /^warning: pi-keeper runs 1 rulebook rule of yours\. From 0\.4\.0 it will not/);
 	assert.deepEqual([rulesCommands(pi), newRule(pi)], [["rules"], ["pi-keeper"]]);
 });
 
@@ -261,4 +261,24 @@ test("pi-keeper's approvals and figures are taken over once", async () => {
 test("the dialog lock is the same file in both packages: they share its queue", () => {
 	const lock = (entry: string): string => readFileSync(join(entry, "..", "dialog-lock.ts"), "utf8");
 	assert.equal(lock(KEEPER), lock(RULEBOOK));
+});
+
+test("the regex check runs from an install outside pi's own tree", async () => {
+	for (const [entry, probed] of [
+		[RULEBOOK, "pi-rulebook-probed"],
+		[KEEPER, "pi-keeper-rule-probed"],
+	] as const) {
+		const at = home();
+		const source = dirname(dirname(entry));
+		const installed = join(at.agentDir, "node_modules", "installed");
+		for (const part of ["package.json", "extensions", "prompts", "prompt-templates"])
+			cpSync(join(source, part), join(installed, part), { recursive: true });
+		const pi = await open(at, { load: [join(installed, "extensions", "index.ts")], mode: "rpc", select: () => "Yes" });
+		const path = join(at.agentDir, entry === RULEBOOK ? "pi-rulebook" : "pi-keeper", "rules", "new.md");
+		await pi.say(fauxToolCall("write", { path, content: "---\ndescription: d\ncondition: \\btests pass\\b\n---\nQuote it.\n" }));
+		assert.equal(existsSync(path), true);
+		const check = JSON.stringify(pi.entries.find((entry) => entry.customType === probed));
+		assert.match(check, /Rule new/);
+		assert.doesNotMatch(check, /could not run|did not finish/);
+	}
 });

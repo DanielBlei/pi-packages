@@ -62,5 +62,6 @@ export function notifyRuleFiles(ctx: ExtensionContext, agentDir: string): void {
 	const notice = ruleFilesNotice(ctx.cwd, agentDir);
 	if (notice === undefined) return;
 	notified.add(id);
-	ctx.ui.notify(notice, "info");
+	// an "info" notice is one status line, and the "Reloaded" status of /reload replaces it
+	ctx.ui.notify(notice, "warning");
 }

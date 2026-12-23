@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { getPackageDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { editsOf } from "./edit-shape.ts";
 import { findProjectRoot } from "../project-rules/files.ts";
@@ -31,28 +32,21 @@ const PROBE_MAX_BUFFER = 16 * 1024 * 1024;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /**
- * `jiti/register`, the loader hook that runs TypeScript in the child. Node's own
- * type stripping skips `node_modules`, so an npm-installed package's child half
- * would not load without it; plain node is the fallback for a checkout. The
- * subpath is import-only in jiti's exports, so `import.meta.resolve` is the
- * first try and the register file next to the resolved package entry the
- * second. Undefined when jiti cannot be resolved, which cannot happen where
- * this module loaded.
+ * `jiti/register`, the loader hook that runs TypeScript in the child: Node's own
+ * type stripping skips `node_modules`. jiti belongs to pi, and an installed
+ * package is not always inside pi's tree, so pi's folder is asked first.
+ * Undefined when there is no jiti: plain node, which is enough in a checkout.
  */
 function jitiRegister(): string | undefined {
-	try {
-		const resolved = import.meta.resolve?.("jiti/register");
-		if (typeof resolved === "string" && resolved !== "") return resolved;
-	} catch {
-		/* fall through to the path next to the package entry */
+	for (const from of [join(getPackageDir(), "package.json"), fileURLToPath(import.meta.url)]) {
+		try {
+			const register = join(dirname(createRequire(from).resolve("jiti")), "jiti-register.mjs");
+			if (existsSync(register)) return pathToFileURL(register).href;
+		} catch {
+			/* not from here */
+		}
 	}
-	try {
-		const entry = createRequire(import.meta.url).resolve("jiti");
-		const register = join(dirname(entry), "jiti-register.mjs");
-		return existsSync(register) ? pathToFileURL(register).href : undefined;
-	} catch {
-		return undefined;
-	}
+	return undefined;
 }
 
 /** The sessions folder of every project: the parent of this session's folder. */

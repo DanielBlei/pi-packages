@@ -2,4 +2,15 @@
 
 ## 0.1.0 - unreleased
 
-The rulebook of pi-keeper as a package of its own ([ADR 0001](docs/adr/0001-ground-rules.md)).
+The rulebook of pi-keeper as a package of its own, with the same features.
+
+- Rules, `/rules`, `/new-rule`, the evidence judge, statistics and the regex check work as in pi-keeper. pi-keeper is not needed.
+- Your pi-keeper rules keep working where they are. Approvals, statistics and judge settings are copied once; pi-keeper's own files are never changed. See [Moving from pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md#moving-from-pi-keeper).
+- New rules are saved to `<agent dir>/pi-rulebook/rules/` and `<project>/.pi/rulebook/`.
+- Beside pi-keeper 0.3.0 or later, only pi-rulebook runs the rules. Beside an older one it stays off and says so.
+
+Different from pi-keeper:
+
+- The check of a rule file the model writes is shown after the write, not in the approval dialog before it.
+- `command -v pytest` is no longer evidence that the tests ran.
+- `on: answer` is accepted in a rule file. Any other value skips the file.

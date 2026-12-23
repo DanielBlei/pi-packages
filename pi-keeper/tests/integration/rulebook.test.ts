@@ -798,6 +798,9 @@ describe("a project rule needs one review", () => {
 });
 
 describe("a broken rule file", () => {
+	/** Every warning but the notice that the rulebook moved to pi-rulebook. */
+	const skipWarning = (n: { type?: string; message: string }): boolean => n.type === "warning" && !n.message.includes("npm:pi-rulebook");
+
 	it("is skipped with one warning and the session still starts and works", async () => {
 		const sb = sandboxed();
 		writeRule(sb, "broken.md", "description: Broken.\ncondition: (?i)[", "body");
@@ -805,7 +808,7 @@ describe("a broken rule file", () => {
 		const h = await start(sb);
 		await h.session();
 		await h.prompt("go");
-		const warnings = h.notifications.filter((n) => n.type === "warning").map((n) => n.message);
+		const warnings = h.notifications.filter(skipWarning).map((n) => n.message);
 		assert.equal(warnings.length, 1, JSON.stringify(warnings));
 		assert.match(warnings[0], /broken\.md: the condition does not compile/);
 		await h.turnEnd(BREAKS);
@@ -823,7 +826,7 @@ describe("a broken rule file", () => {
 		await h.session();
 		await h.prompt("one");
 		await h.prompt("two");
-		assert.equal(h.notifications.filter((n) => n.type === "warning").length, 1);
+		assert.equal(h.notifications.filter(skipWarning).length, 1);
 	});
 });
 

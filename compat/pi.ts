@@ -66,7 +66,7 @@ export interface PiOptions {
 	/** Extensions in load order: files, or code. */
 	readonly load: Array<string | Inline>;
 	/** `tui` has a UI; `print` is `pi -p` and an in-process subagent. */
-	readonly mode?: "tui" | "print";
+	readonly mode?: "tui" | "rpc" | "print";
 	/** A session file to resume. */
 	readonly resume?: string;
 	/** Answers a selection dialog; undefined leaves it open. */
@@ -97,7 +97,7 @@ export async function openPi(at: Home, options: PiOptions) {
 	);
 	const ui = {
 		...quiet,
-		notify: (message: string) => void notices.push(message),
+		notify: (message: string, type = "info") => void notices.push(`${type}: ${message}`),
 		select: (title: string, choices: string[], opts?: { signal?: AbortSignal }) => {
 			dialogs.push(title);
 			const answer = options.select?.(title, choices);
@@ -166,7 +166,7 @@ export async function openPi(at: Home, options: PiOptions) {
 	const bind = (session: AgentSession): Promise<void> =>
 		session.bindExtensions({
 			mode,
-			...(mode === "tui" ? { uiContext: ui as never } : {}),
+			...(mode !== "print" ? { uiContext: ui as never } : {}),
 			onError: (error) => void errors.push(`${error.extensionPath}: ${error.error}`),
 		});
 	runtime.setRebindSession(bind);
