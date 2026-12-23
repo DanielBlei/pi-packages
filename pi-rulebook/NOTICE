@@ -1,0 +1,7 @@
+pi-rulebook
+Copyright 2026 novram
+
+This product is licensed under the Apache License, Version 2.0. See LICENSE.
+
+The @earendil-works/pi-* packages listed as peer dependencies are not bundled
+here: the pi installation that loads the package provides them.

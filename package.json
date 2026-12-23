@@ -2,14 +2,15 @@
 	"name": "pi-packages",
 	"version": "0.0.0",
 	"private": true,
-	"description": "Pi packages: pi-subagents-cache-warm, pi-keeper, pi-session-topic, pi-shell-highlight",
+	"description": "Pi packages: pi-subagents-cache-warm, pi-keeper, pi-session-topic, pi-shell-highlight, pi-rulebook",
 	"license": "Apache-2.0",
 	"type": "module",
 	"workspaces": [
 		"pi-subagents-cache-warm",
 		"pi-keeper",
 		"pi-session-topic",
-		"pi-shell-highlight"
+		"pi-shell-highlight",
+		"pi-rulebook"
 	],
 	"scripts": {
 		"check": "npm run typecheck && npm run lint && npm run format:check && npm test",
