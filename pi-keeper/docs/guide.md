@@ -6,7 +6,7 @@ This is the full guide. The [README](../README.md) has the short version. The ru
 
 Switch with **Alt+M** (or **Ctrl+Shift+M**), cycling `default → auto →
 agentic → plan`, or `/mode` (a selector; `/mode <name>` jumps), or `/plan
-[prompt|open]`. Alt+M works everywhere; Ctrl+Shift+M only in terminals
+[prompt|open|review]`. Alt+M works everywhere; Ctrl+Shift+M only in terminals
 with the kitty/CSI-u keyboard protocol (elsewhere it arrives as Enter —
 JetBrains IDE terminals among them). pi reserves Shift+Tab for thinking
 levels. A startup `[Extension issues]` warning means a key didn't register.
@@ -493,7 +493,7 @@ desktop notification with a fixed label, never the command). Set
 - **`/approvals`:** opens the permission asks that background subagents are
   waiting on, whatever the popup policy says
   ([Background subagents](#background-subagents)).
-- **`/mode`:** a selector with the three modes, colored like the footer chip
+- **`/mode`:** a selector with the four modes, colored like the footer chip
   (current one marked, Esc keeps it); `/mode <name>` switches directly. Without a UI it shows the
   current mode, the rules file path and a rules summary as text instead.
 - **`.pi/settings.local.json`:** editable by hand, kept out of git
@@ -776,8 +776,8 @@ only tools whose annotations say read-only, as before. Auto mode is unchanged.
    [read-only](#read-only-tools-from-other-packages).
 3. It writes the plan to one file per session,
    `~/.pi/agent/plans/<project>-<date>-<time>-<rand>.md` (`- [ ]` steps),
-   and calls `exit_plan_mode`; the terminal rings. The plan opens with a
-   **`## Plain-language explanation`** comes first: the goal, what exists
+   and calls `exit_plan_mode`; the terminal rings. The plan opens with
+   **`## Plain-language explanation`**: the goal, what exists
    now, the changes, the main risk and the checks, in short sentences in the
    style of ASD-STE100 Simplified Technical English. Then come `## Context and
    boundary`, `## Current state and reuse`, `## Ordered implementation steps`
@@ -920,7 +920,7 @@ unseen with nobody watching. Use a container or VM for work you don't trust.
 | You say No | the run stops | final until you write again, the run goes on |
 | Nobody answers | waits | blocked after two minutes, the run goes on |
 | Subagents | auto, or default with *Subagents follow auto mode* off | always auto rules, asks blocked |
-| How to enter | the mode key, `/mode` | `/mode` only |
+| How to enter | the mode key, `/mode`, a plan approval | the mode key (never from `plan`), `/mode agentic`, a plan approval |
 
 - **Outside reads.** `rg x ../lib` runs, `rg x ~/.config` with a token file in it does
   not. `ls ../lib` is blocked too when there is a `.env` anywhere under `../lib`.
@@ -981,7 +981,8 @@ With [pi-subagents](https://www.npmjs.com/package/pi-subagents) loaded
 (`pi -e <pi-subagents> -e ./pi-keeper`, in either order), its child
 agents follow your mode: plan → children run in plan (read-only, no plan
 file); default → children run in default; auto → children run in auto too, while
-their asks can reach your dialog (see below). Turn **Subagents follow auto mode**
+their asks can reach your dialog (see below); agentic → children run by the auto
+rules, and what would ask is [blocked and listed](#agentic-mode). Turn **Subagents follow auto mode**
 off in `/keeper` to run an auto parent's children in default. The mode is fixed per launch and nested subagents inherit it;
 switching mode in the parent applies to the next launch.
 
@@ -1003,6 +1004,7 @@ not allowed with the launch, and the strictest answer wins:
 |---|---|
 | default | read-only commands and commands you allowed run; anything else asks |
 | auto | runs, except dangerous commands, secrets, protected paths and paths outside the project |
+| agentic | as auto, but what auto asks about is blocked and listed |
 | plan | read-only commands run; anything else asks; dangerous commands and writes are denied |
 
 A deny names the step (`The child leaves this behind: bash: rm -rf /tmp/x`), so
@@ -1210,7 +1212,7 @@ fixed when it starts.
 ### `/keeper`
 
 `/keeper` is this package's settings command. In a TUI it opens one
-panel, in sections (`Settings / Subagents`) that `Tab` and
+panel, in sections (`Settings / Subagents / Agentic`) that `Tab` and
 `Shift+Tab` switch between, with every setting as a row: the label on the left,
 the current value in an aligned column on the right, and the selected row's
 help text below. `Enter` or `Space` flips a toggle or cycles a choice; on the
@@ -1256,14 +1258,14 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   and ignores this session. A `:level` suffix on a launch is never lowered by
   `follow`.
   Applies without restarting the child.
-- **Offer "always allow in this project" for exact commands** (`project-exact-commands`, default **off**): when
+- **Offer "always allow in this project" for exact commands** (`project-exact-commands`, default **on**): when
   on, the approval dialog for a command no prefix can cover (an interpreter
   such as `python3 x.py`) also offers *Yes, and always allow this exact
   command in this project*, saved as an exact rule to
   `.pi/settings.local.json` — the repeated one-off approvals stop asking
-  across sessions. Only that exact command, token for token, runs unasked;
-  removals and commands whose rule body can't be written (a quoted
-  argument) keep the session option; dangerous and secret asks are
+  across sessions. Only that exact command runs unasked; one that no token rule
+  can hold is saved as `BashExact(<the command>)`. Removals, commands that run
+  another program and writes outside the project keep the session option; dangerous and secret asks are
   unaffected.
 - **Background subagents can ask you** (`background-asks`, default **on**):
   a background child's gated calls open a dialog in your session instead of
@@ -1345,7 +1347,7 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   value from 0.1 to 10 works. Nothing shows on session restore or in a subagent child.
 
 - **Mode in the working row** (`mode-working-row`, file key `modeWorkingRow`, default **off**): while a
-  run is active in plan or auto mode, the working row reads `» auto · Working`. Default mode keeps
+  run is active in any mode but default, the working row reads `» auto · Working`. Default mode keeps
   pi's own text. pi-cc-extensions rewrites the working row, so with it loaded this has no effect.
 
 - **Mode in the footer** (`mode-status`, file key `modeStatus`, default **on**): the mode in the
@@ -1418,7 +1420,7 @@ allow/ask/deny entries, read directories, session grants).
 | Workflow-command grants | memory | one run |
 | Plans | `~/.pi/agent/plans/` | kept |
 | Scratch dir | `<tmp>/pi-keeper-XXXXXX`, mode `0700` | per session; a continued session (`pi -c`, `--session`) keeps its dir, a fork gets a new one; nothing that names it for 14 days is swept at startup |
-| Settings (`readOnlyTools`, `subagentsFollowAuto`, `projectExactCommands`, `backgroundAutoFallback`, `backgroundAsks`, `projectCommandApprovals`, `projectReadApprovals`, `backgroundAskTimeoutMs`, `backgroundAskPopup`, `modeInstructions`, `modeFlashSecs`, `commandColors`, `subagentThinking`, `modeStatus`, `modeWorkingRow`, `ccExtensionsPrompt`) | `~/.pi/agent/pi-keeper.json` (`/keeper` writes all of them but `readOnlyTools`, `modeInstructions` and `ccExtensionsPrompt`: you edit the first two by hand, and the pi-cc-extensions dialog writes the last one) | until you edit it; re-read at session start (the two background-ask settings from `/keeper` also apply live) |
+| Settings (`readOnlyTools`, `subagentsFollowAuto`, `projectExactCommands`, `backgroundAutoFallback`, `backgroundAsks`, `projectCommandApprovals`, `projectReadApprovals`, `backgroundAskTimeoutMs`, `backgroundAskPopup`, `modeInstructions`, `modeFlashSecs`, `commandColors`, `subagentThinking`, `modeStatus`, `modeWorkingRow`, `modeShortcuts`, `agenticAskTimeoutMs`, `agenticBlocksInARow`, `ccExtensionsPrompt`) | `~/.pi/agent/pi-keeper.json` (`/keeper` writes all of them but `readOnlyTools`, `modeInstructions` and `ccExtensionsPrompt`: you edit the first two by hand, and the pi-cc-extensions dialog writes the last one) | until you edit it; re-read at session start (the two background-ask settings from `/keeper` also apply live) |
 | Exact commands approved for the session | memory | until a new session starts (`/new`, `/resume`, fork) or exit |
 
 The session log's command text (`pi-keeper-permission` entries) redacts secrets:
@@ -1435,7 +1437,7 @@ tools from other packages and MCP keep their state.
 ## Compatibility
 
 Tested with pi 1.5.2 (`@earendil-works/pi-coding-agent`), pi-subagents 0.89.0
-and pi-cc-extensions 1.0.20. pi-subagents and pi-cc-extensions are optional,
+and pi-cc-extensions 1.0.20; the automated checks run on pi 1.8.0. pi-subagents and pi-cc-extensions are optional,
 not dependencies. Without pi-subagents, the subagent bridge does nothing and
 pi-keeper works standalone. Without pi-cc-extensions, tool rows keep pi's own
 rendering.
@@ -1492,7 +1494,8 @@ and it cannot guarantee that a harmful command is caught.
   flexible for that to be complete: variables, symlinks, scripts the agent
   writes and then runs, and tools from other packages can all do things that
   pi-keeper does not see.
-- No mode is bulletproof. `auto` lets the most through. Prefer `plan` or
+- No mode is bulletproof. `auto` and `agentic` let the most through, and
+  `agentic` does it with nobody watching. Prefer `plan` or
   `default`, and add the narrowest rule that does the job.
 - Read each permission dialog before you approve it, and review the agent's
   changes before you commit, push or deploy them.

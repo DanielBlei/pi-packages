@@ -7,6 +7,8 @@ Only the latest published version of each package receives fixes.
 | Package | Supported |
 |---|---|
 | pi-keeper | latest 0.x |
+| pi-rulebook | latest 0.x |
+| pi-subagents-cache-warm | latest 0.x |
 | pi-session-topic | latest 0.x |
 | pi-shell-highlight | latest 0.x |
 
@@ -18,7 +20,7 @@ Report it privately through GitHub: open the repository's **Security** tab and
 choose **Report a vulnerability**. Include:
 
 - the package and version, and the pi version;
-- the mode (`default`, `auto` or `plan`) and any project rules involved;
+- for pi-keeper, the mode (`default`, `auto`, `agentic` or `plan`) and any project rules involved;
 - the exact tool call or command, and what pi-keeper decided;
 - what you expected it to decide.
 
@@ -30,7 +32,8 @@ unless you prefer not to be named.
 ## Scope
 
 In scope: a way to make pi-keeper allow a call that its documented rules say
-must ask or be denied, and any problem that exposes credentials or files
+must ask or be denied, a way to make pi-rulebook load a project rule that was
+not reviewed, and any problem that exposes credentials or files
 outside the project.
 
 pi-keeper is a guard, not a sandbox. The limits described in

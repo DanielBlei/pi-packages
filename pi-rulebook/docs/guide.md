@@ -1,7 +1,7 @@
 # pi-rulebook guide
 
-What a user sees and can set. The exact rules, and why, are in the
-[decision records](adr/README.md).
+This is the full guide: what a user sees and can set. The [README](../README.md) has the
+short version. The exact rules, and why, are in the [decision records](adr/README.md).
 
 - [A rule file](#a-rule-file)
 - [Where rules live](#where-rules-live)

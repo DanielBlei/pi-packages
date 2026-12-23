@@ -1,6 +1,6 @@
 # pi-keeper
 
-Permission modes and a project rulebook for pi: `default`, `auto`, `agentic` and `plan`, per-project rules, and a plan → execute handoff. Each mode decides which tool calls run, which ask you, and which are blocked.
+Permission modes for pi: `default`, `auto`, `agentic` and `plan`, with per-project allow, ask and deny rules and a plan → execute handoff. Each mode decides which tool calls run, which ask you, and which are blocked.
 
 **Mission:** keep a well-meaning agent inside what you handed it: ask before it loses, leaks, reaches or disarms something you did not hand over, and otherwise stay out of the way ([why](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/adr/0001-ground-rules.md)).
 
@@ -18,27 +18,41 @@ pi install npm:pi-keeper
 
 ## Modes
 
-| Mode | Use it for | Runs without asking | Asks | Blocked |
-|---|---|---|---|---|
-| `default` (blue) | everyday work: you approve changes | reads, searches, read-only bash (loops and inline python included), anything your rules cover, read-only tools | edits, other bash, other tools | `sudo` & co |
-| `auto` (yellow) | a trusted task you are watching | almost everything, including deletes inside the project (its git repository) and temp the session created | dangerous commands, protected paths, writes, deletes and runs elsewhere, secrets, the first outside read | `sudo` & co |
-| `agentic` (red) | a goal carried to the end without you watching; reach it with the shortcut, `/mode agentic` or a plan approval | what `auto` runs, and ordinary outside reads | nothing by itself; the model may escalate one blocked call | what `auto` asks about, with a reason, and what is too large to check; `/blocked` lists and approves it ([compared to auto](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#agentic-mode)) |
-| `plan` (green) | researching and writing a plan | reads, read-only bash, the plan file, the scratch dir | other bash | edits, other tools, dangerous commands, `sudo` & co |
+Four modes, from the most supervised to the least:
 
-In `default` and `auto`, creating and writing under a `/tmp/pi-keeper-*` dir runs without asking, for the agent and its subagents, when the dir is yours, not group or world writable and reached through no link. Deleting inside the session's own scratch dir also runs (the dir itself is never removed). Removals and moves in other such dirs, secret files and protected names still ask: see [temp dirs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#pi-keeper-temp-dirs).
+- **`plan`**: the agent researches and writes a plan. Nothing in the project is edited until you approve it.
+- **`default`**: you check the work as it happens. Edits and commands that are not read-only ask first.
+- **`auto`**: the agent works on its own and stops to ask only when it sees a danger. For a trusted task you are watching.
+- **`agentic`**: `auto` for a goal you leave running. A dangerous call is blocked instead of waiting for you, and the model is told why, so it can look for a safer route rather than force the same one.
+
+| Mode | Runs without asking | Asks | Blocked |
+|---|---|---|---|
+| `plan` (green) | reads, read-only bash, the plan file, the scratch dir | other bash | edits, other tools, dangerous commands, `sudo` & co |
+| `default` (blue) | reads, searches, read-only bash (loops and inline python included), anything your rules cover, read-only tools | edits, other bash, other tools | `sudo` & co |
+| `auto` (yellow) | almost everything, including deletes inside the project (its git repository) and temp the session created | dangerous commands, protected paths, writes, deletes and runs elsewhere, secrets, the first outside read | `sudo` & co |
+| `agentic` (red) | what `auto` runs, and ordinary outside reads | nothing by itself; the model may escalate one blocked call | what `auto` asks about, with a reason, and what is too large to check; `/blocked` lists and approves it ([compared to auto](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#agentic-mode)) |
+
+In `default` and `auto`, agents can also write to private `/tmp/pi-keeper-*` dirs without asking ([temp dirs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#pi-keeper-temp-dirs)).
 
 In plan mode the agent writes a plan file and calls `exit_plan_mode`; you then pick `auto`, `default` with approval for each edit, or `agentic`. The [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#modes-at-a-glance) has the full action-by-action matrix.
+
+### Agentic mode
+
+When the goal can't be met without a blocked call, the model can ask you for that one call. The dialog waits two minutes; without an answer the call stays blocked and the work goes on. The run ends with a list of what stayed blocked, and `/blocked` lets you approve entries and have the model finish. `sudo` and your project's `deny` rules can never be approved this way.
+
+It is an accident guard, not a sandbox ([limits](#security-and-limitations)). Details: [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#agentic-mode), [ADR 0011](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/adr/0011-agentic-mode.md).
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | **Alt+M**, **Ctrl+Shift+M** | Cycle `default → auto → agentic → plan` (Ctrl+Shift+M needs the kitty keyboard protocol); other keys in `/keeper` → Mode shortcut |
-| `/mode` | Pick a mode |
-| `/plan [prompt\|open]` | Start plan mode, or open the plan |
+| `/mode [name]` | Pick a mode, or switch to one directly |
+| `/plan [prompt\|open\|review]` | Start plan mode, open the plan, or review it |
+| `/blocked` | List what agentic mode blocked, approve entries and let the model go on |
 | `/permissions` | List every rule with its source; remove the ones you pick |
 | `/approvals` | Open the permission asks that background subagents are waiting on |
-| `/rules` | Open the rulebook: rules that fire when the model slips. Moved to [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md); 0.4.0 removes it here |
+| `/rules`, `/new-rule` | The rulebook: rules that fire when the model slips. Deprecated here, moved to [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md); 0.4.0 removes it here |
 | `/keeper [setting value]` | Settings panel, or set one directly |
 
 Dialogs offer *Yes* once, *Don't ask again this session*, or *Always allow … in this project*, for commands as well as MCP and other tools. Project rules are saved to `.pi/settings.local.json` (allow rules count in default mode, `Read(<dir>/**)` rules in every mode). Session answers reach every subagent. `ask` and `deny` rules apply in every mode; `allow` rules load after you review the file once. Details: [Managing rules](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#managing-rules), [The dialogs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#the-dialogs), [/keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#keeper).
@@ -49,6 +63,7 @@ Dialogs offer *Yes* once, *Don't ask again this session*, or *Always allow … i
 |---|---|
 | [pi-subagents](https://www.npmjs.com/package/pi-subagents) | children run in your mode, and background asks reach your dialog ([Subagents](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#subagents-pi-subagents)) |
 | [pi-shell-highlight](https://www.npmjs.com/package/pi-shell-highlight) | colored command names and heredocs in the permission dialog |
+| [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md) | rules for what the model says; replaces the rulebook built into pi-keeper |
 
 Without them pi-keeper works standalone.
 
@@ -64,7 +79,7 @@ Use at your own risk. Provided "AS IS", without warranties; see sections 7 and 8
 
 ## Compatibility
 
-Tested with pi 1.5.2, pi-subagents 0.89.0 and pi-cc-extensions 1.0.20. pi-cc-extensions can hide the plan row: list `exit_plan_mode` under `excludeRenderers` in its settings, or pi-keeper asks once per session. More in the [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#compatibility).
+Tested with pi 1.5.2, pi-subagents 0.89.0 and pi-cc-extensions 1.0.20; the automated checks run on pi 1.8.0. pi-cc-extensions can hide the plan row: list `exit_plan_mode` under `excludeRenderers` in its settings, or pi-keeper asks once per session. More in the [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#compatibility).
 
 ## More
 

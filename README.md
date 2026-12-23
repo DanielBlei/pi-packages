@@ -14,6 +14,8 @@ Small extensions for [pi](https://www.npmjs.com/package/@earendil-works/pi-codin
 | [pi-session-topic](pi-session-topic) | One-line session titles, so `/resume` shows a topic; standalone | `pi install npm:pi-session-topic` |
 | [pi-shell-highlight](pi-shell-highlight) | Shell command highlighting for permission dialogs; pi-keeper uses it when loaded | `pi install npm:pi-shell-highlight` |
 
+**New in pi-keeper 0.3.0: [agentic mode](pi-keeper/README.md#agentic-mode).** Leave a goal running: a dangerous call is blocked and the model is told why, so it can find a safer route. What stays blocked is listed for you at the end.
+
 From a checkout: `pi install /path/to/pi-packages/<package>`.
 
 ## Risk

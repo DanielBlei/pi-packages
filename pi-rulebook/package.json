@@ -3,7 +3,7 @@
 	"version": "0.1.0",
 	"description": "Behaviour rules for pi: a rule matches the model's finished answer and sends one hidden correction.",
 	"license": "Apache-2.0",
-	"author": "novram",
+	"author": "Daniel Blei",
 	"bugs": {
 		"url": "https://github.com/DanielBlei/pi-packages/issues"
 	},
@@ -38,7 +38,8 @@
 	"pi": {
 		"extensions": [
 			"./extensions/index.ts"
-		]
+		],
+		"image": "https://raw.githubusercontent.com/DanielBlei/pi-packages/main/pi-rulebook/assets/preview.png"
 	},
 	"files": [
 		"extensions",

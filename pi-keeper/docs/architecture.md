@@ -534,7 +534,7 @@ sentence followed by the plan, and a rejection that says "stop and wait"
 
 | Text | Where | Shown | Job |
 |---|---|---|---|
-| Contract | `prompts/contract.md` via `contractSection()` | Constant `pi_keeper` section of the system prompt, every mode, every run | The permission layer, where the mode lives and "the newest mode message wins" (`{{placement}}`), one line naming the three modes, the gates that hold in every mode, rejection and privilege handling, the scratch convention, the fresh-shell fact |
+| Contract | `prompts/contract.md` via `contractSection()` | Constant `pi_keeper` section of the system prompt, every mode, every run | The permission layer, where the mode lives and "the newest mode message wins" (`{{placement}}`), one line naming the four modes, the gates that hold in every mode, rejection and privilege handling, the scratch convention, the fresh-shell fact |
 | Bash tools line | `BASH_SHELL_FACT` (`prompt-blocks.ts`), appended to `toolSnippets` in `before_agent_start` (`keeper/session-events.ts`) | The `<tools>` section of the system prompt, every mode, parent and child | Every bash call starts in a fresh shell in the working directory; a `cd` does not carry over to the next call |
 | Mode prompt | `prompts/<mode>-mode.md`, in the `pi-keeper-mode` message | Conversation, on a switch (or when the prompt file was missing) | Rules and next steps of the mode |
 | Plan file line | `planFileLine()` in the mode message (plan only) | Right after the mode prompt | The one statement of the plan path and the write rule, phrased so it does not change when the file appears |
