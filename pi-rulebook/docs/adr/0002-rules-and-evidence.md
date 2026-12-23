@@ -108,8 +108,10 @@ that you did not run it.
   model's provider. Command output can try to steer it into a "yes"; see
   [0004](0004-trust.md).
 
-- The evidence parser is smaller than pi-keeper's. It may differ only toward
-  firing. `command -v pytest` runs no test, so it is not evidence here.
+- The evidence parser is smaller than pi-keeper's and differs only toward
+  firing (`tests/fixtures/shell-lines.ts` lists the lines). `command -v npm test`
+  runs no test. A test under `strace`, `ionice`, `taskset`, `chronic`, `busybox`,
+  `chrt`, `unshare`, `nsenter` or `systemd-run` is not seen as one.
 
 ## Alternatives
 

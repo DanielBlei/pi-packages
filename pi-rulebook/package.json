@@ -41,6 +41,7 @@
 	},
 	"files": [
 		"extensions",
+		"prompts",
 		"README.md",
 		"CHANGELOG.md",
 		"NOTICE"
@@ -49,6 +50,7 @@
 		"access": "public"
 	},
 	"peerDependencies": {
+		"@earendil-works/pi-ai": "*",
 		"@earendil-works/pi-coding-agent": "*"
 	},
 	"devDependencies": {
