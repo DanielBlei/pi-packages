@@ -12,7 +12,7 @@ test("the code imports only itself, node and pi", () => {
 	const foreign: string[] = [];
 	for (const file of readdirSync(EXTENSIONS, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts"))) {
 		const path = join(EXTENSIONS, file);
-		for (const [, from] of readFileSync(path, "utf8").matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)) {
+		for (const [, from] of readFileSync(path, "utf8").matchAll(/(?:^|[\s;])(?:from|import)\s*\(?\s*"([^"]+)"/g)) {
 			const inside = from.startsWith(".") && !relative(EXTENSIONS, resolve(dirname(path), from)).startsWith("..") && !isAbsolute(from);
 			if (!inside && !from.startsWith("node:") && !PI.has(from)) foreign.push(`${file}: ${from}`);
 		}

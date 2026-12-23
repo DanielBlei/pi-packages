@@ -32,6 +32,7 @@
 		"lint": "biome lint .",
 		"format": "biome format --write .",
 		"format:check": "biome format .",
+		"rulebook-report": "node scripts/rulebook-report.ts",
 		"prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm test"
 	},
 	"pi": {

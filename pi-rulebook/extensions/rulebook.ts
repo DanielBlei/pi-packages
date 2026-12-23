@@ -46,6 +46,8 @@ export const RULE_OUTCOME_ENTRY = "pi-rulebook-outcome";
 
 /** `customType` of one judge call (RB-14): `{ rule, model, answer, ms, proofs }`, whatever the answer. */
 export const RULE_JUDGED_ENTRY = "pi-rulebook-judged";
+export const OUTCOME_TYPES = new Set([RULE_OUTCOME_ENTRY, "pi-keeper-rule-outcome"]);
+export const JUDGED_TYPES = new Set([RULE_JUDGED_ENTRY, "pi-keeper-rule-judged"]);
 
 /** `customType` of the entry each `/rules` change leaves: rule, file, key, old and new value (RB-18). */
 export const RULE_EDITED_ENTRY = "pi-rulebook-edited";
