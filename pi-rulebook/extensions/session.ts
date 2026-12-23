@@ -1,0 +1,68 @@
+/** The mutable state of one session. */
+
+import { type RulebookConfig, parseConfig } from "./config.ts";
+import { type FireCause, firedFromBranch, firedInContext } from "./rulebook.ts";
+
+/** What the rules that fired did, and what the user reviewed. */
+export interface Session {
+	/** Rules fired this session, by name: the session entries are the truth, this is the fast copy. */
+	fired: Set<string>;
+	/** Rules whose correction is still in the model's context (RB-2): these do not fire again. A compaction that drops a correction re-arms its rule. */
+	inContext: Set<string>;
+	/** `unless-ran` rules fired in this run (RB-3): at most one fire per run. Reset by a user prompt. */
+	runFired: Set<string>;
+	/** Fires of this run waiting for their outcome (RB-6): settled at `agent_settled`. */
+	pending: Array<{
+		rule: string;
+		kind: "user" | "project";
+		unlessRan?: RegExp;
+		ranAt: number;
+		turnsAfter: number;
+		by: FireCause;
+		/** Matches the outcome to the fire in the statistics (RB-22). */
+		id: string;
+	}>;
+	/** Project rule files the user loaded or ignored this session (one key for the set), and whose problems were shown. */
+	reviewKey: string | undefined;
+	ignoredKey: string | undefined;
+	warnedKey: string | undefined;
+	/** The judge problems last shown (RB-15), so they are shown once per change. */
+	judgeWarnedKey: string | undefined;
+	/** Rulebook files the user loaded this session, by path → content hash: their trust when the store cannot be written. */
+	readonly approved: Map<string, string>;
+	/** The settings, read at every session start. */
+	config: RulebookConfig;
+	/** Aborts at shutdown, so a dialog of this session that is still in line never opens. */
+	readonly closed: AbortController;
+	/** Fires in this run that asked for a continuation (bounded by RULES_PER_RUN_CAP). */
+	runFires: number;
+}
+
+export const createSession = (): Session => ({
+	fired: new Set(),
+	inContext: new Set(),
+	runFired: new Set(),
+	pending: [],
+	reviewKey: undefined,
+	ignoredKey: undefined,
+	warnedKey: undefined,
+	judgeWarnedKey: undefined,
+	approved: new Map(),
+	config: parseConfig("{}"),
+	closed: new AbortController(),
+	runFires: 0,
+});
+
+/** Start over from what the branch records: a resume or a fork must not repeat a correction. */
+export function restoreSession(session: Session, branch: Parameters<typeof firedInContext>[0]): void {
+	session.fired = firedFromBranch(branch);
+	session.inContext = firedInContext(branch);
+	session.runFired.clear();
+	session.pending = [];
+	session.runFires = 0;
+	session.reviewKey = undefined;
+	session.ignoredKey = undefined;
+	session.warnedKey = undefined;
+	session.judgeWarnedKey = undefined;
+	session.approved.clear();
+}

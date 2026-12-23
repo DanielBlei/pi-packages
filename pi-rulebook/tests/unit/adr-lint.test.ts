@@ -22,26 +22,7 @@ const cited = new Set(
 );
 
 /** Rules whose code has not arrived yet. 0.1.0 is not ready while this has an entry. */
-const PENDING = new Set<string>([
-	"BASE-1",
-	"BASE-5",
-	"RB-12",
-	"RB-14",
-	"RB-19",
-	"RB-20",
-	"RB-21",
-	"RB-26",
-	"RB-27",
-	"OWN-1",
-	"OWN-2",
-	"OWN-3",
-	"OWN-4",
-	"OWN-5",
-	"CHILD-1",
-	"CHILD-2",
-	"CHILD-3",
-	"TRUST-3",
-]);
+const PENDING = new Set<string>([]);
 
 test("every rule ID is used once", () => {
 	assert.ok(rules.length > 0, "no rule table was read");

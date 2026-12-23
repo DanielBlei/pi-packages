@@ -43,6 +43,7 @@
 	"files": [
 		"extensions",
 		"prompts",
+		"prompt-templates",
 		"README.md",
 		"CHANGELOG.md",
 		"NOTICE"
@@ -52,7 +53,8 @@
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": "*",
-		"@earendil-works/pi-coding-agent": "*"
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10"
