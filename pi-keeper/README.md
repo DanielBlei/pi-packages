@@ -38,7 +38,7 @@ In plan mode the agent writes a plan file and calls `exit_plan_mode`; you then p
 | `/plan [prompt\|open]` | Start plan mode, or open the plan |
 | `/permissions` | List every rule with its source; remove the ones you pick |
 | `/approvals` | Open the permission asks that background subagents are waiting on |
-| `/rules` | Open the rulebook: rules that fire when the model slips |
+| `/rules` | Open the rulebook: rules that fire when the model slips. Moved to [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md); 0.4.0 removes it here |
 | `/keeper [setting value]` | Settings panel, or set one directly |
 
 Dialogs offer *Yes* once, *Don't ask again this session*, or *Always allow … in this project*, for commands as well as MCP and other tools. Project rules are saved to `.pi/settings.local.json` (allow rules count in default mode, `Read(<dir>/**)` rules in every mode). Session answers reach every subagent. `ask` and `deny` rules apply in every mode; `allow` rules load after you review the file once. Details: [Managing rules](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#managing-rules), [The dialogs](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#the-dialogs), [/keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#keeper).

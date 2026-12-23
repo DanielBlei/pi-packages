@@ -156,12 +156,12 @@ export function dialogCheck(
 	return probeLines(ruleName(target.file), run.result);
 }
 
-export function registerRuleProbe({ pi, childMode, agentDir }: { pi: ExtensionAPI; childMode: unknown; agentDir: () => string }) {
+export function registerRuleProbe({ pi, off, agentDir }: { pi: ExtensionAPI; off: () => boolean; agentDir: () => string }) {
 	/** A rule file's text before a call that will write it, by call id. */
 	const before = new Map<string, string | undefined>();
 
 	pi.on("tool_call", (event, ctx) => {
-		if (childMode !== undefined) return undefined;
+		if (off()) return undefined;
 		const target = ruleTarget(event.toolName, event.input as Record<string, unknown>, ctx.cwd, agentDir());
 		if (target === undefined) return undefined;
 		if (before.size >= PENDING_CAP) before.delete(before.keys().next().value as string);
@@ -170,7 +170,7 @@ export function registerRuleProbe({ pi, childMode, agentDir }: { pi: ExtensionAP
 	});
 
 	pi.on("tool_result", (event, ctx) => {
-		if (childMode !== undefined || !before.has(event.toolCallId)) return undefined;
+		if (off() || !before.has(event.toolCallId)) return undefined;
 		const oldText = before.get(event.toolCallId);
 		before.delete(event.toolCallId);
 		if (event.isError) return undefined;

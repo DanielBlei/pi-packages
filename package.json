@@ -13,7 +13,8 @@
 		"pi-rulebook"
 	],
 	"scripts": {
-		"check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+		"check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run compat",
+		"compat": "tsc --noEmit -p compat && cd compat && biome ci . && node --test \"*.test.ts\"",
 		"test": "npm test --workspaces --if-present",
 		"format:check": "npm run format:check --workspaces --if-present",
 		"lint": "npm run lint --workspaces --if-present",
@@ -21,6 +22,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^22",
+		"pi-keeper-0.2.4": "npm:pi-keeper@0.2.4",
 		"typescript": "^5.9.3"
 	},
 	"overrides": {

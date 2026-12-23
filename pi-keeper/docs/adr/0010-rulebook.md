@@ -1,6 +1,6 @@
 # 0010. The rulebook
 
-- **Status:** accepted, 0.2.3
+- **Status:** superseded by [pi-rulebook's records](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/adr/README.md). Frozen in 0.3.0: bug fixes only. Removed in 0.4.0.
 - **Context:** Rulebook rules fire when they should, but a fired rule stayed
   fired after its correction was compacted out of the model's context. A regex
   cannot tell a claim backed by a test run from an empty one. Negations needed
@@ -110,20 +110,18 @@ that you did not run it.
   model's provider. Command output can try to steer it into a "yes"; see
   [0007](0007-trust-boundaries.md).
 
-## Toward its own package
+## Its own package
 
-The rulebook is no longer about permissions: it has its own events, files, judge, panel and statistics, and it would work without modes. The rulebook engine is a module of its own (`extensions/rulebook/session-events.ts`, registered by `registerRulebookEvents` between the probe and the permission events), and no file under `extensions/rulebook/` imports from `extensions/keeper/`; `tests/unit/rulebook-module.test.ts` pins that and the registration order. The remaining ties to the rest of pi-keeper, which a split must cut or replace:
+The rulebook decides nothing about permissions, so it moved to `pi-rulebook`. Until 0.4.0 both packages have one, and exactly one runs:
 
-- `syncRulebook` stays the keeper's closure (`keeper/rulebook-review.ts`, `createRulebookReview`), injected into the engine; the `/rules` command and the panel use it too. The new package needs its own rulebook reader.
-- `RulebookState` lives in `extensions/rulebook/state.ts`; the keeper constructs the object and passes it to both the engine and the panel.
-- The rulebook's prompts (`rule-warning.md`, `judge-evidence.md`) are loaded by `extensions/rulebook/prompts.ts`, mirroring `modes/prompts.ts`. The new package would ship its own loader.
-- `judgeModel` and `ruleJudgeModels` in `pi-keeper.json` (`config.ts`); the new package would read its own config file. The engine reads the live config through a getter, so a reload is honoured.
-- The project trust store (`project-rules/trust.ts`) and the review dialog (`keeper/rulebook-review.ts`). A project rule must stay behind a review, so the new package needs its own store or a shared one.
-- The dialog lock (`dialog-lock.ts`) and the settings panel (`settings-panel.ts`); both are generic and could be copied or shared.
-- The regex check in the approval dialog (RB-26) is the one place a permission dialog shows rulebook output. Without pi-keeper the check would only reach the model and the card; `keeper/ask.ts` would call the new package for it.
-- Evidence (`rulebook/evidence.ts`) reads bash commands through the permission parser (`bash/lexer.ts`, `launchedCommand`, `lexLine`); a split must move or copy that parser.
-- Shared helpers in `project-rules/files.ts` (`findProjectRoot`, `sha256`) used by rulebook and permission project rules; a split needs its own or a shared home.
-- Type-only imports of `ChildMode` (`modes/prompts.ts`) and `KeeperConfig` (`config.ts`) in the engine module; they would become the new package's own types.
+- At `session_start`, before any dialog or command, pi-keeper asks who runs the rules (`rulebook-owner.ts`): one synchronous event that stores nothing, so the answer is right in every load order and after `/reload`. When pi-rulebook answers, everything in this record is off here: fires, records, the review, the regex check, `/rules` and `/new-rule`.
+- `/rules` is registered after the question. An older pi-keeper has it before, which is how pi-rulebook knows that one cannot stand down.
+- `/new-rule` is offered through `resources_discover`, not in `package.json`: a template listed there cannot be withdrawn.
+- Without an answer the rulebook runs as before. A user who has rules gets one notice per session with the install command (`rule-files-notice.ts`). It counts files and compiles nothing, because a project's rules may not have been reviewed.
+- Session entries of either package count, so a change of package does not repeat a correction.
+- The dialog lock is one file, copied into both packages, with its queue on `globalThis`.
+
+The check of a proposed rule in the approval dialog (RB-26) exists only while pi-keeper runs the rules; pi-rulebook checks right after the write.
 
 ## Alternatives
 

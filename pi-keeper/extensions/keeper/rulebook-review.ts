@@ -13,6 +13,8 @@ import { attention } from "./pure.ts";
 import type { RulebookState } from "../rulebook/state.ts";
 
 export interface RulebookReviewDeps {
+	/** The rules do not run here (rulebook-owner.ts, or a child). */
+	off: () => boolean;
 	rulebookState: Pick<RulebookState, "approved" | "warnedKey" | "reviewKey" | "ignoredKey" | "judgeWarnedKey">;
 	/** The judge model settings, read when the rules are checked (RB-15, RB-17). */
 	judgeModel: () => string | undefined;
@@ -20,7 +22,7 @@ export interface RulebookReviewDeps {
 	whileWaiting: <T>(ctx: ExtensionContext, run: () => Promise<T>) => Promise<T>;
 }
 
-export function createRulebookReview({ rulebookState, whileWaiting, judgeModel, ruleJudgeModels }: RulebookReviewDeps) {
+export function createRulebookReview({ off, rulebookState, whileWaiting, judgeModel, ruleJudgeModels }: RulebookReviewDeps) {
 	/**
 	 * The rulebook for this session: two directory listings and one read per rule
 	 * file, so it is cheap enough to run per turn. Never opens a dialog, so it is
@@ -44,6 +46,7 @@ export function createRulebookReview({ rulebookState, whileWaiting, judgeModel, 
 
 	/** Warn about rule files we had to skip; one review for every unreviewed project rule file. */
 	async function reviewRules(ctx: ExtensionContext): Promise<void> {
+		if (off()) return;
 		const book = syncRulebook(ctx);
 		const key = book.untrusted.map((entry) => `${entry.file}:${entry.hash}`).join("|");
 		const warned = `${key}#${book.problems.map((p) => `${p.file}:${p.problem}`).join("|")}`;

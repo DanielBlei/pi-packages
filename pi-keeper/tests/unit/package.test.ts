@@ -3,14 +3,14 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 const pkg = JSON.parse(read("package.json")) as {
-	pi: { extensions: string[]; prompts: string[] };
+	pi: { extensions: string[]; prompts?: string[] };
 	files: string[];
 };
 
@@ -22,13 +22,8 @@ test("pi.extensions lists ./extensions/index.ts, and that file exists and defaul
 	assert.equal(typeof mod.default, "function", "the extension is the default export, a function pi calls with its API");
 });
 
-test("every directory in pi.prompts exists", () => {
-	assert.ok(pkg.pi.prompts.length > 0);
-	for (const dir of pkg.pi.prompts) {
-		const path = join(ROOT, dir);
-		assert.ok(existsSync(path), `${dir} exists`);
-		assert.ok(statSync(path).isDirectory(), `${dir} is a directory`);
-	}
+test("the manifest lists no prompts: /new-rule is offered at run time, so that it can be left to pi-rulebook", () => {
+	assert.equal(pkg.pi.prompts, undefined);
 });
 
 test("prompt-templates/new-rule.md has a description and an argument-hint in its frontmatter, and its body uses $@", () => {

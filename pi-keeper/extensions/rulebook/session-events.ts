@@ -28,7 +28,6 @@ import {
 	firedInContext,
 	ensureUserRuleDir,
 } from "./rulebook.ts";
-import type { ChildMode } from "../modes/prompts.ts";
 import type { KeeperConfig } from "../config.ts";
 import type { LoadedRulebook } from "./rulebook.ts";
 import type { RulebookState } from "./state.ts";
@@ -39,7 +38,8 @@ import { JUDGE_OUTPUT_CHARS, judgeModelFor, verdictEvidence } from "./verdict.ts
 
 export interface RulebookEventsDeps {
 	pi: ExtensionAPI;
-	childMode: ChildMode | undefined;
+	/** This session's rules do not run here: a child, or pi-rulebook runs them. */
+	off: () => boolean;
 	state: RulebookState;
 	syncRulebook: (ctx: { cwd: string }) => LoadedRulebook;
 	/** The live config: reassigned at every session_start, so it is read per call. */
@@ -68,7 +68,7 @@ function assistantText(message: unknown): string {
 		.trim();
 }
 
-export function registerRulebookEvents({ pi, childMode, state, syncRulebook, config, getAgentDir }: RulebookEventsDeps) {
+export function registerRulebookEvents({ pi, off, state, syncRulebook, config, getAgentDir }: RulebookEventsDeps) {
 	// A new user prompt starts a new run: earlier rejections no longer apply; a run is one user prompt,
 	// a turn an extension triggers continues it (RB-3). pi fires this once per submitted prompt, not per turn.
 	pi.on("before_agent_start", async (event, _ctx) => {
@@ -86,7 +86,7 @@ export function registerRulebookEvents({ pi, childMode, state, syncRulebook, con
 	// nothing is interrupted (warn only). It terminates: a rule fires once per session, so it asks for at most one
 	// continuation, and none when the turn had tool results (the run goes on anyway) or past RULES_PER_RUN_CAP.
 	pi.on("turn_end", async (event, ctx) => {
-		if (childMode !== undefined) return;
+		if (off()) return;
 		for (const fire of state.pending) fire.turnsAfter++;
 		if (event.outcome !== "completed") return;
 		const text = assistantText(event.message);
@@ -207,7 +207,7 @@ export function registerRulebookEvents({ pi, childMode, state, syncRulebook, con
 	// RB-3 to RB-5: what ran, for `unless-ran` rules. Recorded in the session, so evidence survives a resume;
 	// a nested call (codemode) has its own tool_result. Children are not policed, so they record nothing.
 	pi.on("tool_result", (event, ctx) => {
-		if (childMode !== undefined) return undefined;
+		if (off()) return undefined;
 		let record = ranRecord(event.toolName, event.input, event.isError);
 		if (record === undefined) return undefined;
 		// keep the output's end only for a command a rule's act judge may read (RB-8); everything else stays small.
@@ -231,7 +231,7 @@ export function registerRulebookEvents({ pi, childMode, state, syncRulebook, con
 
 	// RB-6: one outcome per fire, once the run is over (after any retry, compaction or queued continuation)
 	pi.on("agent_settled", (event, ctx) => {
-		if (childMode !== undefined || state.pending.length === 0) return;
+		if (off() || state.pending.length === 0) return;
 		const pending = state.pending.splice(0);
 		const ran = ranFromBranch(branchOf(ctx));
 		const stats: Parameters<typeof updateRuleStats>[2][number][] = [];
@@ -274,7 +274,7 @@ export function registerRulebookEvents({ pi, childMode, state, syncRulebook, con
 		state.warnedKey = undefined;
 		state.judgeWarnedKey = undefined;
 		state.approved.clear();
-		if (childMode === undefined) ensureUserRuleDir(getAgentDir()); // an updated install gets the rules folder and the example too
+		if (!off()) ensureUserRuleDir(getAgentDir()); // an updated install gets the rules folder and the example too
 	});
 
 	pi.on("session_tree", async (_event, ctx) => {

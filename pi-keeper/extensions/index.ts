@@ -21,6 +21,7 @@
  * they are denied. `subagent` is denied unless that bridge works.
  */
 
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { CHILD_PROMPTS, CONTRACT, type ChildMode } from "./modes/prompts.ts";
@@ -79,6 +80,9 @@ import { registerPermissionsCommand } from "./keeper/permissions-command.ts";
 import { registerKeeperCommand } from "./keeper/keeper-command.ts";
 import { registerShortcuts } from "./keeper/shortcuts.ts";
 import { dialogCheck, registerRuleProbe } from "./rulebook/probe-events.ts";
+import { notifyRuleFiles } from "./rule-files-notice.ts";
+import { rulebookElsewhere } from "./rulebook-owner.ts";
+import { releaseOpenDialogs } from "./dialog-lock.ts";
 import { registerRulebookEvents } from "./rulebook/session-events.ts";
 import { registerSessionEvents } from "./keeper/session-events.ts";
 import { registerCallEvents } from "./keeper/call-events.ts";
@@ -110,6 +114,9 @@ function currentSystemPrompt(ctx: ExtensionContext): string {
 		return "";
 	}
 }
+
+/** Offered at run time and not in package.json: a template listed there cannot be withdrawn. */
+const NEW_RULE_TEMPLATE = fileURLToPath(new URL("../prompt-templates/new-rule.md", import.meta.url));
 
 /** Options of the child entry files (child-*.ts); pi itself calls the extension with just `pi`. */
 export interface ExtensionOptions {
@@ -193,6 +200,29 @@ export default function keeperExtension(
 		approved: new Map<string, string>(),
 		runFires: 0,
 	};
+
+	// Asked before anything else happens in the session: `/rules` and `/new-rule` exist only where the rules run, and an
+	// older pi-keeper is recognised by having `/rules` before the question (pi-rulebook's docs/adr/0003, OWN-3).
+	let elsewhere = false;
+	const rulesOff = (): boolean => childMode !== undefined || elsewhere;
+	pi.on("session_start", (_event, ctx) => {
+		elsewhere = rulebookElsewhere(pi);
+		if (elsewhere) return;
+		registerRulesCommand({
+			pi,
+			childMode,
+			rulebookState,
+			settingsState,
+			publicationState,
+			syncRulebook: (...args) => syncRulebook(...args),
+		});
+		if (childMode === undefined) notifyRuleFiles(ctx, getAgentDir());
+	});
+	pi.on("resources_discover", () => (rulesOff() ? undefined : { promptPaths: [NEW_RULE_TEMPLATE] }));
+	pi.on("session_shutdown", () => {
+		// a child can share this process with its parent, whose dialogs are not its own to end
+		if (childMode === undefined) releaseOpenDialogs();
+	});
 
 	const scratchState: ScratchState = {
 		dir: undefined,
@@ -293,6 +323,7 @@ export default function keeperExtension(
 	});
 
 	const { syncRulebook, reviewRules } = createRulebookReview({
+		off: rulesOff,
 		rulebookState,
 		whileWaiting: (...args) => whileWaiting(...args),
 		judgeModel: () => settingsState.config.judgeModel,
@@ -418,7 +449,7 @@ export default function keeperExtension(
 		pathContext: (...args) => pathContext(...args),
 		evalContext: (...args) => evalContext(...args),
 		hintsOf: (...args) => hintsOf(...args),
-		ruleCheck: (toolName, input, ctx) => dialogCheck(toolName, input, ctx, getAgentDir()),
+		ruleCheck: (toolName, input, ctx) => (rulesOff() ? undefined : dialogCheck(toolName, input, ctx, getAgentDir())),
 		decide: (...args) => decide(...args),
 		syncGrants: (...args) => syncGrants(...args),
 		addReadDirs: (...args) => addReadDirs(...args),
@@ -552,9 +583,7 @@ export default function keeperExtension(
 		switchMode: (...args) => switchMode(...args),
 	});
 
-	registerRuleProbe({ pi, childMode, agentDir: getAgentDir });
-
-	registerRulesCommand({ pi, childMode, rulebookState, settingsState, publicationState, syncRulebook: (...args) => syncRulebook(...args) });
+	registerRuleProbe({ pi, off: rulesOff, agentDir: getAgentDir });
 
 	const { permissionEntries, addPermission } = createPermissions({
 		projectRulesState,
@@ -605,7 +634,7 @@ export default function keeperExtension(
 
 	registerRulebookEvents({
 		pi,
-		childMode,
+		off: rulesOff,
 		state: rulebookState,
 		syncRulebook: (...args) => syncRulebook(...args),
 		config: () => settingsState.config,

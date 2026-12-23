@@ -50,9 +50,6 @@
 		"extensions": [
 			"./extensions/index.ts"
 		],
-		"prompts": [
-			"./prompt-templates"
-		],
 		"image": "https://raw.githubusercontent.com/DanielBlei/pi-packages/main/pi-keeper/assets/preview.png"
 	},
 	"files": [

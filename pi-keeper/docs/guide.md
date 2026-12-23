@@ -530,6 +530,8 @@ desktop notification with a fixed label, never the command). Set
 
 ## The rulebook: rules that fire only when the model slips
 
+> **Moved.** The rulebook is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md). When it is loaded, pi-keeper's rulebook is off. Without it, everything here still works in 0.3, with bug fixes only, and 0.4.0 removes it. `pi install npm:pi-rulebook` keeps your rules, approvals and figures.
+
 A permission rule answers "may this run?". A **rulebook rule** answers "did the
 model just do the thing I keep telling it not to do?" It sits in a file, costs
 nothing until it matches, and then sends one correction — the only model text in
@@ -969,7 +971,7 @@ ignored, and the `Bash(git add:*)` spelling Claude Code uses reads the same. A
 skill such as the `commit` one carries its grants in its own frontmatter.
 `/permissions` lists the grants and removes single ones.
 
-The package ships one prompt template, `/new-rule <what must not happen>
+While pi-keeper runs the rulebook it offers one prompt template, `/new-rule <what must not happen>
 [project]` (`prompt-templates/new-rule.md`); see [the rulebook](#the-rulebook-rules-that-fire-only-when-the-model-slips).
 The files in `prompts/` are pi-keeper's own mode text, not commands.
 

@@ -23,12 +23,16 @@ install: ## npm ci from the root (workspaces hoist into ./node_modules)
 ##@ Validation
 
 .PHONY: check
-check: typecheck lint test ## Everything that runs offline
+check: typecheck lint test compat ## Everything that runs offline
 	@echo "check: ok"
 
 .PHONY: test
 test: ## Test every package
 	@for pkg in $(PI); do echo "test: $$pkg"; npm test --workspace $$pkg --if-present || exit 1; done
+
+.PHONY: compat
+compat: ## Run the packages together on the real pi, with a scripted model
+	@npm run --silent compat
 
 .PHONY: typecheck
 typecheck: ## tsc --noEmit for every package

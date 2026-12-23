@@ -1,5 +1,7 @@
 # The rulebook: debugging
 
+> **Moved.** The rulebook is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md). When it is loaded, pi-keeper's rulebook is off. Without it, everything here still works in 0.3, with bug fixes only, and 0.4.0 removes it. `pi install npm:pi-rulebook` keeps your rules, approvals and figures.
+
 Everything about the reactive rules: where they live, what runs when, how to find
 out why a rule did or did not fire.
 [docs/architecture.md](architecture.md) has the module map and the model-facing

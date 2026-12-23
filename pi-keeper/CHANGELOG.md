@@ -8,6 +8,10 @@
 - A run that leaves blocked calls ends with a row that lists them. `/blocked` approves them and lets the model finish.
 - `/keeper` has an **Agentic** tab: `agentic-ask-timeout` (default `2m`) and `agentic-blocks-in-a-row` (default `3`). The 10th blocked call of a run also brings the model one reminder.
 
+### Deprecated
+
+- The rulebook (`/rules`, `/new-rule`) is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md): `pi install npm:pi-rulebook`. With it loaded, pi-keeper turns its own rulebook off. Without it the rulebook runs as before, and you get one notice per session if you have rules. pi-keeper 0.4.0 removes it. Permission rules (`/permissions`) stay.
+
 ### Changed
 
 - The mode shortcut cycles `default → auto → agentic → plan`.
@@ -24,6 +28,7 @@
 - `find <dir> | xargs grep x` over pi's session files, temp or a folder you allowed is checked for secret files instead of always asking.
 - A loop of reads after a `cd` no longer counts as running a command there.
 - A rulebook rule that fires without asking for another turn no longer cancels a continuation that another extension asked for.
+- A dialog that was open at `/reload` or a session switch no longer blocks later permission prompts, and a dialog of another extension that uses the same lock no longer opens over one.
 
 ## 0.2.4 - 2026-12-22
 

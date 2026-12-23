@@ -11,6 +11,7 @@ import { launchedCommand, lexLine } from "../bash/lexer.ts";
 
 /** `customType` of one tool call that ran: `{ command?, ok, edit }`, appended at `tool_result`. */
 export const RAN_ENTRY = "pi-keeper-ran";
+const RAN_TYPES = new Set([RAN_ENTRY, "pi-rulebook-ran"]);
 
 /** Longest command kept in a ran record. A test line is far shorter; a longer one is kept cut and is never evidence (RB-4). */
 export const RAN_COMMAND_CAP = 4_000;
@@ -123,7 +124,7 @@ export function evidenceRecords(records: readonly RanRecord[], pattern: RegExp, 
 export function ranFromBranch(branch: readonly { type?: string; customType?: string; data?: unknown }[]): RanRecord[] {
 	const records: RanRecord[] = [];
 	for (const entry of branch) {
-		if (entry.type !== "custom" || entry.customType !== RAN_ENTRY) continue;
+		if (entry.type !== "custom" || !RAN_TYPES.has(entry.customType ?? "")) continue;
 		const data = entry.data as Partial<RanRecord> | undefined;
 		if (data === undefined || typeof data.ok !== "boolean" || typeof data.edit !== "boolean") continue;
 		if (data.command !== undefined && typeof data.command !== "string") continue;

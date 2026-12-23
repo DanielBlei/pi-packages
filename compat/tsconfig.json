@@ -1,0 +1,4 @@
+{
+	"extends": "../pi-rulebook/tsconfig.json",
+	"include": ["*.ts"]
+}

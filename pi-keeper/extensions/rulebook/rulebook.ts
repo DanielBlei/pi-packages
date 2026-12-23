@@ -28,6 +28,8 @@ import { findProjectRoot, sha256 } from "../project-rules/files.ts";
 
 /** `customType` of the hidden correction. Never shown in the transcript. */
 export const RULE_MESSAGE = "pi-keeper-rule";
+/** pi-rulebook's names count too, so a session it worked in does not repeat a correction when this rulebook takes over. */
+const CORRECTION_TYPES = new Set([RULE_MESSAGE, "pi-rulebook-correction"]);
 
 /**
  * `customType` of a fired rule: one `custom` entry per rule per session. It is
@@ -35,6 +37,7 @@ export const RULE_MESSAGE = "pi-keeper-rule";
  * renders it). Custom entries never reach the model.
  */
 export const RULE_FIRED_ENTRY = "pi-keeper-rule-fired";
+const FIRED_TYPES = new Set([RULE_FIRED_ENTRY, "pi-rulebook-fired"]);
 
 /** `customType` of a fire's outcome, appended when the run settles (docs/adr/0010, RB-6). */
 export const RULE_OUTCOME_ENTRY = "pi-keeper-rule-outcome";
@@ -495,7 +498,7 @@ export interface RuleFireRecord {
 export function firedFromBranch(branch: readonly { type?: string; customType?: string; data?: unknown }[]): Set<string> {
 	const fired = new Set<string>();
 	for (const entry of branch) {
-		if (entry.type !== "custom" || entry.customType !== RULE_FIRED_ENTRY) continue;
+		if (entry.type !== "custom" || !FIRED_TYPES.has(entry.customType ?? "")) continue;
 		const data = entry.data as Partial<RuleFireRecord> | undefined;
 		if (data !== undefined && typeof data.rule === "string" && data.rule !== "") fired.add(data.rule);
 	}
@@ -521,7 +524,7 @@ export function firedInContext(branch: readonly BranchEntry[]): Set<string> {
 	}
 	const fired = new Set<string>();
 	for (const entry of branch.slice(from)) {
-		if (entry.type === "custom_message" && entry.customType === RULE_MESSAGE) {
+		if (entry.type === "custom_message" && CORRECTION_TYPES.has(entry.customType ?? "")) {
 			const rules = (entry.details as { rules?: unknown } | undefined)?.rules;
 			if (Array.isArray(rules)) for (const rule of rules) if (typeof rule === "string" && rule !== "") fired.add(rule);
 		}

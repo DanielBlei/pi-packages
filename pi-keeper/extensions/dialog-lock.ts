@@ -1,70 +1,90 @@
 /**
- * One dialog at a time. pi shows an extension dialog (select, input, custom,
- * editor) in a single editor slot and does not queue them: a second dialog
- * replaces the first, whose promise is never settled. Every place that opens
- * one for the user takes this lock first.
+ * One dialog at a time, for every extension that takes this lock. pi shows a dialog in the editor's place. Since
+ * pi 1.4.0 a second one covers the first, so a key meant for the first can answer the second; before that it
+ * replaced the first, whose promise never settled.
  *
- * A bare FIFO mutex, no policy: waiters run in the order they asked, a
- * rejection of one does not hold up the next, and a waiter whose signal
- * aborts before its turn gives up without ever opening a dialog.
+ * A first-in, first-out mutex. A waiter whose signal aborts gives up without opening its dialog. Not reentrant:
+ * code inside the lock must not take it again.
  *
- * The lock is module-level, so there is one per extension instance. That is
- * the parent's: a subagent child has its own instance (and so its own,
- * unused lock) but opens no dialog itself; its asks arrive through the UI
- * relay (ui-relay.ts) and open in the parent, under the parent's lock, the
- * same one the parent's own asks take.
- *
- * Not reentrant: code running inside the lock must not take it again (it
- * would wait for itself). The dialogs here never nest; a follow-up dialog
- * (the "different command pattern" input after its select) opens after the
- * first one has closed, and takes the lock on its own.
- *
- * Free of pi types so it is testable (like session-grant-store.ts).
+ * The queue is plain data on `globalThis`, so copies of this file in other packages share it. Keep the key and the
+ * shape; a change of either needs a new key.
  */
 
-/** Settles when the last waiter in line has finished; never rejects. */
-let tail: Promise<void> = Promise.resolve();
-/** Waiters in line or running; 0 = free, so fn can start in the same tick. */
-let queued = 0;
+const LOCK_KEY = Symbol.for("pi.dialog-lock.v1");
 
-/** Runs fn once every earlier waiter has finished; undefined without running it when `signal` aborts first. */
-export function withDialogLock<T>(fn: () => Promise<T>): Promise<T>;
-export function withDialogLock<T>(fn: () => Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined>;
-export function withDialogLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
-	if (signal?.aborted) return Promise.resolve(undefined);
-	const previous = tail;
-	const free = queued === 0;
-	queued++;
-	let release!: () => void;
-	tail = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	return (async () => {
-		let onAbort: (() => void) | undefined;
-		try {
-			if (!free) {
-				const turn = await Promise.race([
-					previous.then(() => true),
-					new Promise<false>((resolve) => {
-						onAbort = () => resolve(false);
-						signal?.addEventListener("abort", onAbort, { once: true });
-					}),
-				]);
-				if (!turn || signal?.aborted) return undefined;
-			}
-			return await fn();
-		} finally {
-			if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
-			// an aborted waiter still passes the turn on only once the one ahead is done
-			void previous.then(() => {
-				queued--;
-				release();
-			});
-		}
-	})();
+interface Queue {
+	/** Settles when the last dialog in line has closed; never rejects. */
+	tail: Promise<void>;
+	/** Dialogs open or in line. */
+	queued: number;
 }
 
-/** True while a dialog is open or waiting for the slot. */
+const privateQueue: Queue = { tail: Promise.resolve(), queued: 0 };
+
+function queue(): Queue {
+	const root = globalThis as Record<symbol, unknown>;
+	root[LOCK_KEY] ??= { tail: Promise.resolve(), queued: 0 } satisfies Queue;
+	const found = root[LOCK_KEY] as Partial<Queue>;
+	return found.tail instanceof Promise && typeof found.queued === "number" ? (found as Queue) : privateQueue;
+}
+
+/** Ends of the dialogs this copy has open. */
+const open = new Set<() => void>();
+
+/** Runs fn once every earlier dialog has closed; undefined without running it when `signal` aborts first. */
+export function withDialogLock<T>(fn: () => Promise<T>): Promise<T>;
+export function withDialogLock<T>(fn: () => Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined>;
+export async function withDialogLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+	if (signal?.aborted) return undefined;
+	const line = queue();
+	const previous = line.tail;
+	const free = line.queued === 0;
+	line.queued++;
+	let pass!: () => void;
+	line.tail = new Promise<void>((resolve) => {
+		pass = resolve;
+	});
+	let ended = false;
+	const end = (): void => {
+		if (ended) return;
+		ended = true;
+		open.delete(end);
+		// a waiter that gave up still passes the turn on only once the one ahead is done
+		void previous.then(() => {
+			line.queued--;
+			pass();
+		});
+	};
+	let onAbort: (() => void) | undefined;
+	try {
+		if (!free) {
+			const turn = await Promise.race([
+				previous.then(() => true),
+				new Promise<false>((resolve) => {
+					onAbort = () => resolve(false);
+					signal?.addEventListener("abort", onAbort, { once: true });
+				}),
+			]);
+			if (!turn || signal?.aborted) return undefined;
+		}
+		open.add(end);
+		return await fn();
+	} finally {
+		if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
+		end();
+	}
+}
+
+/** True while a dialog is open or waiting for its turn. */
 export function isDialogLocked(): boolean {
-	return queued > 0;
+	return queue().queued > 0;
+}
+
+/**
+ * Give up the turn of every dialog this copy has open. For a main session's `session_shutdown`: pi drops the dialogs
+ * that are open then and never settles them, and one of those would block every later dialog of the process. Not for
+ * a subagent child, which can share this module with its parent.
+ */
+export function releaseOpenDialogs(): void {
+	for (const end of [...open]) end();
 }
