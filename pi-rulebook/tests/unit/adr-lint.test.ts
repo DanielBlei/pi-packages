@@ -24,7 +24,6 @@ const cited = new Set(
 /** Rules whose code has not arrived yet. 0.1.0 is not ready while this has an entry. */
 const PENDING = new Set<string>([
 	"BASE-1",
-	"BASE-3",
 	"BASE-5",
 	"RB-12",
 	"RB-14",
@@ -41,13 +40,10 @@ const PENDING = new Set<string>([
 	"CHILD-1",
 	"CHILD-2",
 	"CHILD-3",
-	"FILE-4",
-	"FILE-5",
 	"LOCK-1",
 	"LOCK-2",
 	"LOCK-3",
 	"TRUST-3",
-	"TRUST-4",
 ]);
 
 test("every rule ID is used once", () => {

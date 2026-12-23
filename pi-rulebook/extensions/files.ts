@@ -1,6 +1,6 @@
 /** Atomic file writes, and the private folder this package keeps its state in (docs/adr/0003-beside-pi-keeper.md, FILE-1). */
 
-import { chmodSync, closeSync, constants, fchmodSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, fchmodSync, linkSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 
@@ -36,6 +36,21 @@ export function writeFileAtomic(file: string, text: string, mode = 0o600, verify
 	} catch (error) {
 		rmSync(tmp, { force: true });
 		throw error;
+	}
+}
+
+/** Write a file that must not exist yet, 0600: false when it does. It appears with all its text or not at all. */
+export function createFile(file: string, text: string): boolean {
+	const tmp = `${file}.${randomBytes(8).toString("hex")}.new`;
+	writeFileAtomic(tmp, text);
+	try {
+		linkSync(tmp, file);
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+		throw error;
+	} finally {
+		rmSync(tmp, { force: true });
 	}
 }
 
