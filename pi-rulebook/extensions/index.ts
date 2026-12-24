@@ -18,6 +18,8 @@ import { createReview } from "./trust-review.ts";
 const UPDATE_KEEPER =
 	"pi-rulebook is off: this pi-keeper runs its own rulebook and cannot turn it off. Update pi-keeper to 0.3.0 or later, then /reload.";
 
+const TWO_COPIES = "pi-rulebook is installed twice here. One copy runs the rules; remove the other with `pi remove`.";
+
 export default function rulebookExtension(pi: ExtensionAPI): void {
 	const owner = createOwner(pi);
 	const session = createSession();
@@ -34,6 +36,7 @@ export default function rulebookExtension(pi: ExtensionAPI): void {
 		dialogs = { sessionManager: ctx.sessionManager };
 		const role = owner.role(ctx);
 		if (role === "yields" && ctx.hasUI) ctx.ui.notify(UPDATE_KEEPER, "warning");
+		if (role === "copy" && ctx.hasUI) ctx.ui.notify(TWO_COPIES, "warning");
 		if (role !== "main") return;
 		const agentDir = getAgentDir();
 		restoreSession(session, branchOf(ctx));

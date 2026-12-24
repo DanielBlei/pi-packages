@@ -58,11 +58,17 @@ function assistantText(message: unknown): string {
 }
 
 export function registerEngine({ pi, runs, session, readRules }: EngineDeps): void {
-	// A new user prompt starts a new run: earlier rejections no longer apply; a run is one user prompt,
-	// a turn an extension triggers continues it (RB-3). pi fires this once per submitted prompt, not per turn.
-	pi.on("before_agent_start", (event) => {
+	// RB-3: a run is one user prompt. A turn that an extension triggers continues it, so it resets nothing.
+	const newRun = (): void => {
 		session.runFires = 0;
-		if ((event as { messageType?: string }).messageType !== "custom") session.runFired.clear();
+		session.runFired.clear();
+	};
+	pi.on("before_agent_start", (event) => {
+		if ((event as { messageType?: string }).messageType !== "custom") newRun();
+	});
+	// a prompt that waited while the agent was busy joins the run without the event above
+	pi.on("message_start", (event) => {
+		if (event.message.role === "user") newRun();
 	});
 
 	// RB-2: a compaction that drops a correction re-arms its rule

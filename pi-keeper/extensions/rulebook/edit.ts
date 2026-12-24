@@ -61,8 +61,9 @@ export function valueProblem(rule: Pick<RulebookRule, "unlessRan">, key: RuleEdi
  */
 export function setRuleField(text: string, key: RuleEditKey, value: string): string | undefined {
 	const bom = text.startsWith("﻿") ? "﻿" : "";
-	const eol = text.includes("\r\n") ? "\r\n" : "\n";
-	const lines = text.slice(bom.length).split(/\r?\n/);
+	// each line keeps its own ending, so a file with mixed ones changes in one line only
+	const lines = text.slice(bom.length).split("\n");
+	const ending = (at: number): string => (lines[at]?.endsWith("\r") ? "\r" : "");
 	if (lines[0]?.trimEnd() !== "---") return undefined;
 	const close = lines.findIndex((line, index) => index > 0 && line.startsWith("---"));
 	if (close === -1) return undefined;
@@ -75,9 +76,9 @@ export function setRuleField(text: string, key: RuleEditKey, value: string): str
 	const line = `${key}: ${value}`;
 	if (at !== -1) {
 		if (remove) lines.splice(at, 1);
-		else lines[at] = line;
-	} else if (!remove && value !== DEFAULTS[key]) lines.splice(close, 0, line);
-	return bom + lines.join(eol);
+		else lines[at] = line + ending(at);
+	} else if (!remove && value !== DEFAULTS[key]) lines.splice(close, 0, line + ending(close - 1));
+	return bom + lines.join("\n");
 }
 
 /** The folders a rule file's write goes through below its anchor (the project root or the agent folder): the rules folder's parent, then the rules folder. */

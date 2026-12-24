@@ -14,7 +14,6 @@ import { tempDir } from "../mocks/temp.ts";
 
 const HASH = "a".repeat(64);
 const RULE = "/repo/.pi/rules/claims.md";
-const PERMISSIONS = "/repo/.pi/settings.local.json";
 
 /** An agent folder as pi-keeper leaves it. */
 function keeperDir(): string {
@@ -24,7 +23,7 @@ function keeperDir(): string {
 	json("pi-keeper.json", { subagentsFollowAuto: false, judgeModel: "acme/small", ruleJudgeModels: { [RULE]: "acme/big" } });
 	json("pi-keeper/rule-fires.json", { version: 1, user: { claims: 7 }, projects: {}, acted: { user: { claims: 2 }, projects: {} } });
 	json("pi-keeper/rule-stats.json", { version: 1, user: { claims: { since: "2026-12-16T10:00:00Z", fires: 7 } }, projects: {} });
-	json("pi-keeper/trusted-rules.json", { [RULE]: HASH, [PERMISSIONS]: HASH, "/repo/.pi/rules/sub/x.md": HASH, "/repo/notes.md": HASH });
+	json("pi-keeper/trusted-rules.json", { [RULE]: HASH });
 	return dir;
 }
 
@@ -52,11 +51,11 @@ test("the import copies the judge settings and the figures, once", () => {
 });
 
 // TRUST-4
-test("only approvals of rule files are imported", () => {
+test("no approval of pi-keeper is imported: its review showed only file names", () => {
 	const dir = keeperDir();
 	importFromKeeper(dir);
-	assert.deepEqual(JSON.parse(readFileSync(stateFile(dir, TRUST_FILE), "utf8")), { [RULE]: HASH });
-	assert.equal(trustedHash(dir, PERMISSIONS), undefined);
+	assert.equal(existsSync(stateFile(dir, TRUST_FILE)), false);
+	assert.equal(trustedHash(dir, RULE), undefined);
 });
 
 // FILE-4
@@ -110,8 +109,7 @@ test("pi processes that start together all find complete files", async () => {
 		});
 	assert.deepEqual(await Promise.all([run(), run(), run(), run()]), ["[]", "[]", "[]", "[]"]);
 	assert.equal(ruleFireCounts(dir, dir).user.claims, 7);
-	assert.equal(trustedHash(dir, RULE), HASH);
-	assert.deepEqual(readdirSync(join(dir, "pi-rulebook")).sort(), [IMPORT_MARKER, "rule-fires.json", "rule-stats.json", TRUST_FILE]);
+	assert.deepEqual(readdirSync(join(dir, "pi-rulebook")).sort(), [IMPORT_MARKER, "rule-fires.json", "rule-stats.json"]);
 });
 
 test("createFile makes a private file once", () => {

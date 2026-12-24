@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, utimesSync } from "node:fs";
 import { LAUNCH_TOOLS } from "../modes/tool-names.ts";
 import type { ChildMode } from "../modes/prompts.ts";
 import { MODES, GLOBAL_RULES, runsFreely } from "../modes/table.ts";
-import { evaluate } from "../rules/evaluate.ts";
-import { type ToolCall, pathOf } from "../rules/calls.ts";
+import { effectLines, evaluate } from "../rules/evaluate.ts";
+import { commandOf, type ToolCall, pathOf } from "../rules/calls.ts";
 import { launchCwd, launchNestedCalls, launchNestedHazards } from "../rules/launch.ts";
 import { type EvalContext, type ToolHints, type Decision, SEVERITY } from "../rules/types.ts";
 import { createScratchDir, isClaimableScratchDir, isSubagentOutputPath, resolvePath } from "../bash/paths.ts";
@@ -15,8 +15,8 @@ import type { PathContext } from "../bash/scan.ts";
 import type { ProjectPermissions } from "../project-rules/parse.ts";
 import { childCwdProblem } from "../child-cwd.ts";
 import { findUiRelay } from "../ui-relay.ts";
-import { type AskSubject, describe, type AskUI, readGrantDirsOf, SCRATCH_ENTRY } from "./shared.ts";
-import { listsNames, secretUnderRead } from "./outside-read.ts";
+import { type AskSubject, describe, type AskUI, SCRATCH_ENTRY } from "./shared.ts";
+import { listsNames, outsideRead } from "./outside-read.ts";
 import { measure, TOO_LONG, tooLongToCheck } from "./oversize.ts";
 import { relayUi } from "./pure.ts";
 import type { ModeState, AsksState, ScratchState, GrantedState, CallsState, SettingsState } from "./state.ts";
@@ -286,19 +286,17 @@ export function createSubjects({
 	}
 
 	/**
-	 * Agentic: an outside read runs when its directories can be named and hold no secret (AGENT-2). They are granted for
+	 * Agentic: an outside read runs when only readers get the file and its directories can be named and hold no secret (AGENT-2). They are granted for
 	 * this one judgement, so everything else the call does is still judged.
 	 */
 	function readUnattended(call: ToolCall, decision: Decision, evalCtx: EvalContext, subject: AskSubject): Decision {
 		// names are no content: nothing to scan, and home may be listed too
 		if (listsNames(call)) return evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, { ...evalCtx, outsideReadsAllowed: true });
-		const dirs = readGrantDirsOf(call, evalCtx);
-		if (dirs === undefined) return { ...decision, detail: "Reads home, a directory above it, or a file directly in home." };
-		const secret = secretUnderRead(call, evalCtx);
-		if (secret !== undefined) return { ...decision, detail: secret };
+		const read = outsideRead(call, call.toolName === "bash" ? effectLines(commandOf(call.input), evalCtx) : [], evalCtx);
+		if ("why" in read) return { ...decision, detail: read.why };
 		return evaluate(MODES[subject.mode].permissions, GLOBAL_RULES, call, {
 			...evalCtx,
-			outsideReadDirs: [...(evalCtx.outsideReadDirs ?? []), ...dirs],
+			outsideReadDirs: [...(evalCtx.outsideReadDirs ?? []), ...read.dirs],
 		});
 	}
 
@@ -352,7 +350,7 @@ export function createSubjects({
 			// mode, and pi-subagents creates the run's directory only after this check, so the path is
 			// judged from its text (isSubagentOutputPath)
 			if (nested.toolName === "write" && isSubagentOutputPath(pathOf(nested.input), evalCtx)) continue;
-			const nestedDecision = evaluate(mode, GLOBAL_RULES, nested, evalCtx);
+			const nestedDecision = strict ? evaluateUnattended(nested, evalCtx, subject) : evaluate(mode, GLOBAL_RULES, nested, evalCtx);
 			if (SEVERITY[nestedDecision.action] <= SEVERITY[strictest.action]) continue;
 			strictest = {
 				action: nestedDecision.action,

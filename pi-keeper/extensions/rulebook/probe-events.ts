@@ -5,16 +5,16 @@
  * user as a card. Children are not policed, so they are not checked either.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, getPackageDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { editsOf } from "./edit-shape.ts";
 import { findProjectRoot } from "../project-rules/files.ts";
-import { RULE_DIR, userRuleDir } from "./rulebook.ts";
+import { RULE_DIR, readRuleText, userRuleDir } from "./rulebook.ts";
 import { PROBE_SHOWN_TO_MODEL, probeLines, recentAnswers, ruleFileKind, textAfter, type ProbeResult } from "./probe.ts";
 
 /** `customType` of the card after a rule file was written (RB-26). */
@@ -49,18 +49,22 @@ function jitiRegister(): string | undefined {
 	return undefined;
 }
 
-/** The sessions folder of every project: the parent of this session's folder. */
-function sessionsRoot(ctx: ExtensionContext): string | undefined {
+/** The answers to check against: of every project, or of the folder itself when the user chose one. None without a session file. */
+function answersOf(ctx: ExtensionContext): string[] {
+	let dir: string;
 	try {
-		return dirname(ctx.sessionManager.getSessionDir());
+		dir = ctx.sessionManager.getSessionDir();
 	} catch {
-		return undefined;
+		return [];
 	}
+	if (dir === "") return [];
+	const all = join(getAgentDir(), "sessions");
+	return recentAnswers(dirname(resolve(dir)) === resolve(all) ? all : dir);
 }
 
 function readText(path: string): string | undefined {
 	try {
-		return readFileSync(path, "utf8");
+		return readRuleText(path);
 	} catch {
 		return undefined;
 	}
@@ -91,7 +95,7 @@ const ruleName = (file: string): string => (file.split(/[\\/]/).pop() ?? file).r
 /** The line shown where the check's lines would be when it did not run (RB-26). */
 export const probeSkipped = (name: string, why: "timeout" | "failed"): string =>
 	why === "timeout"
-		? `Rule ${name}: the check against recent answers did not finish in time, so it was skipped.`
+		? `Rule ${name}: the check against recent answers did not finish in time, so its condition may be too slow. A rule that runs for over a second on one answer is left out.`
 		: `Rule ${name}: the check against recent answers could not run, so it was skipped.`;
 
 /** The bounded probe's answer: the comparison, or why there is none. */
@@ -145,12 +149,11 @@ export function dialogCheck(
 	agentDir: string,
 ): readonly string[] | undefined {
 	const target = ruleTarget(toolName, input, ctx.cwd, agentDir);
-	const root = target === undefined ? undefined : sessionsRoot(ctx);
-	if (target === undefined || root === undefined) return undefined;
+	if (target === undefined) return undefined;
 	const oldText = readText(target.file);
 	const newText = textAfter(toolName, input, oldText, editsOf(input));
 	if (newText === undefined) return undefined;
-	const run = boundedProbe(target.file, target.kind, oldText, newText, recentAnswers(root));
+	const run = boundedProbe(target.file, target.kind, oldText, newText, answersOf(ctx));
 	if ("skipped" in run) return [probeSkipped(ruleName(target.file), run.skipped)];
 	return probeLines(ruleName(target.file), run.result);
 }
@@ -174,11 +177,10 @@ export function registerRuleProbe({ pi, off, agentDir }: { pi: ExtensionAPI; off
 		before.delete(event.toolCallId);
 		if (event.isError) return undefined;
 		const target = ruleTarget(event.toolName, event.input, ctx.cwd, agentDir());
-		const root = sessionsRoot(ctx);
 		const newText = target === undefined ? undefined : readText(target.file);
-		if (target === undefined || root === undefined || newText === undefined || newText === oldText) return undefined;
+		if (target === undefined || newText === undefined || newText === oldText) return undefined;
 		const name = ruleName(target.file);
-		const run = boundedProbe(target.file, target.kind, oldText, newText, recentAnswers(root));
+		const run = boundedProbe(target.file, target.kind, oldText, newText, answersOf(ctx));
 		const lines = "skipped" in run ? [probeSkipped(name, run.skipped)] : probeLines(name, run.result);
 		pi.appendEntry(RULE_PROBED_ENTRY, { rule: name, kind: target.kind, lines });
 		const note = [

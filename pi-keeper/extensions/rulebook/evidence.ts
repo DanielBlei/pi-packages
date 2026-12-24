@@ -7,6 +7,7 @@
  * with confidence is no evidence and, if it may write, an edit.
  */
 
+import { withDeadline } from "./deadline.ts";
 import { launchedCommand, lexLine } from "../bash/lexer.ts";
 
 /** `customType` of one tool call that ran: `{ command?, ok, edit }`, appended at `tool_result`. */
@@ -30,6 +31,9 @@ export interface RanRecord {
 }
 
 type Token = { word: string } | { op: string } | { redirect: string };
+
+/** `unless-ran` patterns that met the deadline. */
+const slowPatterns = new WeakSet<RegExp>();
 
 /** Redirect targets that write no file. */
 const NO_FILE = /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/;
@@ -81,19 +85,26 @@ function chain(tokens: readonly Token[]): { commands: string[][]; joins: string[
  * `npm test; echo done` and `echo npm test` are not evidence.
  */
 export function provesClaim(command: string, pattern: RegExp): boolean {
+	if (slowPatterns.has(pattern)) return false;
 	const tokens = lexLine(command) as Token[] | null;
 	if (tokens === null) return false;
 	const { commands, joins, trailing } = chain(tokens);
 	if (trailing !== "" && trailing !== ";") return false;
 	const single = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""));
-	return commands.some((words, i) => {
-		// `! npm test` and `time ! npm test` succeed when the tests fail
-		const launched = launchedCommand(words);
-		if (words.slice(0, words.length - launched.length).includes("!")) return false;
-		const match = single.exec(launched.join(" "));
-		if (match === null || match.index !== 0) return false;
-		return joins.slice(0, i).every((op) => op === "&&" || op === ";") && joins.slice(i).every((op) => op === "&&");
-	});
+	const proves = withDeadline(() =>
+		commands.some((words, i) => {
+			// `! npm test` and `time ! npm test` succeed when the tests fail
+			const launched = launchedCommand(words);
+			if (words.slice(0, words.length - launched.length).includes("!")) return false;
+			const match = single.exec(launched.join(" "));
+			if (match === null || match.index !== 0) return false;
+			return joins.slice(0, i).every((op) => op === "&&" || op === ";") && joins.slice(i).every((op) => op === "&&");
+		}),
+	);
+	// too slow is no evidence, and it is not tried on the next command (RB-29)
+	if ("late" in proves) slowPatterns.add(pattern);
+	else return proves.value;
+	return false;
 }
 
 /** RB-3: a successful command that proves the claim, after the last edit. */

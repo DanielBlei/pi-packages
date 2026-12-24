@@ -182,3 +182,17 @@ test("diffs over budget show the changed region's new text instead", () => {
 	const base = gen(20000, "l");
 	assert.equal(boundedDiff(base, base.replace("l 100\n", "L 100\n")).note, undefined);
 });
+
+test("every invisible character shows as a mark; an emoji's style does not", () => {
+	const unseen = [
+		0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x180e, 0x200b, 0x200d, 0x202e, 0x2028, 0x2060, 0x2061, 0x2064, 0x206a, 0x206f, 0x3164,
+		0xfe00, 0xfe0f, 0xfeff, 0xffa0, 0xfff9, 0x1d173, 0xe0001, 0xe0041, 0xe0100,
+	];
+	for (const code of unseen) assert.equal(sanitizeForTerminal(`a${String.fromCodePoint(code)}b`), "a\ufffdb", code.toString(16));
+	const hidden = [..."run"].map((ch) => String.fromCodePoint(0xe0000 + ch.charCodeAt(0))).join("");
+	assert.equal(sanitizeForTerminal(`x${hidden}`), "x\ufffd\ufffd\ufffd");
+	for (const plain of ["\u26a0\ufe0f careful", "caf\u00e9 \u4e2d\u6587 \u05e9\u05dc\u05d5\u05dd", "a\tb\nc"])
+		assert.equal(sanitizeForTerminal(plain), plain);
+	assert.equal(sanitizeForTerminal("\u26a0\ufe0f\ufe0f"), "\u26a0\ufe0f\ufffd");
+	assert.equal(sanitizeForTerminal("\x1b\x7f\x9b"), "\u241b\u2421\ufffd");
+});

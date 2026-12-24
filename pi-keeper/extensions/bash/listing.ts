@@ -89,9 +89,13 @@ function reachOf(argv: readonly string[], fed: boolean): Reach {
 	return Object.hasOwn(READERS, name) ? readerReach(name, args, fed) : "tree";
 }
 
+/** Quoted text, and an input redirect in what is left: the file behind it is named by no command. */
+export const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
+export const READS_INPUT = /</;
+
 /** The most any command of the line reads. A line that can't be read, or that substitutes a command, reads the tree. */
 export function reachOfLine(command: string): Reach {
-	if (/`|\$\(|[<>]\(|<</.test(command)) return "tree";
+	if (/`|\$\(|[<>]\(|<</.test(command) || READS_INPUT.test(command.replace(QUOTED, ""))) return "tree";
 	const tokens = lexLine(command);
 	if (tokens === null) return "tree";
 	let most: Reach = "names";

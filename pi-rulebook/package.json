@@ -1,7 +1,7 @@
 {
 	"name": "pi-rulebook",
 	"version": "0.1.0",
-	"description": "Behaviour rules for pi: a rule matches the model's finished answer and sends one hidden correction.",
+	"description": "Behavior rules for pi: a rule matches the model's finished answer and sends one hidden correction.",
 	"license": "Apache-2.0",
 	"author": "Daniel Blei",
 	"bugs": {

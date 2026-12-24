@@ -64,8 +64,13 @@ export function registerAskApprovalTool({
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const ui: AskUI = {
 			dialog: async (title, preview, choices, escLabel, recheck) => {
+				const startWait = (): void => {
+					clearTimeout(timer);
+					if (options.waitMs > 0) timer = setTimeout(() => timedOut.abort(), options.waitMs);
+				};
 				try {
-					// the recheck runs once the dialog has its turn: only then does the wait start
+					// another dialog may be open and stay so: the wait for it is limited too, and starts over once this one shows
+					startWait();
 					return await permissionDialog(
 						ctx,
 						title,
@@ -76,7 +81,7 @@ export function registerAskApprovalTool({
 						(data) => runModeShortcut(data, ctx),
 						() => {
 							if (recheck?.() === true) return true;
-							if (options.waitMs > 0) timer = setTimeout(() => timedOut.abort(), options.waitMs);
+							startWait();
 							return false;
 						},
 					);

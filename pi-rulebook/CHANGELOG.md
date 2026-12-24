@@ -7,10 +7,12 @@ First public release: the rulebook of pi-keeper as a package of its own, with th
 ### Added
 
 - Rules, `/rules`, `/new-rule`, the evidence judge, statistics and the regex check work as in pi-keeper. pi-keeper is not needed.
-- Your pi-keeper rules keep working where they are. Approvals, statistics and judge settings are copied once; pi-keeper's own files are never changed. See [Moving from pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md#moving-from-pi-keeper).
+- Your pi-keeper rules keep working where they are. Statistics and judge settings are copied once, and pi-keeper's own files are never changed. Approvals of project rules are not copied: the review asks once more, with the whole text. See [Moving from pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md#moving-from-pi-keeper).
 - New rules are saved to `<agent dir>/pi-rulebook/rules/` and `<project>/.pi/rulebook/`.
 - Beside pi-keeper 0.3.0 or later, only pi-rulebook runs the rules. Beside an older one it stays off and says so.
-- The review of a project's rules shows their whole text before you can load them.
+- The review of a project's rules shows their whole text before you can load them, invisible characters included.
+- A rule cannot freeze pi: a regex that runs for over a second on one answer is stopped and its rule left out until you change it, and a rule file must be a plain file of at most 256 KB.
+- Installed twice, for you and for a project, only one copy runs the rules.
 
 ### Different from pi-keeper
 

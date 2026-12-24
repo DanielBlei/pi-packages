@@ -118,10 +118,16 @@ async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt:
 	});
 	if (model === undefined) return done("no model");
 	const timeout = AbortSignal.timeout(timeoutMs);
+	const signal = AbortSignal.any([timeout, ...(ctx.signal === undefined ? [] : [ctx.signal])]);
+	// a provider can ignore the signal, and the turn would then wait for it forever
+	const stopped = new Promise<never>((_resolve, reject) => {
+		if (signal.aborted) reject(signal.reason);
+		else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+	});
+	stopped.catch(() => undefined);
 	const why = (): JudgeResult["answer"] => (ctx.signal?.aborted ? "aborted" : timeout.aborted ? "timeout" : "error");
 	try {
-		const signals = [timeout, ...(ctx.signal === undefined ? [] : [ctx.signal])];
-		const message = await ctx.modelRegistry
+		const reply = ctx.modelRegistry
 			.streamSimple(
 				model,
 				{ messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() }] },
@@ -132,10 +138,11 @@ async function ask(ctx: ExtensionContext, model: Model<Api> | undefined, prompt:
 						: { maxTokens: JUDGE_MAX_TOKENS }),
 					maxRetries: 0,
 					cacheRetention: "none",
-					signal: AbortSignal.any(signals),
+					signal,
 				},
 			)
 			.result();
+		const message = await Promise.race([reply, stopped]);
 		if (message.stopReason === "error" || message.stopReason === "aborted") return done(why());
 		const text = message.content
 			.filter((block): block is { type: "text"; text: string } => block.type === "text")

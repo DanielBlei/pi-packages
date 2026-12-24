@@ -21,7 +21,7 @@ a child whose asks can reach the user.
 | **SUB-5** | The child's own scratch dir and report folder are writable | run | run | run |
 | **SUB-6** | A child never switches modes, and starts with no more than the session has (`background-auto-fallback` is the opt-in exception) | all | all | all |
 | **SUB-7** | Session grants apply to children, except exact-command and workflow grants, and an answer given for a child applies to the session | all | all | all |
-| **SUB-8** | Launching a subagent runs; the gate commands and output file it leaves behind are judged as the session's own | run | run | run |
+| **SUB-8** | Launching a subagent runs; the gate commands and output file it leaves behind are judged as the session's own, by agentic mode's checks too when it is on | run | run | run |
 | **SUB-9** | A launch in a local directory where the child would be locked (outside the session's project and its worktrees) is refused, with the correction | no run | no run | no run |
 
 In an agentic session children run in the auto lane, whatever SUB-3's setting says,

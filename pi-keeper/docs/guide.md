@@ -152,7 +152,7 @@ what always asks, and what is denied.
   python read of a private key ask in auto too.
 
 <a id="pi-keeper-temp-dirs"></a>
-- **pi-keeper temp dirs (default and auto):** creating and writing under any
+- **pi-keeper temp dirs (every mode but plan):** creating and writing under any
   `/tmp/pi-keeper-*` dir (or the same under `$TMPDIR`) runs without asking, for
   the main agent and subagents: the write and edit tools, `mkdir`, `touch`,
   `tee`, `cp`, redirects, `git clone` and analyzed python writes. So a child can
@@ -201,8 +201,8 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
 
 - **Shell control flow:** a `while read` that hands what it reads to a command
   (the names may be a secret's), any other `while` and `until` (they may never
-  end), `case` and functions (pi-keeper does not follow them), `$( )` and backticks (the output can become options or
-  commands), a variable set after `&&` or `||` (it may not be set), and
+  end), `case` and functions (pi-keeper does not follow them), `$( )` and backticks whose output is more
+  than printed ([ADR 0006](adr/0006-unknown-and-inline-code.md), SUBST-1 to SUBST-4), a variable set after `&&` or `||` (it may not be set), and
   non-ASCII text in an expanded command (the shell's reading is
   not certain).
 - **`cd` out of the working directory**, unless only reads follow it
@@ -293,7 +293,7 @@ directory and its ancestors are never offered as a directory grant.
 scratch dir and pi's agent dir never ask, and neither does reading the OS
 temp dir (pi's truncated-output files included): that covers reads only. Writes
 and removals there ask, except under [pi-keeper temp dirs](#pi-keeper-temp-dirs)
-and, in auto mode, for entries the session creates ([Auto mode](#auto-mode)). A
+and, in auto and agentic mode, for entries the session creates ([Auto mode](#auto-mode)). A
 secret there still asks, and a link is judged by the file it points to.
 
 Paths are judged where they land. A `..` does not hide a protected path:
@@ -313,9 +313,9 @@ A `cd <dir> && <reads>` that leaves the working directory is read-only when
 (the project, its repository, temp, the scratch dir, a granted directory, or
 any with the all-outside-reads grant), so `cd /tmp/x && cat y` gets the answer
 of `cat /tmp/x/y`. The directory must be written out and exist, the commands
-joined by `&&` or `|` (not `;` or `||`), and everything after the `cd` must be a
-plain reader (`cat`, `ls`, `grep`, `rg`, `find`, `wc`, `sed -n`, ...). `git`,
-`gh`, `npm`, `yarn`, `kubectl`, `docker` and the like still ask, because they
+joined by `&&`, `|` or `;` (not `||`), and everything after the `cd` must be a
+plain reader (`cat`, `ls`, `grep`, `rg`, `find`, `wc`, `sed -n`, ...) or read-only
+`git` in a repository you allowed reading as a whole. `gh`, `npm`, `yarn`, `kubectl`, `docker` and the like still ask, because they
 load config, and may run code, from the directory they are in.
 `cd -- <dir>` is not covered and asks.
 
@@ -530,7 +530,7 @@ desktop notification with a fixed label, never the command). Set
 
 ## The rulebook: rules that fire only when the model slips
 
-> **Moved.** The rulebook is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md). When it is loaded, pi-keeper's rulebook is off. Without it, everything here still works in 0.3, with bug fixes only, and 0.4.0 removes it. `pi install npm:pi-rulebook` keeps your rules, approvals and figures.
+> **Moved.** The rulebook is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md). When it is loaded, pi-keeper's rulebook is off. Without it, everything here still works in 0.3, with bug fixes only, and 0.4.0 removes it. `pi install npm:pi-rulebook` keeps your rules and figures; it asks you once more about a project's rules.
 
 A permission rule answers "may this run?". A **rulebook rule** answers "did the
 model just do the thing I keep telling it not to do?" It sits in a file, costs
@@ -923,7 +923,8 @@ unseen with nobody watching. Use a container or VM for work you don't trust.
 | How to enter | the mode key, `/mode`, a plan approval | the mode key (never from `plan`), `/mode agentic`, a plan approval |
 
 - **Outside reads.** `rg x ../lib` runs, `rg x ~/.config` with a token file in it does
-  not. `ls ../lib` is blocked too when there is a `.env` anywhere under `../lib`.
+  not. `ls ../lib` always runs: it shows names, not content. `bash ../lib/x.sh` is blocked: only
+  commands that read get an outside file, since nobody has read what it would run.
 - **Too large to check.** With nobody watching, unread code must not run just because
   it is big. Length alone blocks nothing: loops up to 1024 rounds are unrolled and
   every round is judged, and a command up to 128 KB is read to its end. A python file
@@ -934,10 +935,10 @@ unseen with nobody watching. Use a container or VM for work you don't trust.
   dialog, with *The model says: …* under pi-keeper's own reason. *Yes* runs that
   exact call once. *No* is final until you write again, and does not stop the run.
   Without an answer in two minutes the call stays blocked and the work goes on;
-  later escalations then don't wait until you are back. `sudo` and your project's
+  until you are back, later escalations are turned down at once, without a dialog. `sudo` and your project's
   `deny` rules can't be escalated. A project `ask` rule can.
 - **At the end.** A row lists the calls that stayed blocked. `/blocked` shows them;
-  pick one to answer its dialog. When you close the list the model is told which
+  while still in agentic mode, pick one to answer its dialog. When you close the list the model is told which
   you approved, runs those and finishes. An approval that is not used ends with
   that run. After a resume the list is still there, but the calls must be made
   again: pi-keeper does not store their input.
@@ -947,7 +948,9 @@ unseen with nobody watching. Use a container or VM for work you don't trust.
   the 10th blocked call of a run. It ends nothing, and
   `agentic-blocks-in-a-row off` does not turn it off.
 - **Subagents** run in the auto lane, also with *Subagents follow auto mode* off.
-  Their asks are blocked and listed as theirs. A background child that can't reach
+  Their asks are blocked and listed as theirs. You can't approve those; the main
+  agent can make the call itself. The same goes for a subagent launch: pi lets only the
+  model start one. A background child that can't reach
   this session (*Background asks* off, no UI) stays in the default lane.
 
 ## Workflow commands
@@ -1248,7 +1251,8 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   default mode — unless `background-auto-fallback` is on — so nothing runs auto with
   nobody watching. A value that isn't `true` or `false`, or a config file that
   can't be read or parsed, counts as off. Turning the setting on or off applies
-  to the next launch.
+  to the next launch. In agentic mode they always run by the auto rules, and what
+  would ask is blocked.
 - **Subagent thinking** (`subagent-thinking`: `follow` or `role`, default **follow**):
   a child's thinking level. `follow`: the higher of the child's own level (its
   agent file's `thinking`, as configured: `medium` for `scout`, `high` for
@@ -1342,7 +1346,7 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   preview keeps its added/removed colors either way. Applies to the next dialog.
 
 - **Mode line after a switch** (`mode-flash`, file key `modeFlashSecs`, default **off**): after a
-  switch while idle, the mode (`≡ plan`, `» auto`, `● default`) shows in its color above the
+  switch while idle, the mode (`≡ plan`, `» auto`, `»» agentic`, `● default`) shows in its color above the
   prompt for this long. The panel offers `off`, `1s`, `2s`, `3s` and `5s`; in the file `0` is off and any
   value from 0.1 to 10 works. Nothing shows on session restore or in a subagent child.
 
@@ -1400,7 +1404,7 @@ allow/ask/deny entries, read directories, session grants).
   denies it and a default-mode child is silently refused). The path is
   checked by real path, so a symlink in that tree that points elsewhere does
   not count, and a secret file name (`.env`, `id_rsa`) is not a report: it
-  asks in default and auto and is denied in plan. Nothing else under the agent
+  asks in default and auto, is blocked in agentic and is denied in plan. Nothing else under the agent
   dir opens up. The allowance covers every artifact dir, not just the child's
   own: the id in the path is not the child's run id, so it can't be matched.
 
@@ -1414,7 +1418,7 @@ allow/ask/deny entries, read directories, session grants).
 | Project rules | `.pi/settings.local.json` (trust hashes in `<agent dir>/pi-keeper/trusted-rules.json`) | until you remove them |
 | Rulebook rules | `<agent dir>/pi-keeper/rules/*.md` (yours) and `<project>/.pi/rules/*.md` (reviewed once, hashes in the same trust store) | until you edit or delete them; read again every turn |
 | Rulebook rules fired this session | `pi-keeper-rule-fired` entries in the session (and `pi-keeper-rule-outcome`, `pi-keeper-rule-judged`) | per branch; a resume keeps them fired until a compaction drops the correction |
-| What ran, for `unless-ran` rules | `pi-keeper-ran` entries in the session: each bash/PowerShell line (capped at 1 000 chars), whether it succeeded and whether it edited; the end of the output only for a command a judged rule reads | per branch |
+| What ran, for `unless-ran` rules | `pi-keeper-ran` entries in the session: each bash/PowerShell line (capped at 4 000 characters), whether it succeeded and whether it edited; the end of the output only for a command a judged rule reads | per branch |
 | Acted-on fires | `acted` in `<agent dir>/pi-keeper/rule-fires.json` | until you delete the file |
 | Pending background asks, and the "listening" heartbeat | `<agent dir>/pi-keeper/asks/<hash of the session id>/` (mode `0700`) | until answered; denied and removed when the session ends (files of gone children too) or after the timeout plus a minute (at least 15 minutes) |
 | Workflow-command grants | memory | one run |

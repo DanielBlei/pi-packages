@@ -82,35 +82,43 @@ export function registerBlockedCommand({ pi, modeState, blockedState, blocked, d
 		handler: async (_args, ctx) => {
 			blocked.userIsHere();
 			const approved = new Set<string>();
-			for (;;) {
-				const entries = [...blockedState.calls.values()].filter((entry) => entry.status !== "done").reverse();
-				if (entries.length === 0) {
-					ctx.ui.notify("Nothing is blocked.", "info");
-					return;
+			blockedState.listOpen = true;
+			try {
+				for (;;) {
+					const entries = [...blockedState.calls.values()].filter((entry) => entry.status !== "done").reverse();
+					if (entries.length === 0) {
+						ctx.ui.notify("Nothing is blocked.", "info");
+						return;
+					}
+					const labels = entries.map(labelOf);
+					if (!ctx.hasUI || MODES[modeState.current].unattended !== true) {
+						ctx.ui.notify(["Blocked calls (approve them in agentic mode):", ...labels].join("\n"), "info");
+						return;
+					}
+					const picked = await userDialog(ctx, () =>
+						ctx.ui.select(
+							"Blocked calls (select one to answer it, Esc to close)",
+							labels,
+							ctx.signal === undefined ? undefined : { signal: ctx.signal },
+						),
+					);
+					const entry = picked === undefined ? undefined : entries[labels.indexOf(picked)];
+					if (entry === undefined) break;
+					entry.approved = await review(entry, ctx);
+					if (entry.approved) {
+						blocked.setStatus(entry, "open");
+						approved.add(entry.id);
+					} else approved.delete(entry.id);
 				}
-				const labels = entries.map(labelOf);
-				if (!ctx.hasUI || MODES[modeState.current].unattended !== true) {
-					ctx.ui.notify(["Blocked calls (approve them in agentic mode):", ...labels].join("\n"), "info");
-					return;
-				}
-				const picked = await userDialog(ctx, () =>
-					ctx.ui.select(
-						"Blocked calls (select one to answer it, Esc to close)",
-						labels,
-						ctx.signal === undefined ? undefined : { signal: ctx.signal },
-					),
-				);
-				const entry = picked === undefined ? undefined : entries[labels.indexOf(picked)];
-				if (entry === undefined) break;
-				entry.approved = await review(entry, ctx);
-				if (entry.approved) {
-					blocked.setStatus(entry, "open");
-					approved.add(entry.id);
-				} else approved.delete(entry.id);
+			} finally {
+				blockedState.listOpen = false;
 			}
 			// the dialog's shortcut may have left agentic mode, which drops the approvals
 			const ids = [...approved].filter((id) => blockedState.calls.get(id)?.approved === true);
-			if (ids.length === 0) return;
+			if (ids.length === 0) {
+				if (approved.size > 0) ctx.ui.notify("Agentic mode ended, so nothing was approved.", "warning");
+				return;
+			}
 			pi.sendMessage(
 				{ customType: "pi-keeper-blocked-approved", content: resumeText(ids), display: false },
 				ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: "steer" },

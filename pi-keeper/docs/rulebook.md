@@ -1,6 +1,6 @@
 # The rulebook: debugging
 
-> **Moved.** The rulebook is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md). When it is loaded, pi-keeper's rulebook is off. Without it, everything here still works in 0.3, with bug fixes only, and 0.4.0 removes it. `pi install npm:pi-rulebook` keeps your rules, approvals and figures.
+> **Moved.** The rulebook is now its own package, [pi-rulebook](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/README.md). When it is loaded, pi-keeper's rulebook is off. Without it, everything here still works in 0.3, with bug fixes only, and 0.4.0 removes it. `pi install npm:pi-rulebook` keeps your rules and figures; it asks you once more about a project's rules.
 
 Everything about the reactive rules: where they live, what runs when, how to find
 out why a rule did or did not fire.
@@ -89,7 +89,7 @@ Work down this list; each step is one command or one look.
 
 ## Rule design: blast radius, not bookkeeping
 
-The rule that survived asks a narrower question — **does this claim cover things
+A good rule asks a narrower question — **does this claim cover things
 the change could break?** — and answers it with two changes:
 
 1. **Tie the quantity to a verification noun.** `\b(all|every|everything|full|whole)\b`

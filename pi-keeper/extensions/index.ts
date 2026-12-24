@@ -263,6 +263,7 @@ export default function keeperExtension(
 		turn: { calls: 0, blocked: 0 },
 		run: { blocked: 0, reminded: false },
 		unanswered: false,
+		listOpen: false,
 		inUse: undefined,
 	};
 

@@ -56,7 +56,7 @@ export const SAFER_ROUTES: Record<string, string> = {
 	secretBash: "Work without the value: use its name, a placeholder or a fixture.",
 	secretSearch: "Narrow the search to paths that hold no secrets.",
 	secretUpload: "Work without the value: send a placeholder or a fixture.",
-	outsideCwdRead: "Name the exact file or a narrower directory.",
+	outsideCwdRead: "Read it with a plain reader (`cat`, `rg`, the read tool), and name the exact file or a narrower directory.",
 	projectAsk: "Your user marked this command for their own approval. Leave it to them.",
 	projectAskTool: "Your user marked this tool for their own approval. Leave it to them.",
 	oversize: "Split it into parts small enough to check: a shorter loop or a smaller script, with the same steps in plain sight.",
@@ -79,11 +79,15 @@ export const saidNo = (id: string, note?: string): string =>
 export const noAnswer = (id: string): string =>
 	`Nobody answered, so ${id} stays blocked. This is not a judgment on the step. Finish what you can and list ${id} under Caveats; your user can approve it later.`;
 const MADE_BY_SUBAGENT = "a subagent made it";
+/** pi lets only the model call such a tool, so `ask_approval` could not run it (AGENT-3). */
+const MODEL_ONLY = "pi lets only the model start it, not pi-keeper";
 export const cannotApprove = (entry: BlockedCall): string =>
 	`${entry.id} can't be approved here: ${entry.never}. ${
 		entry.never === MADE_BY_SUBAGENT
 			? "If the goal needs it, make the call yourself."
-			: "Give the user the exact step under Caveats, and go on."
+			: entry.never === MODEL_ONLY
+				? "Make the call without the part that was blocked, and list that part under Caveats."
+				: "Give the user the exact step under Caveats, and go on."
 	}`;
 
 const SHOWN_COMMAND = 300;
@@ -99,12 +103,13 @@ function keyOf(call: ToolCall): string {
 }
 
 /** Why no approval can ever cover this call. */
-function neverReason(call: ToolCall, decision: Decision, subagent: string | undefined): string | undefined {
+function neverReason(call: ToolCall, decision: Decision, subagent: string | undefined, modelOnly: boolean): string | undefined {
 	if (decision.rule?.match === "privilegedBash") return "it needs elevated privileges, which only the user may use";
 	if (tooLongToCheck(call)) return "it is too long to check, and too long to start as one command";
 	if (decision.action === "deny") return "the user's project rules forbid it";
 	if (call.toolName === SUBAGENT_LAUNCH_TOOL) return "the workflow that would have started it is over";
-	return subagent === undefined ? undefined : MADE_BY_SUBAGENT;
+	if (subagent !== undefined) return MADE_BY_SUBAGENT;
+	return modelOnly ? MODEL_ONLY : undefined;
 }
 
 export interface BlockedDeps {
@@ -124,6 +129,10 @@ export type Blocked = ReturnType<typeof createBlocked>;
 export function createBlocked({ pi, childMode, modeState, settingsState, blockedState, parentUnattended, tellParent }: BlockedDeps) {
 	/** Asks are blocked now. The parent's mode decides, for its children too. */
 	const unattended = (): boolean => (childMode === undefined ? MODES[modeState.current].unattended === true : parentUnattended());
+
+	/** Ids this child was told the reason for: another child of the same name may have made the call first. */
+	const explained = new Set<string>();
+	const isModelOnly = (name: string): boolean => pi.getAllTools().find((tool) => tool.name === name)?.exposure === "model-only";
 
 	function save(entry: BlockedCall): void {
 		const { call: _call, approved: _approved, ...stored } = entry;
@@ -156,7 +165,7 @@ export function createBlocked({ pi, childMode, modeState, settingsState, blocked
 			target,
 			why,
 			subagent,
-			never: neverReason(call, decision, subagent),
+			never: neverReason(call, decision, subagent, isModelOnly(call.toolName)),
 			status: "open",
 			call: structuredClone({ toolName: call.toolName, input: call.input }),
 			approved: false,
@@ -185,7 +194,8 @@ export function createBlocked({ pi, childMode, modeState, settingsState, blocked
 		} else {
 			const told = tellParent(call, decision, why, ctx.sessionManager.getSessionName?.() ?? "subagent");
 			id = told?.id;
-			repeated = told?.repeated ?? false;
+			repeated = told?.repeated === true && explained.has(told.id);
+			if (id !== undefined) explained.add(id);
 		}
 		const tag = id === undefined ? "" : ` (${id})`;
 		if (repeated) return REPEATED(tag);
@@ -312,7 +322,8 @@ export function createBlocked({ pi, childMode, modeState, settingsState, blocked
 
 	if (childMode === undefined) {
 		pi.on("agent_settled", async () => {
-			dropApprovals();
+			// approvals the user is giving in the open /blocked list are for the run it starts next
+			if (!blockedState.listOpen) dropApprovals();
 			resetCounts();
 			const open = [...blockedState.thisRun]
 				.map((id) => blockedState.calls.get(id))

@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { FIRED_TYPES, JUDGED_TYPES, OUTCOME_TYPES } from "../extensions/rulebook.ts";
 import { applyUpdate, emptyStats, statsLines, type RuleStats } from "../extensions/stats.ts";
+import { sanitizeForTerminal } from "../extensions/terminal.ts";
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -168,10 +169,10 @@ if (asJson) {
 	if (byRule.size === 0) console.log("No rule fired or was judged in them.");
 	for (const [key, stats] of [...byRule].sort((a, b) => b[1].fires - a[1].fires)) {
 		console.log("");
-		console.log(key);
+		console.log(sanitizeForTerminal(key));
 		// an unless-ran rule is the one with acted outcomes; the report cannot read the rule files of every project
 		const lines = statsLines(stats, { unlessRan: (stats.outcomes.acted ?? 0) + (stats.outcomes["no action"] ?? 0) > 0 });
 		for (const line of only === undefined ? lines.slice(0, lines.indexOf("") === -1 ? undefined : lines.indexOf("")) : lines)
-			console.log(`  ${line}`);
+			console.log(`  ${sanitizeForTerminal(line)}`);
 	}
 }

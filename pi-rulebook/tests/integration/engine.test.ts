@@ -272,6 +272,19 @@ describe("unless-ran: a claim with evidence after the last edit does not fire", 
 	});
 
 	// RB-3
+	it("a prompt that waited joins as a new run; a turn an extension triggers does not", async () => {
+		const h = await started();
+		const fires = async (): Promise<number> => {
+			await h.turnEnd(BREAKS);
+			return h.delivered(RULE_MESSAGE).length;
+		};
+		assert.equal(await fires(), 1);
+		await h.fire("before_agent_start", { messageType: "custom", message: {}, systemPrompt: "BASE" });
+		assert.equal(await fires(), 1);
+		await h.fire("message_start", { message: { role: "user", content: [] } });
+		assert.equal(await fires(), 2);
+	});
+
 	it("a resume keeps the evidence: it is read from the session entries", async () => {
 		const h = await started();
 		await edit(h);

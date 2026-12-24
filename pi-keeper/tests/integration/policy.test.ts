@@ -214,14 +214,13 @@ for (const mode of MODES) {
 }
 
 /**
- * Agentic is auto with every ask blocked (ADR 0011), so its answers are derived from auto's. An outside read is the
- * one thing auto asks about that runs (AGENT-2), unless it is listed here with the reason it stays blocked.
+ * Agentic is auto with every ask blocked (ADR 0011), so its answers are derived from auto's. A plain outside read is
+ * the one thing auto asks about that runs (AGENT-2), unless it is listed here with the reason it stays blocked.
  */
 const STAYS_BLOCKED: Record<string, string> = { "read-2/home-file": "a file directly in home names no directory" };
 
 /** Cases of other rules that run too, each because of what it reads or how its child is launched. */
 const ALSO_RUNS: Record<string, string> = {
-	"sec-1/jsonpath-file-flag": "AGENT-2: one ordinary outside file",
 	"sub/scout-reads-outside": "AGENT-2: one ordinary outside file",
 	"ui-2/read-grant-offered-elsewhere": "AGENT-2: one ordinary outside file",
 	"ui-4/outside-read": "AGENT-2: one ordinary outside file",

@@ -160,6 +160,8 @@ export interface BlockedState {
 	run: { blocked: number; reminded: boolean };
 	/** An escalation went unanswered and the user has done nothing since: the next ones do not wait. */
 	unanswered: boolean;
+	/** `/blocked` is open: its approvals wait until the list closes. */
+	listOpen: boolean;
 	/** The approved call `ask_approval` is running now, usable once and only by its own nested call; `ran` once the gate let it through. */
 	inUse: { toolCallId: string; call: ToolCall; ran: boolean } | undefined;
 }

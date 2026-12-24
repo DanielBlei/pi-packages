@@ -248,14 +248,14 @@ test("a project rule needs one review, asked by the package that runs the rules"
 	assert.deepEqual([existsSync(trust("pi-rulebook")), existsSync(trust("pi-keeper"))], [true, false]);
 });
 
-test("pi-keeper's approvals and figures are taken over once", async () => {
+test("pi-keeper's figures are taken over once, and its approvals are not", async () => {
 	const at = home();
 	writeRule(at, join(at.cwd, ".pi", "rules"));
 	const before = await open(at, { load: [KEEPER], select: () => "Load them" });
 	assert.equal(await claim(before), 1);
 	await before.close();
-	const pi = await open(at, { load: [KEEPER, RULEBOOK] });
-	assert.deepEqual(pi.dialogs, [], "approved in pi-keeper, by the same text");
+	const pi = await open(at, { load: [KEEPER, RULEBOOK], select: () => "Load them" });
+	assert.equal(pi.dialogs.length, 1, "the rule is reviewed again, with its whole text");
 	assert.equal(await claim(pi), 1);
 	const fires = JSON.parse(readFileSync(join(at.agentDir, "pi-rulebook", "rule-fires.json"), "utf8")) as {
 		projects: Record<string, object>;

@@ -155,6 +155,14 @@ export function coversCommand(
 	);
 }
 
+/** What the inline code and the scripts of a bash command visibly do, as shell lines. */
+export function effectLines(command: string, ctx: EvalContext, expanded?: string): string[] {
+	return [
+		...pythonHazardLines(command, { cwd: ctx.cwd, env: process.env }, expanded),
+		...scriptHazardLines(commandUnits(command), unitsWithDirs(command, ctx), ctx.cwd),
+	];
+}
+
 /** The state `matches` shares within one `evaluate` call: `P` and `viaP`, each computed at most once. */
 interface Seam {
 	/** The call with `P` as its command; undefined when the tool is not bash or `P` is the command itself. */
@@ -181,10 +189,10 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 			const hazardText = python === undefined ? seam.hazard()?.call : undefined;
 			python ??=
 				call.toolName === "bash"
-					? [
-							...pythonHazardLines(commandOf(call.input), { cwd: ctx.cwd, env: process.env }, hazardText && commandOf(hazardText.input)),
-							...scriptHazardLines(commandUnits(commandOf(call.input)), unitsWithDirs(commandOf(call.input), ctx), ctx.cwd),
-						].map((command) => ({ toolName: "bash", input: { command } }))
+					? effectLines(commandOf(call.input), ctx, hazardText && commandOf(hazardText.input)).map((command) => ({
+							toolName: "bash",
+							input: { command },
+						}))
 					: [];
 			return python;
 		},

@@ -1,8 +1,9 @@
 import { accessSync, constants, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { PYTHON_PROBLEMS, analyzePythonScript, hazardInterpreter, type PythonEffects } from "../python.ts";
 import { pythonHazards, UNREAD } from "../python-hazard.ts";
-import { gitRepoRootOf, isKeeperTempPath, isSharedScratchPath, realpathLoose } from "../bash/paths.ts";
+import { expandHome, gitRepoRootOf, isKeeperTempPath, isSharedScratchPath, realpathLoose } from "../bash/paths.ts";
 import { isInTempDir, unitsWithDirs } from "../bash/walk.ts";
 import { runsElsewhere } from "../modes/command-names.ts";
 import { stripPrefixes } from "../bash/prefix.ts";
@@ -167,10 +168,12 @@ function scriptFiles(command: string, cwd: string, large?: string[]): FileRun[] 
 		if (words[k] === "--") k++;
 		const name = words[k];
 		if (name === undefined || name.startsWith("-")) continue;
-		const file = resolve(dir, name);
+		// `~` and `$HOME` reach this place unexpanded
+		const at = (word: string): string => resolve(dir, expandHome(word, homedir(), dir));
+		const file = at(name);
 		const made = written.filter(({ target }) => basename(target) === basename(name));
 		const scripts = made.map(({ script }) => script);
-		if (!made.some(({ target, sure }) => sure && resolve(dir, target) === file && surelyWritten(file)))
+		if (!made.some(({ target, sure }) => sure && at(target) === file && surelyWritten(file)))
 			try {
 				scripts.push(readScript(realpathSync(file)));
 			} catch (error) {

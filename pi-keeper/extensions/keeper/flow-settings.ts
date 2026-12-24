@@ -150,7 +150,7 @@ export function createFlowSettings({
 				name: () => "Subagents follow auto mode",
 				label: () => `Subagents follow auto mode: ${settingsState.config.subagentsFollowAuto ? "on" : "off"}`,
 				summary:
-					"On (default): when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In plan mode subagents are always read-only.",
+					"On (default): when this session is in auto, subagents run in auto too, as long as they can ask you. Off: they run in default. In agentic mode they always run by the auto rules, and what would ask is blocked. In plan mode subagents are always read-only.",
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { subagentsFollowAuto: value });
 					if (problem !== undefined) return problem;
@@ -335,7 +335,7 @@ export function createFlowSettings({
 				name: () => "Mode in the working row",
 				label: () => `Mode in the working row: ${settingsState.config.modeWorkingRow ? "on" : "off"}`,
 				summary:
-					'While the agent works in plan or auto mode, the working row reads "\u00bb auto \u00b7 Working" so the mode is in front of you. Off by default: the footer already shows the mode. Default mode keeps pi\'s own text.',
+					'While the agent works in any mode but default, the working row reads "\u00bb auto \u00b7 Working" so the mode is in front of you. Off by default: the footer already shows the mode. Default mode keeps pi\'s own text.',
 				set(value, ctx) {
 					const problem = saveConfig(getAgentDir(), { modeWorkingRow: value });
 					if (problem !== undefined) return problem;

@@ -15,7 +15,7 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 
 - **Telemetry gaps:** a dialog wait cannot be told apart from the user being away, `promptVersion` misses lane-line, rules-line and `modes/` table changes, and idle cost is measured per poll, not per session.
 
-- **`subagent` input is not locked after a gate is approved:** another extension could rewrite it before pi-subagents runs it (see design: "another extension may rewrite tool input after our decision").
+- **`subagent` input is not locked after a gate is approved:** another extension could rewrite it before pi-subagents runs it.
 
 - **A custom pi-subagents `singleRunOutputBaseDir` is not read:** a relative single-child `output` written there is not judged, so a report can land in the project unchecked.
 
@@ -25,7 +25,7 @@ solved belong to the [ADRs](adr/README.md) and are not repeated here.
 
 - **Directory cases, for future review:**
   - A command after `||` is not judged from the starting directory: auto runs `cd sub && cp a ../x || cp a ../x`, whose second `cp` would write outside the project.
-  - `cd -- <dir> && cat x` and, for an outside `<dir>`, `cd <dir>; cat x` still ask where `cd <dir> && cat x` can run.
+  - `cd -- <dir> && cat x` still asks where `cd <dir> && cat x` can run.
   - A write through a link followed by `..` onto an unprotected file is not seen as an outside write: auto runs `echo > link/../f`. `cp`, `tee` and `sed -i` ask there only when `f` exists, as an outside read.
 
 - **Python, for future review:**

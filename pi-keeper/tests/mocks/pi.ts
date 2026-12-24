@@ -425,6 +425,9 @@ export interface Harness {
 type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
 
 /** Load a fresh extension instance against a fake pi. */
+/** Tools of pi-subagents that pi lets only the model call. */
+const MODEL_ONLY = ["subagent", "subagent_launch"];
+
 export async function startPi(options: StartOptions): Promise<Harness> {
 	const { sandbox } = options;
 	const entry = options.entry ?? "index";
@@ -444,6 +447,8 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 	>();
 	const shortcuts = new Map<string, (ctx: ExtensionContext) => unknown>();
 	const tools = new Map<string, ToolSpec>();
+	const exposureOf = (name: string): string =>
+		MODEL_ONLY.includes(name) ? "model-only" : ((tools.get(name) as { exposure?: string } | undefined)?.exposure ?? "direct");
 	const rendererResolvers: Array<(toolName: string, next: () => unknown) => unknown> = [];
 	/** Entry renderers by customType (pi.registerEntryRenderer): a card the transcript would draw. */
 	const entryRenderers = new Map<
@@ -837,7 +842,12 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			harness.thinkingLevelCalls.push(level);
 			harness.thinkingLevel = level;
 		},
-		getAllTools: () => Object.entries(options.toolAnnotations ?? {}).map(([name, annotations]) => ({ name, annotations })),
+		getAllTools: () =>
+			[...new Set([...Object.keys(options.toolAnnotations ?? {}), ...MODEL_ONLY, ...tools.keys()])].map((name) => ({
+				name,
+				annotations: options.toolAnnotations?.[name],
+				exposure: exposureOf(name),
+			})),
 		getCommands: () =>
 			(options.commands ?? []).map((c) => ({
 				name: c.name,
@@ -1168,6 +1178,8 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 			let nested = 0;
 			// pi gives a tool's execute() this; a nested call passes the same tool_call handlers
 			const executeTool = async (toolName: string, args: Record<string, unknown>) => {
+				if (exposureOf(toolName) === "model-only")
+					return { result: { content: [{ type: "text", text: `Tool ${toolName} not found` }], details: {} }, isError: true };
 				const outcome = await api.tool(toolName, args, { id: `${callId}/${++nested}`, parentToolCallId: callId });
 				if (!outcome.blocked) harness.executed.push({ toolName, input: { ...outcome.input } });
 				const text = outcome.blocked ? (outcome.reason ?? "") : `output of ${toolName}`;

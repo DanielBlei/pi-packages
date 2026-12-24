@@ -172,7 +172,7 @@ at most five seconds. A file written through bash is not checked.
 |---|---|
 | `trusted-rules.json` | the hashes of the project rules you approved |
 | `rule-fires.json`, `rule-stats.json` | counts and statistics |
-| `imported.json` | that pi-keeper's data was copied |
+| `imported.json` | that pi-keeper's settings and statistics were copied |
 
 `PI_RULEBOOK_BELL=0` turns off the terminal bell of the review dialog.
 
@@ -204,7 +204,7 @@ history, pi-keeper's fires included.
 | It does not fire | Check |
 |---|---|
 | `/rules` does not list it | Is it a `.md` file directly in one of the four folders? |
-| `skipped`, `off` or `needs review` | `/rules` gives the reason |
+| `skipped`, `off` or `needs review` | `/rules` gives the reason. A regex that ran for over a second on one answer is `skipped` until you change the file |
 | `fired this session` | A plain rule waits until its correction is out of the context. `refire: true` changes that |
 | It has `unless-ran` | A matching command succeeded after the last edit, maybe in an earlier prompt |
 | It never fires anywhere | Is an old pi-keeper loaded? A notice at start says so |
@@ -221,9 +221,10 @@ history, pi-keeper's fires included.
 
 ## Moving from pi-keeper
 
-pi-keeper 0.3.0 deprecates its rulebook and 0.4.0 removes it. Update pi-keeper, then:
+pi-keeper 0.3.0 deprecates its rulebook and 0.4.0 removes it. Update pi-keeper first, then install, then restart pi or run `/reload`:
 
 ```bash
+pi update --extensions
 pi install npm:pi-rulebook
 ```
 
@@ -232,9 +233,10 @@ two folders and its own two. Resumed sessions do not repeat a correction that pi
 already sent.
 
 **What is copied, once.** In the first session that pi-rulebook runs: `judgeModel` and
-`ruleJudgeModels`, the counts and statistics, and your approvals of project rules. An
-approval holds only for the exact text you reviewed. Approvals of permission rules are
-not copied. pi-keeper's files are not changed.
+`ruleJudgeModels`, and the counts and statistics. pi-keeper's files are not changed.
+
+**What you are asked again.** Approvals of project rules are not copied: pi-keeper up to
+0.2.4 showed only the file names in its review. pi-rulebook shows the whole text, once.
 
 **With both installed,** pi-keeper keeps the permissions (`/permissions`, `/keeper`) and
 pi-rulebook runs the rules. pi-keeper before 0.3.0 cannot turn its rulebook off, so

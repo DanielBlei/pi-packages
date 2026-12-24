@@ -99,6 +99,13 @@ export function createJudge({
 		lockApprovedInput(event.input, approvedDescription);
 	}
 
+	/** A denial with its own text. In agentic mode it counts towards the blocks in a row like any other (AGENT-7). */
+	function refuse(text: string, ends = false): ToolCallBlock {
+		if (!blocked.unattended()) return deny(text, ends);
+		const limited = blocked.withLimit(text);
+		return deny(limited.text, ends || limited.terminate);
+	}
+
 	const judgeToolCall = async (event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallBlock | undefined> => {
 		const verdict = await judge(event, ctx);
 		// what a tool calls while it runs is part of that call
@@ -122,7 +129,7 @@ export function createJudge({
 			: decided;
 		logDecision(pi, "decide", event.toolCallId, call, modeState.current, decision, performance.now() - decideAt);
 		if (lockedOut) {
-			return deny(
+			return refuse(
 				`"${describe(call)}" is denied: you are locked — ${locked}. Do not retry it or probe another tool or path. Report this, and ask the parent to relaunch you inside its project (contact_supervisor, reason "need_decision", if it is available).`,
 			);
 		}
@@ -141,7 +148,7 @@ export function createJudge({
 		if (decision.action === "deny") {
 			if (blocked.unattended() && ESCALATION_CANT_HELP.has(decision.rule?.match ?? "")) return blockCall(event, call, decision, ctx);
 			if (ctx.hasUI) ctx.ui.notify(sanitizeForTerminal(`Blocked in ${modeState.current}: ${describe(call)}`), "warning");
-			return deny(denyReason(call, decision), decision.rule?.match === "privilegedBash");
+			return refuse(denyReason(call, decision), decision.rule?.match === "privilegedBash");
 		}
 
 		if (unattended()) return blockCall(event, call, decision, ctx);
@@ -160,7 +167,7 @@ export function createJudge({
 				if (note !== undefined) noteCall(event.toolCallId, note);
 				return undefined;
 			}
-			if (current.action === "deny") return deny(denyReason(call, current), current.rule?.match === "privilegedBash");
+			if (current.action === "deny") return refuse(denyReason(call, current), current.rule?.match === "privilegedBash");
 			// the mode was switched while this call waited
 			if (unattended()) return blockCall(event, call, current, ctx);
 			// No stops the turn: parallel calls queued behind it get no dialog

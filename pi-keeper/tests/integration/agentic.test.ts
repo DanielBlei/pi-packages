@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assistantMessage, KEY, makeSandbox, restoreBell, startPi, type Harness, type Sandbox, type ToolRun } from "../mocks/pi.ts";
 import { newAskId, newNonce, askDirFor, readReply, writeRequest } from "../../extensions/ask-mailbox.ts";
+import { withDialogLock } from "../../extensions/dialog-lock.ts";
 import { SAFER_ROUTES } from "../../extensions/keeper/blocked.ts";
 import { GLOBAL_RULES, MODES } from "../../extensions/modes/table.ts";
 import { PARENT_SESSION_ENV, readParentGrants } from "../../extensions/session-grants.ts";
@@ -91,6 +92,10 @@ async function turn(h: Harness, ...commands: string[]) {
 	return outcomes;
 }
 
+async function waitFor(done: () => boolean): Promise<void> {
+	for (let i = 0; i < 400 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.ok(done(), "the condition never came true");
+}
 const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 async function until(done: () => boolean): Promise<void> {
 	for (let i = 0; i < 500 && !done(); i++) await settled();
@@ -212,6 +217,95 @@ describe("AGENT-2: outside reads run, secrets do not", () => {
 		assert.equal((await h.tool("read", { path: "~/.config/app/.env" })).blocked, true);
 	});
 
+	const SCRIPTS = {
+		"home/s/x.sh": "echo hi\n",
+		"home/s/x.py": "print(1)\n",
+		"home/s/x.js": "1\n",
+		"home/s/x.awk": "1\n",
+		"home/s/x.sql": "select 1;\n",
+		"home/s/a.json": "{}\n",
+		"project/r.py": "print(open('/etc/hosts').read())\n",
+		"project/own.py": "import sys\nprint(sys.argv)\n",
+	};
+	for (const command of [
+		"bash ~/s/x.sh",
+		"sh -x ~/s/x.sh",
+		". ~/s/x.sh",
+		"source $HOME/s/x.sh",
+		"env FOO=1 bash ~/s/x.sh",
+		"timeout 5 bash ~/s/x.sh",
+		"bash < ~/s/x.sh",
+		"cat ~/s/x.sh | sh",
+		"cat ~/s/x.py | python3 -",
+		'bash -c "$(cat ~/s/x.sh)"',
+		"bash <(cat ~/s/x.sh)",
+		"for f in ~/s/*.sh; do bash $f; done",
+		"find ~/s -name '*.sh' -exec bash {} \\;",
+		"find ~/s -name '*.sh' | xargs bash",
+		"node ~/s/x.js",
+		"npx tsx ~/s/x.js",
+		"python3 ~/s/x.py",
+		'python3 "$HOME/s/x.py"',
+		"make -f ~/s/x.sh",
+		"psql -f ~/s/x.sql",
+		"awk -f ~/s/x.awk own.py",
+		"tar --to-command=sh -xf ~/s/a.json",
+		"scp ~/s/a.json host:",
+	])
+		it(`blocked: ${command} hands an outside file to a program`, async () => {
+			const h = await agentic(sandboxed(SCRIPTS));
+			const outcome = await h.tool("bash", { command });
+			assert.match(outcome.reason ?? "", /^Blocked \(B1\)/, command);
+			assert.equal(h.dialogs.length, 0);
+		});
+
+	it("blocked: an outside script, with a reason that says so, and the user can still approve it", async () => {
+		const h = await agentic(sandboxed(SCRIPTS));
+		const outcome = await h.tool("bash", { command: "bash ~/s/x.sh" });
+		assert.match(outcome.reason ?? "", /`bash` may run or pass on a file from outside the project/);
+		h.answer(PERMISSION, "Yes");
+		assert.equal((await escalate(h, "B1")).isError, false);
+		assert.equal(h.executed.length, 1);
+	});
+
+	it("runs: readers, copies, filters, and python that only reads", async () => {
+		const h = await agentic(sandboxed(SCRIPTS));
+		for (const command of [
+			"cat ~/s/a.json | jq . | head -5",
+			"cat ~/s/a.json && npm test",
+			"tar czf out.tgz ~/s && ls",
+			"for f in ~/s/*.sql; do cat $f; done",
+			"if test -f ~/s/a.json; then cat ~/s/a.json; fi",
+			"rg -n select ~/s | sort | uniq -c",
+			"diff ~/s/x.sql ~/s/a.json",
+			"python3 r.py",
+			"python3 -c \"print(open('/etc/hosts').read())\"",
+			"python3 - <<'EOF'\nprint(open('/etc/hosts').read())\nEOF",
+			"cat ~/s/a.json | python3 -c 'import sys, json; print(json.load(sys.stdin))'",
+			"python3 own.py ~/s/a.json",
+		]) {
+			const outcome = await h.tool("bash", { command });
+			assert.equal(outcome.blocked, false, `${command}: ${outcome.reason}`);
+		}
+	});
+
+	it("blocked: a history file read through `<` behind a listing", async () => {
+		const h = await agentic(sandboxed({ "home/.zsh_history": "x\n" }));
+		assert.equal((await h.tool("bash", { command: "ls | cat < ~/.zsh_history" })).blocked, true);
+	});
+
+	it("a script named with ~ is read in auto too, also where reading was allowed", async () => {
+		const h = await agentic(sandboxed({ "home/s/del.py": 'import shutil\nshutil.rmtree("/var/lib/demo")\n' }));
+		await h.command("mode", "auto");
+		for (const path of ["~/s/del.py", '"$HOME/s/del.py"']) {
+			h.answer(PERMISSION, "esc");
+			assert.equal((await h.tool("bash", { command: `python3 ${path}` })).blocked, true);
+			assert.match(h.dialogs.at(-1)?.title ?? "", /dangerous command/, path);
+			await h.settle();
+			await h.prompt("go on");
+		}
+	});
+
 	it("a read that runs grants nothing: auto still asks for that directory", async () => {
 		const h = await agentic(sandboxed({ "sibling/a.ts": "x\n" }));
 		const input = { path: join(h.sandbox.root, "sibling/a.ts") };
@@ -301,6 +395,14 @@ describe("AGENT-11: too large to check is blocked", () => {
 		assert.ok(outcome.reason.length < 1_000, "the model does not get its command back");
 		assert.match((await escalate(h, "B1")).text, /can't be approved here: it is too long to check/);
 		assert.equal(h.dialogs.length, 0);
+	});
+
+	it("SUB-8: a launch's gate commands get the same checks", async () => {
+		const h = await agentic(sandboxed({ "project/big.py": LARGE, "home/clean/a.txt": "x\n", "home/clean/x.sh": "x\n" }));
+		const launch = (gate: string) => h.tool("subagent", { agent: "worker", task: "x", gate });
+		for (const gate of ["python3 big.py", `for i in ${words(1_100)}; do echo $i; done`, "bash ~/clean/x.sh", "git push"])
+			assert.equal((await launch(gate)).blocked, true, gate.slice(0, 30));
+		for (const gate of ["cat ~/clean/a.txt", "npm test"]) assert.equal((await launch(gate)).blocked, false, gate);
 	});
 
 	it("auto keeps its answer: the user is there", async () => {
@@ -481,6 +583,27 @@ describe("AGENT-3 to AGENT-6: escalation", () => {
 		}
 	});
 
+	it("a tool that pi lets only the model call can't be approved, and says how to go on", async () => {
+		const h = await agentic(sandboxed());
+		const launch = await h.tool("subagent", { agent: "worker", task: "x", gate: "git push" });
+		assert.match(launch.reason ?? "", /^Blocked \(B1\)/);
+		const asked = await escalate(h, "B1");
+		assert.match(asked.text, /can't be approved here: pi lets only the model start it.*without the part that was blocked/s);
+		await h.command("blocked").catch(() => undefined);
+		assert.equal(h.executed.length, 0);
+	});
+
+	it("the wait for another extension's dialog is limited too", async () => {
+		const h = await agentic(sandboxed({}, { agenticAskTimeoutMs: 40 }));
+		await h.tool("bash", { ...PUSH });
+		let release = (): void => {};
+		const other = withDialogLock({ sessionManager: {} }, () => new Promise<void>((resolve) => (release = resolve)));
+		assert.match((await escalate(h, "B1")).text, /Nobody answered/);
+		assert.equal(h.dialogs.length, 0);
+		release();
+		await other;
+	});
+
 	it("a nested call of another tool can't use the approval", async () => {
 		const h = await agentic(sandboxed());
 		await h.tool("bash", { ...PUSH });
@@ -544,6 +667,18 @@ describe("AGENT-7: blocks in a row", () => {
 			!/10 calls were blocked[\s\S]*Several turns|Several turns[\s\S]*10 calls were blocked/.test(eleventh.reason ?? ""),
 			"never both",
 		);
+	});
+
+	it("a denial that is not listed counts too", async () => {
+		const h = await agentic(sandboxed());
+		const locked = { agent: "worker", task: "x", cwd: "/tmp" };
+		const seen = [];
+		for (let i = 0; i < 6; i++) {
+			seen.push(await h.tool("subagent", { ...locked }));
+			await h.turnEnd(assistantMessage("next"));
+		}
+		assert.match(seen[2]?.reason ?? "", /Stop trying variants/);
+		assert.deepEqual([seen[4]?.terminate ?? false, seen[5]?.terminate], [false, true]);
 	});
 
 	it("counts nothing outside agentic mode", async () => {
@@ -628,6 +763,22 @@ describe("AGENT-8: the end of the run and /blocked", () => {
 		}
 	});
 
+	it("an approval given while the run settles behind the open list still counts", async () => {
+		const h = await agentic(sandboxed());
+		await h.tool("bash", { ...PUSH });
+		h.answer(/Blocked calls/, /B1/);
+		h.answer(PERMISSION, "Yes");
+		h.answer(/Blocked calls/, "esc");
+		h.dialogHoldMs = 50;
+		const open = h.command("blocked");
+		await waitFor(() => h.dialogs.length === 3);
+		await h.settle();
+		h.idle = true;
+		await open;
+		assert.equal(h.sentMessages.filter((sent) => sent.message.customType === "pi-keeper-blocked-approved").length, 1);
+		assert.equal((await escalate(h, "B1")).isError, false);
+	});
+
 	it("looking at the list does not reopen a No for the model", async () => {
 		const h = await agentic(sandboxed());
 		await h.tool("bash", { ...PUSH });
@@ -703,6 +854,21 @@ describe("AGENT-9: subagents", () => {
 		assert.match((await escalate(parent, "B1")).text, /subagent/);
 		await parent.settle();
 		assert.match(rowText(parent), /worker/);
+	});
+
+	it("two children of one name each read the reason once", async () => {
+		const sandbox = sandboxed();
+		await agentic(sandbox);
+		const child = async (): Promise<Harness> => {
+			const c = await startPi({ sandbox, entry: "child-auto", sessionName: "worker" });
+			started.push(c);
+			await c.session();
+			await c.prompt("task");
+			return c;
+		};
+		const [first, second] = [await child(), await child()];
+		for (const c of [first, second]) assert.match((await c.tool("bash", { ...PUSH })).reason ?? "", /^Blocked \(B1\).*dangerous/s);
+		assert.match((await second.tool("bash", { ...PUSH })).reason ?? "", /^Still blocked/);
 	});
 
 	it("a child that only gets blocked is told to stop after three turns and ends after six", async () => {

@@ -69,11 +69,17 @@ function assistantText(message: unknown): string {
 }
 
 export function registerRulebookEvents({ pi, off, state, syncRulebook, config, getAgentDir }: RulebookEventsDeps) {
-	// A new user prompt starts a new run: earlier rejections no longer apply; a run is one user prompt,
-	// a turn an extension triggers continues it (RB-3). pi fires this once per submitted prompt, not per turn.
-	pi.on("before_agent_start", async (event, _ctx) => {
+	// RB-3: a run is one user prompt. A turn that an extension triggers continues it, so it resets nothing.
+	const newRun = (): void => {
 		state.runFires = 0;
-		if ((event as { messageType?: string }).messageType !== "custom") state.runFired.clear();
+		state.runFired.clear();
+	};
+	pi.on("before_agent_start", async (event) => {
+		if ((event as { messageType?: string }).messageType !== "custom") newRun();
+	});
+	// a prompt that waited while the agent was busy joins the run without the event above
+	pi.on("message_start", async (event) => {
+		if (event.message.role === "user") newRun();
 	});
 
 	// A compaction can summarize the mode message away; the correction's fate is what the rulebook tracks itself.

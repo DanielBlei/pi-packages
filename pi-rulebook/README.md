@@ -1,5 +1,7 @@
 # pi-rulebook
 
+![pi-rulebook: behavior rules for the pi coding agent](https://raw.githubusercontent.com/DanielBlei/pi-packages/main/pi-rulebook/assets/preview.png)
+
 Rules for what [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)'s model says. When a finished answer matches a rule, the model gets one hidden correction and can fix what it said. Nothing is blocked, and a rule that does not match costs no tokens.
 
 **Mission:** tell the model, once and out of sight, when its finished answer breaks a rule you wrote, and otherwise stay out of the way ([why](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/adr/0001-ground-rules.md)).
@@ -47,7 +49,7 @@ This rule stays quiet when a matching command succeeded after the last edit. Eve
 
 ## Coming from pi-keeper
 
-The rulebook was part of [pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/README.md). Your rule files stay where they are and keep working; approvals, statistics and judge settings are copied once. With both packages installed, only pi-rulebook runs the rules. That needs pi-keeper 0.3.0 or later: beside an older one pi-rulebook stays off and asks you to update. Details, and how to go back: [Moving from pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md#moving-from-pi-keeper).
+The rulebook was part of [pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/README.md). Your rule files stay where they are and keep working; statistics and judge settings are copied once, and a project's rules are reviewed once more, with their whole text. With both packages installed, only pi-rulebook runs the rules. That needs pi-keeper 0.3.0 or later: beside an older one pi-rulebook stays off and asks you to update. Details, and how to go back: [Moving from pi-keeper](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md#moving-from-pi-keeper).
 
 pi-keeper is not required. Neither package depends on the other.
 

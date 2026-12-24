@@ -21,8 +21,9 @@
  * accepts one flat `key: value` per line and one condition per rule.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { TOO_SLOW, withDeadline } from "./deadline.ts";
 import { RULE_WARNING } from "./prompts.ts";
 import { findProjectRoot, sha256 } from "../project-rules/files.ts";
 
@@ -238,8 +239,9 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	const pattern = compileCondition(condition);
 	if (pattern === undefined) return { file, problem: `the condition does not compile as a regex: ${condition}` };
 	// a pattern that matches text no rule is about (`(a|b)*` is optional, so it matches everywhere) would fire on every answer
-	if (NEUTRAL_TEXTS.some((sample) => pattern.test(sample)))
-		return { file, problem: `the condition matches ordinary text, so it would fire on every answer: ${condition}` };
+	const neutral = withDeadline(() => NEUTRAL_TEXTS.some((sample) => pattern.test(sample)));
+	if ("late" in neutral) return { file, problem: TOO_SLOW };
+	if (neutral.value) return { file, problem: `the condition matches ordinary text, so it would fire on every answer: ${condition}` };
 	if (body === "") return { file, problem: "the body is empty, so there is no correction to send" };
 
 	const optionalPattern = (key: string): RegExp | string | undefined => {
@@ -279,11 +281,17 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 		enabled: enabledText === "true",
 		examples: { fires: lists.fires ?? [], quiet: lists.quiet ?? [] },
 	};
-	for (const sentence of parsed.examples.fires)
-		if (ruleSentence(parsed, sentence) === undefined) return { file, problem: `the rule does not fire on its own example: "${sentence}"` };
-	for (const sentence of parsed.examples.quiet)
-		if (ruleSentence(parsed, sentence) !== undefined) return { file, problem: `the rule fires on its own quiet example: "${sentence}"` };
-	return parsed;
+	const examples = withDeadline(() => brokenExample(parsed));
+	if ("late" in examples) return { file, problem: TOO_SLOW };
+	return examples.value === undefined ? parsed : { file, problem: examples.value };
+}
+
+function brokenExample(rule: RulebookRule): string | undefined {
+	for (const sentence of rule.examples.fires)
+		if (ruleSentence(rule, sentence) === undefined) return `the rule does not fire on its own example: "${sentence}"`;
+	for (const sentence of rule.examples.quiet)
+		if (ruleSentence(rule, sentence) !== undefined) return `the rule fires on its own quiet example: "${sentence}"`;
+	return undefined;
 }
 
 /**
@@ -293,9 +301,16 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
  */
 const parseCache = new Map<string, RulebookRule | RulebookProblem>();
 const PARSE_CACHE_CAP = 500;
+/** Rule texts whose pattern met the deadline, by hash (RB-29): not run again while this pi lives. */
+const slowRules = new Set<string>();
+
+/** Leave this rule out from now on, until its text changes. */
+export const markSlow = (rule: Pick<RulebookRule, "hash">): void => void slowRules.add(rule.hash);
 
 function parseCached(file: string, kind: "user" | "project", text: string): RulebookRule | RulebookProblem {
-	const key = `${kind}\0${file}\0${sha256(text)}`;
+	const hash = sha256(text);
+	if (slowRules.has(hash)) return { file, problem: TOO_SLOW };
+	const key = `${kind}\0${file}\0${hash}`;
 	const hit = parseCache.get(key);
 	if (hit !== undefined) return hit;
 	const parsed = parseRuleFile(file, kind, text);
@@ -316,6 +331,17 @@ function ruleFilesIn(dir: string): string[] {
 	} catch {
 		return [];
 	}
+}
+
+/** The largest rule file that is read (RB-30). */
+const RULE_FILE_BYTES = 256 * 1024;
+
+/** A rule file's text. Throws for anything but a plain file: a repository can hold a link to a device, and reading one never returns (RB-30). */
+export function readRuleText(file: string): string {
+	const stat = statSync(file);
+	if (!stat.isFile()) throw new Error("not a plain file");
+	if (stat.size > RULE_FILE_BYTES) throw new Error(`larger than ${RULE_FILE_BYTES / 1024} KB`);
+	return readFileSync(file, "utf8");
 }
 
 export interface LoadRulebookInput {
@@ -345,7 +371,7 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 	const read = (file: string, kind: "user" | "project"): void => {
 		let text: string;
 		try {
-			text = readFileSync(file, "utf8");
+			text = readRuleText(file);
 		} catch (error) {
 			problems.push({ file, problem: `could not be read (${error instanceof Error ? error.message : String(error)})` });
 			return;
@@ -360,6 +386,8 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 		const parsed = parseCached(file, kind, text);
 		if (isProblem(parsed)) {
 			problems.push(parsed);
+			// it still shadows: a typo in the user's rule must not bring another rule of that name to life
+			seen.add(basename(file).replace(RULE_FILE, ""));
 			return;
 		}
 		// the user's own rule wins over a project rule of the same name, as in the reference
@@ -421,7 +449,7 @@ export function ruleSentence(rule: RulebookRule, text: string): string | undefin
 
 /**
  * The rules this text breaks, each with its sentence: not in `fired`, matched on
- * the tail of the text. Pure. `fired` holds the `ruleKey`s that must not fire again
+ * the tail of the text. A rule that meets the deadline is left out (RB-29). `fired` holds the `ruleKey`s that must not fire again
  * (for a plain rule, those whose correction is still in context).
  */
 export function findRuleMatches(rules: readonly RulebookRule[], text: string, fired: ReadonlySet<string>): RuleMatch[] {
@@ -430,8 +458,9 @@ export function findRuleMatches(rules: readonly RulebookRule[], text: string, fi
 	const matches: RuleMatch[] = [];
 	for (const rule of rules) {
 		if (fired.has(ruleKey(rule))) continue;
-		const sentence = ruleSentence(rule, tail);
-		if (sentence !== undefined) matches.push({ rule, sentence });
+		const found = withDeadline(() => ruleSentence(rule, tail));
+		if ("late" in found) markSlow(rule);
+		else if (found.value !== undefined) matches.push({ rule, sentence: found.value });
 	}
 	return matches;
 }

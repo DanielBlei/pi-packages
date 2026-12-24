@@ -1,23 +1,17 @@
 /**
- * Copies what pi-keeper kept for its rulebook, once (docs/adr/0003-beside-pi-keeper.md, FILE-4 and FILE-5;
- * docs/adr/0004-trust.md, TRUST-4). pi-keeper's files are only read. A file this package already has is never
+ * Copies what pi-keeper kept for its rulebook, once (docs/adr/0003-beside-pi-keeper.md, FILE-4 and FILE-5).
+ * Its approvals of project rules are not copied (docs/adr/0004-trust.md, TRUST-4). pi-keeper's files are only read. A file this package already has is never
  * replaced, so two pi processes that start together cannot undo each other.
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { CONFIG_FILE, parseConfig } from "./config.ts";
 import { createFile, ensureStateDir, isObject, stateFile, writeFileAtomic } from "./files.ts";
-import { OLD_PROJECT_RULE_DIR } from "./paths.ts";
-import { RULE_FILE } from "./rulebook.ts";
-import { TRUST_FILE } from "./trust.ts";
 
 export const IMPORT_MARKER = "imported.json";
 
 const keeperFile = (agentDir: string, name: string): string => join(agentDir, "pi-keeper", name);
-
-/** A rule file of a project, not the project's permission rules: pi-keeper keeps the approvals of both in one file. */
-const isRuleFile = (path: string): boolean => RULE_FILE.test(path) && dirname(path).endsWith(join("/", OLD_PROJECT_RULE_DIR));
 
 interface Source {
 	readonly from: string;
@@ -43,14 +37,6 @@ const sources = (agentDir: string): Source[] => [
 		to: stateFile(agentDir, name),
 		keep: (data: Record<string, unknown>) => data,
 	})),
-	{
-		from: keeperFile(agentDir, TRUST_FILE),
-		to: stateFile(agentDir, TRUST_FILE),
-		keep: (data) => {
-			const rules = Object.entries(data).filter(([path, hash]) => isRuleFile(path) && typeof hash === "string");
-			return rules.length === 0 ? undefined : Object.fromEntries(rules);
-		},
-	},
 ];
 
 interface Marker {
