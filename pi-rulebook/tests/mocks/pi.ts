@@ -381,6 +381,30 @@ export async function startPi(options: StartOptions) {
 		fire,
 		session: async (reason = "startup") => void (await fire("session_start", { reason })),
 		prompt: (text: string) => fire("before_agent_start", { messageType: "user", prompt: text, systemPrompt: "BASE" }),
+		/**
+		 * A message as pi takes it: `input`, then its delivery. `queued` returns before the delivery, which is the
+		 * function it returns. `expanded` is what a skill or template made of it.
+		 */
+		async say(text: string, opts: { source?: string; queued?: "steer" | "followUp"; expanded?: string } = {}) {
+			await fire("input", { text, source: opts.source ?? "interactive", streamingBehavior: opts.queued });
+			const content = [{ type: "text", text: opts.expanded ?? text }];
+			const deliver = async (): Promise<void> => {
+				await fire("message_start", { message: { role: "user", content } });
+				push({ type: "message", message: { role: "user", content } });
+			};
+			if (opts.queued !== undefined) return deliver;
+			for (const result of await fire("before_agent_start", { messageType: "user", prompt: opts.expanded ?? text, systemPrompt: "BASE" })) {
+				const message = (result as { message?: Record<string, unknown> } | undefined)?.message;
+				if (message !== undefined) push({ type: "custom_message", ...message });
+			}
+			await deliver();
+			return deliver;
+		},
+		/** The model's answer as the session keeps it, then the end of its turn. */
+		async answers(text: string) {
+			push({ type: "message", message: assistantMessage(text) });
+			return this.turnEnd(assistantMessage(text));
+		},
 		tree: async () => void (await fire("session_tree", { newLeafId: null, oldLeafId: null })),
 		settle: async (settled: { aborted?: boolean } = {}) => void (await fire("agent_settled", { aborted: settled.aborted ?? false })),
 		shutdown: async (reason = "quit") => void (await fire("session_shutdown", { reason })),

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 - unreleased
+
+Rules written for 0.1.0 work unchanged, and so do its sessions, statistics and approvals.
+
+### Added
+
+- `unless-asked`: a rule stays quiet while you have asked for the thing it is about. Only what you typed counts, your latest word wins, and "yes" counts as an answer to the model's offer. `asked:` and `not-asked:` lines are example messages, checked when the rule loads.
+
 ## 0.1.0 - 2026-12-24
 
 First public release: the rulebook of pi-keeper as a package of its own, with the same features.

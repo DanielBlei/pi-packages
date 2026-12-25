@@ -23,6 +23,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { mentionIn } from "./asked.ts";
 import { TOO_SLOW, withDeadline } from "./deadline.ts";
 import { oldUserRuleDir, ruleFolders, userRuleDir } from "./paths.ts";
 import { RULE_WARNING } from "./prompts.ts";
@@ -98,13 +99,21 @@ export interface RulebookRule {
 	readonly except?: RegExp;
 	/** A command that proves the claim: evidence after the last edit means no fire (RB-3, RB-4). */
 	readonly unlessRan?: RegExp;
+	/** Tested on what the user typed: a request that stands means no fire (RB-32 to RB-34). */
+	readonly unlessAsked?: RegExp;
 	readonly judge: RuleJudge;
 	/** Fire on every matching answer, with no once-per-session or once-per-run state (RB-13). */
 	readonly refire: boolean;
 	/** `enabled: false` turns the rule off; it is listed by `/rules` and never fires (RB-16). */
 	readonly enabled: boolean;
 	/** Example sentences, checked when the file is parsed (RB-10). */
-	readonly examples: { readonly fires: readonly string[]; readonly quiet: readonly string[] };
+	readonly examples: {
+		readonly fires: readonly string[];
+		readonly quiet: readonly string[];
+		/** Messages that ask, and messages that do not (RB-35). */
+		readonly asked: readonly string[];
+		readonly notAsked: readonly string[];
+	};
 }
 
 export type RuleJudge = "off" | "evidence";
@@ -147,12 +156,12 @@ export interface LoadedRulebook {
 export const RULE_FILE = /\.md$/i;
 
 /** Frontmatter keys that may repeat; each repeat adds one value to `lists`. */
-const LIST_KEYS = new Set(["fires", "quiet"]);
+const LIST_KEYS = new Set(["fires", "quiet", "asked", "not-asked"]);
 
 /**
  * Split `---` frontmatter from the body. Flat `key: value` lines only, with
  * surrounding single or double quotes stripped; a repeat of a key keeps the
- * first, except the example keys (`fires`, `quiet`), which collect into `lists`.
+ * first, except the example keys (`LIST_KEYS`), which collect into `lists`.
  * Everything after the closing `---` is the body (trimmed).
  *
  * Hand-written so this module needs no YAML and no pi import. A value may
@@ -251,6 +260,10 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	if (typeof except === "string") return { file, problem: except };
 	const unlessRan = optionalPattern("unless-ran");
 	if (typeof unlessRan === "string") return { file, problem: unlessRan };
+	const unlessAsked = optionalPattern("unless-asked");
+	if (typeof unlessAsked === "string") return { file, problem: unlessAsked };
+	if (unlessAsked === undefined && (lists.asked !== undefined || lists["not-asked"] !== undefined))
+		return { file, problem: "`asked:` and `not-asked:` are examples for `unless-asked:`, which is missing" };
 	const intent = fields.intent === undefined || fields.intent === "" ? undefined : fields.intent;
 	const judge = Object.hasOwn(JUDGE_VALUES, (fields.judge ?? "off").toLowerCase())
 		? JUDGE_VALUES[(fields.judge ?? "off").toLowerCase()]
@@ -277,10 +290,11 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 		...(intent === undefined ? {} : { intent }),
 		...(except === undefined ? {} : { except }),
 		...(unlessRan === undefined ? {} : { unlessRan }),
+		...(unlessAsked === undefined ? {} : { unlessAsked }),
 		judge,
 		refire: refireText === "true",
 		enabled: enabledText === "true",
-		examples: { fires: lists.fires ?? [], quiet: lists.quiet ?? [] },
+		examples: { fires: lists.fires ?? [], quiet: lists.quiet ?? [], asked: lists.asked ?? [], notAsked: lists["not-asked"] ?? [] },
 	};
 	const examples = withDeadline(() => brokenExample(parsed));
 	if ("late" in examples) return { file, problem: TOO_SLOW };
@@ -292,6 +306,12 @@ function brokenExample(rule: RulebookRule): string | undefined {
 		if (ruleSentence(rule, sentence) === undefined) return `the rule does not fire on its own example: "${sentence}"`;
 	for (const sentence of rule.examples.quiet)
 		if (ruleSentence(rule, sentence) !== undefined) return `the rule fires on its own quiet example: "${sentence}"`;
+	const { unlessAsked } = rule;
+	if (unlessAsked === undefined) return undefined;
+	for (const message of rule.examples.asked)
+		if (mentionIn(unlessAsked, message) !== "asked") return `\`unless-asked:\` does not read its own example as a request: "${message}"`;
+	for (const message of rule.examples.notAsked)
+		if (mentionIn(unlessAsked, message) === "asked") return `\`unless-asked:\` reads its own not-asked example as a request: "${message}"`;
 	return undefined;
 }
 
@@ -571,6 +591,7 @@ condition: ${EXAMPLE_RULE_CONDITION}
 # intent: What the rule is for, in plain English, with its exceptions.
 # except: (?i)\\b(not|never)\\b
 # unless-ran: \\b(npm test|pytest)\\b
+# unless-asked: (?i)^deploy\\b
 # judge: off
 # refire: false
 # fires: A sentence that must fire.
@@ -593,7 +614,8 @@ How to write a rule:
    compaction drops it). Rules are re-read every turn: no restart needed.
 5. The optional fields: except (a regex tested on the matched sentence; a match
    means no fire), unless-ran (a command that proves the claim: no fire when it
-   succeeded after the last edit), judge: evidence (a model checks that the command
+   succeeded after the last edit), unless-asked (a regex on what you type: no fire
+   when you asked for it), judge: evidence (a model checks that the command
    that ran really proves the claim), intent (the rule's purpose, for the judge),
    refire (fire on every match), fires and quiet (example sentences, checked on load).
 

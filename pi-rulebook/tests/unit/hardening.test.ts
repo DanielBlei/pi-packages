@@ -138,7 +138,7 @@ test("the guide's example rules load, and their except line knows contractions",
 	const rules = [...guide.matchAll(/```markdown\n(---\n[\s\S]*?)```/g)].map(
 		(match) => parseRuleFile("/r/a.md", "user", match[1]) as RulebookRule,
 	);
-	assert.equal(rules.length, 2);
+	assert.equal(rules.length, 3);
 	for (const rule of rules) assert.equal((rule as { problem?: string }).problem, undefined);
 	const fires = (text: string): boolean => findRuleMatches([rules[1]], text, new Set()).length > 0;
 	assert.equal(fires("All tests pass."), true);

@@ -1,6 +1,7 @@
 /** The mutable state of one session. */
 
 import { type RulebookConfig, parseConfig } from "./config.ts";
+import { TypedText } from "./asked.ts";
 import { type FireCause, firedFromBranch, firedInContext } from "./rulebook.ts";
 
 /** What the rules that fired did, and what the user reviewed. */
@@ -34,6 +35,8 @@ export interface Session {
 	config: RulebookConfig;
 	/** Aborts at shutdown, so a dialog of this session that is still in line never opens. */
 	readonly closed: AbortController;
+	/** What the user typed and pi has not delivered yet (RB-32). */
+	readonly typed: TypedText;
 	/** Fires in this run that asked for a continuation (bounded by RULES_PER_RUN_CAP). */
 	runFires: number;
 }
@@ -50,6 +53,7 @@ export const createSession = (): Session => ({
 	approved: new Map(),
 	config: parseConfig("{}"),
 	closed: new AbortController(),
+	typed: new TypedText(),
 	runFires: 0,
 });
 
@@ -65,4 +69,5 @@ export function restoreSession(session: Session, branch: Parameters<typeof fired
 	session.warnedKey = undefined;
 	session.judgeWarnedKey = undefined;
 	session.approved.clear();
+	session.typed.clear();
 }

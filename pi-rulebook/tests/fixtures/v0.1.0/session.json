@@ -1,0 +1,9 @@
+[
+	{ "type": "message", "id": "s1", "timestamp": "2026-12-24T10:00:00.000Z", "message": { "role": "user", "content": [{ "type": "text", "text": "go" }] } },
+	{ "type": "custom", "id": "s2", "timestamp": "2026-12-24T10:00:01.000Z", "customType": "pi-rulebook-ran", "data": { "ok": true, "edit": true } },
+	{ "type": "custom", "id": "s3", "timestamp": "2026-12-24T10:00:02.000Z", "customType": "pi-rulebook-ran", "data": { "command": "npm test", "ok": true, "edit": false, "output": "26 passed" } },
+	{ "type": "custom_message", "id": "s4", "timestamp": "2026-12-24T10:00:03.000Z", "customType": "pi-rulebook-correction", "content": "…", "display": false, "details": { "rules": ["minimal"] } },
+	{ "type": "custom", "id": "s5", "timestamp": "2026-12-24T10:00:03.000Z", "customType": "pi-rulebook-fired", "data": { "rule": "minimal", "kind": "user", "description": "Do not say should work.", "at": "2026-12-24T10:00:03.000Z", "sentence": "It should work.", "by": "regex", "model": "test/session-model" } },
+	{ "type": "custom", "id": "s6", "timestamp": "2026-12-24T10:00:04.000Z", "customType": "pi-rulebook-outcome", "data": { "rule": "minimal", "kind": "user", "outcome": "replied", "by": "regex", "id": "2026-12-24T10:00:03.000Z#minimal" } },
+	{ "type": "custom", "id": "s7", "timestamp": "2026-12-24T10:00:05.000Z", "customType": "pi-rulebook-judged", "data": { "rule": "claims", "kind": "user", "model": "test/session-model", "answer": "yes", "ms": 900, "proofs": 1 } }
+]

@@ -269,7 +269,7 @@ test("the new fields parse: intent, except, unless-ran, judge, refire, examples;
 	assert.equal(full.refire, true);
 	assert.equal(full.except?.test("not"), true);
 	assert.equal(full.unlessRan?.test("npm test"), true);
-	assert.deepEqual(full.examples, { fires: ["All 26 tests pass."], quiet: ["Not all tests pass yet."] });
+	assert.deepEqual(full.examples, { fires: ["All 26 tests pass."], quiet: ["Not all tests pass yet."], asked: [], notAsked: [] });
 });
 
 // RB-7, RB-8a: a judge needs no intent (it reads the description), and pre-release values load

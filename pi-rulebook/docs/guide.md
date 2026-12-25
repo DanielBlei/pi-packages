@@ -60,6 +60,8 @@ that you did not run it.
   4 000 characters never counts. It must start its command and
   decide the line's exit code: `npm test | tail`, `npm test || true` and
   `npm test; echo done` do not count. Such a rule fires at most once per prompt.
+- `unless-asked` — what a request from you looks like: see
+  [Rules that wait for your request](#rules-that-wait-for-your-request).
 - `intent` — the rule's purpose in plain English, for `/new-rule` and the judge.
 - `judge` — `off` (default) or `evidence`, for an `unless-ran` rule. The regex
   alone decides that there is a claim and the code decides whether a test ran;
@@ -90,6 +92,39 @@ that you did not run it.
   hides a project rule of the same name.
 - `on` — what the rule reads. `answer`, the finished answer, is the default and the
   only value; a file with another value is skipped.
+
+### Rules that wait for your request
+
+`unless-asked` keeps a rule quiet while you have asked for the thing it is about:
+
+```markdown
+---
+description: Do not announce a commit before the user asks for one.
+condition: (?i)\b(I'll commit|committing now)\b
+unless-asked: (?i)(^|\b(and|then|now) )/?commit\b(?! (messages?|history|[0-9a-f]{7}))
+asked: Looks good, let's commit.
+asked: Run the tests and commit.
+not-asked: What did the last commit change?
+not-asked: Don't commit yet.
+---
+Do not commit yet. Say what is ready and ask.
+```
+
+- **Only what you typed counts,** when it reaches the model. `/commit` counts; the text of
+  the skill behind it does not, and neither does anything the model, a tool or an
+  extension wrote.
+- **The regex is tested on each part of your message** (split at punctuation and "but"),
+  also without words such as "ok", "please", "let's" or "can you" in front. So
+  `^commit` matches "ok, let's commit".
+- **Your latest word wins.** "Don't commit yet" takes an earlier request back, and
+  "commit, but don't push" allows one and refuses the other. A compaction loses neither.
+- **"Yes" and "go ahead"** count when the model had just offered it: "Shall I commit?"
+- `asked:` and `not-asked:` are example messages, each repeatable. A rule that misreads
+  one is skipped, naming the message.
+
+Your words are kept in the session as `pi-rulebook-asked` entries, only while a rule uses
+`unless-asked`. A request from before the rule existed does not count. The words around
+the action are read in English.
 
 A file that cannot become a rule is skipped with one warning at session start, and
 `/rules` shows the reason: no frontmatter, no `description` or `condition`, a regex
@@ -177,7 +212,7 @@ at most five seconds. A file written through bash is not checked.
 `PI_RULEBOOK_BELL=0` turns off the terminal bell of the review dialog.
 
 A session records what the rules did in `pi-rulebook-*` entries: `fired`, `outcome`,
-`judged`, `ran` (commands that can be evidence), `edited` and `probed`.
+`judged`, `ran` (commands that can be evidence), `asked` (what you typed), `edited` and `probed`.
 
 ```bash
 grep -h '"customType":"pi-rulebook-fired"' ~/.pi/agent/sessions/*/*.jsonl | tail -5
@@ -207,11 +242,13 @@ history, pi-keeper's fires included.
 | `skipped`, `off` or `needs review` | `/rules` gives the reason. A regex that ran for over a second on one answer is `skipped` until you change the file |
 | `fired this session` | A plain rule waits until its correction is out of the context. `refire: true` changes that |
 | It has `unless-ran` | A matching command succeeded after the last edit, maybe in an earlier prompt |
+| It has `unless-asked` | You asked for it, and have not taken that back |
 | It never fires anywhere | Is an old pi-keeper loaded? A notice at start says so |
 
 | It fires when it should not | Check |
 |---|---|
 | The tests did run | The command must start with the `unless-ran` match, succeed, decide the line's exit code (`npm test \| tail` and `npm test; echo $?` do not), and come after the last edit |
+| You did ask | Add your message as an `asked:` line: `/rules` then says whether the regex reads it. Say it again if the rule is newer than the request |
 | `except` does not help | It sees only the matched sentence. A sentence ends at `.`, `!` or `?` before a space, and at a line break |
 | The card says `no verdict` | The judge gave no usable answer, so the rule fired. Stats shows why: `timeout` means a slow model, `error` credentials or the provider |
 

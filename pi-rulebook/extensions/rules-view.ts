@@ -87,10 +87,13 @@ export function ruleFieldLines(rule: RulebookRule): string[] {
 	if (rule.intent !== undefined) lines.push(`intent: ${rule.intent}`);
 	if (rule.except !== undefined) lines.push(`except: ${rule.except.source}`);
 	if (rule.unlessRan !== undefined) lines.push(`unless-ran: ${rule.unlessRan.source}`);
+	if (rule.unlessAsked !== undefined) lines.push(`unless-asked: ${rule.unlessAsked.source}`);
 	if (rule.judge !== "off") lines.push(`judge: ${rule.judge}`);
 	if (rule.refire) lines.push("refire: true");
 	const examples = rule.examples.fires.length + rule.examples.quiet.length;
 	if (examples > 0) lines.push(`examples: ${rule.examples.fires.length} fire, ${rule.examples.quiet.length} quiet`);
+	const messages = rule.examples.asked.length + rule.examples.notAsked.length;
+	if (messages > 0) lines.push(`messages: ${rule.examples.asked.length} asked, ${rule.examples.notAsked.length} not asked`);
 	return lines;
 }
 const baseName = (file: string): string => file.split("/").pop() ?? file;

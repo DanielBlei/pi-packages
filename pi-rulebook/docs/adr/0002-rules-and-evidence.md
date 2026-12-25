@@ -1,7 +1,7 @@
 # 0002. Rules, evidence and outcomes
 
 - **Status:** accepted, 0.1.0
-- **Rules:** RB-1 to RB-28. The numbers are those of pi-keeper's ADR 0010, where these rules were decided.
+- **Rules:** RB-1 to RB-28 have the numbers of pi-keeper's ADR 0010, where they were decided. RB-31 and up came with 0.1.1.
 - **Context:** A regex cannot tell a claim backed by a test run from an empty
   one, and a correction that a compaction dropped is forgotten.
 
@@ -45,6 +45,11 @@ only checks that evidence. A rule never blocks.
 | **RB-28** | `on` names what a rule reads. `answer` (the finished answer) is the default and the only value; any other value skips the file and names the problem. |
 | **RB-29** | Matching a rule has a **deadline** of 1 second. A rule whose pattern runs longer on one text does not fire on it, and is then left out with a problem line until its text changes or pi restarts. An `unless-ran` pattern that meets it is no evidence. |
 | **RB-30** | A rule file is a plain file of at most 256 KB, or a link to one. Anything else is a problem and is not opened: a link to a device never ends. |
+| **RB-31** | **Nothing 0.1.0 wrote stops working.** A rule file of 0.1.0 loads unchanged and fires on the same answers. A new field is optional, and no field is renamed or removed. Session entries and the files in the agent folder only gain optional fields or new types, so nothing is migrated and an approved project rule stays approved. A session with no rule that uses a new field gets no new entries. |
+| **RB-32** | **What the user typed** is the text of pi's `input` event, before skills and templates expand, from the user or an RPC client and never from an extension. It is kept as a `pi-rulebook-asked` entry when pi **delivers** the message: a queued one says nothing before that, and nothing at all when it was taken back or cannot be told apart. The entry is written only while a loaded rule has `unless-asked`, and holds up to 8 000 characters, half from each end. |
+| **RB-33** | `unless-asked` is a regex for a **request**. It is tested on each clause of a typed message, as written and again without the words in front of the action ("ok", "please", "let's", "can you"). A clause where a negation comes before the match, or that matches once its negation is removed, is a **refusal**. The latest clause that asks or refuses decides, over the whole branch, compacted messages included. While a request stands, the rule does not fire. Code blocks and quoted lines (`>`) are not read. |
+| **RB-34** | A bare "yes" is a request, and a bare "no" a refusal, when the end of the model's previous answer offers the action ("Shall I commit?", "if you want me to commit"). A casual "ok" or "sure" counts only when the message says nothing else. |
+| **RB-35** | `asked:` and `not-asked:` lines (each repeatable) are example messages for `unless-asked`, checked like RB-10. Without `unless-asked` they are a problem that skips the file. |
 
 How one rule is decided when a turn ends:
 
@@ -56,7 +61,9 @@ flowchart TD
     C -- yes --> N
     C -- no --> D{Already fired? plain: correction in context; unless-ran: this prompt}
     D -- yes --> N
-    D -- no --> E{Rule has unless-ran?}
+    D -- no --> K{unless-asked: does a request stand? RB-33}
+    K -- yes --> N
+    K -- "no, or no unless-asked" --> E{Rule has unless-ran?}
     E -- no --> F1[FIRE by: regex]
     E -- yes --> G{Evidence after the last edit? RB-4}
     G -- no --> F1
@@ -92,6 +99,10 @@ that you did not run it.
 ```
 
 **Limits:**
+- Requests are read in English, by their words (RB-33). "Ship it" asks for a commit
+  only if the regex says so, and an unusual refusal can be missed. Doubt fires.
+- A request made before the rule existed, or before 0.1.1, was not recorded, so it
+  does not count.
 - A bash write other than a redirect or `sed -i` (`cp`, `mv`, a script) is not
   counted as an edit, so a test run before it still counts as evidence.
 - A background subagent that edits after the parent's next test is not seen:

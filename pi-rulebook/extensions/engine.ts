@@ -19,10 +19,13 @@ import {
 	type RuleOutcome,
 	type FireCause,
 	RULES_PER_RUN_CAP,
+	markSlow,
 	firedFromBranch,
 	firedInContext,
 } from "./rulebook.ts";
 import type { Session } from "./session.ts";
+import { ASKED_ENTRY, capped, requestStands } from "./asked.ts";
+import { withDeadline } from "./deadline.ts";
 import { recordRuleActed, recordRuleFire } from "./fires.ts";
 import { updateRuleStats } from "./stats.ts";
 import { RAN_ENTRY, evidenceRecords, provesClaim, ranFromBranch, ranRecord } from "./evidence.ts";
@@ -39,22 +42,21 @@ export interface EngineDeps {
 type RuleBranch = Parameters<typeof firedInContext>[0];
 export const branchOf = (ctx: ExtensionContext): RuleBranch => ctx.sessionManager.getBranch() as unknown as RuleBranch;
 
-/** Text of the assistant's final answer, or "" when it is not one. */
-function assistantText(message: unknown): string {
-	const content =
-		(message as { role?: unknown; content?: unknown }).role === "assistant" ? (message as { content?: unknown }).content : undefined;
+/** The text blocks of a message's content. */
+function contentText(content: unknown): string {
+	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
 	return content
-		.filter(
-			(block): block is { type: "text"; text: string } =>
-				typeof block === "object" &&
-				block !== null &&
-				(block as { type?: unknown }).type === "text" &&
-				typeof (block as { text?: unknown }).text === "string",
+		.flatMap((block: { type?: unknown; text?: unknown } | null) =>
+			block?.type === "text" && typeof block.text === "string" ? [block.text] : [],
 		)
-		.map((block) => block.text)
-		.join("\n")
-		.trim();
+		.join("\n");
+}
+
+/** Text of the assistant's final answer, or "" when it is not one. */
+function assistantText(message: unknown): string {
+	const { role, content } = message as { role?: unknown; content?: unknown };
+	return role === "assistant" && Array.isArray(content) ? contentText(content).trim() : "";
 }
 
 export function registerEngine({ pi, runs, session, readRules }: EngineDeps): void {
@@ -67,9 +69,27 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 		if ((event as { messageType?: string }).messageType !== "custom") newRun();
 	});
 	// a prompt that waited while the agent was busy joins the run without the event above
-	pi.on("message_start", (event) => {
-		if (event.message.role === "user") newRun();
+	pi.on("message_start", (event, ctx) => {
+		if (event.message.role !== "user") return;
+		newRun();
+		const typed = session.typed.delivered(contentText(event.message.content));
+		// RB-32: kept only while a rule reads it
+		if (typed === undefined || !runs(ctx) || !readRules(ctx).rules.some((rule) => rule.unlessAsked !== undefined)) return;
+		pi.appendEntry(ASKED_ENTRY, { text: capped(typed) });
 	});
+	pi.on("input", (event) => {
+		session.typed.input(event);
+		return undefined;
+	});
+
+	/** RB-33: the user asked for what this rule is about. A pattern that meets the deadline leaves the rule out, as in RB-29. */
+	const excused = (rule: RulebookRule, ctx: ExtensionContext): boolean => {
+		const { unlessAsked } = rule;
+		if (unlessAsked === undefined) return false;
+		const stands = withDeadline(() => requestStands(branchOf(ctx), unlessAsked));
+		if ("late" in stands) markSlow(rule);
+		return "late" in stands || stands.value;
+	};
 
 	// RB-2: a compaction that drops a correction re-arms its rule
 	pi.on("session_compact", (_event, ctx) => {
@@ -111,6 +131,7 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 		const stats: Parameters<typeof updateRuleStats>[2][number][] = [];
 		const judgeAnswers = new Map<string, string>();
 		for (const { rule, sentence } of matched) {
+			if (excused(rule, ctx)) continue;
 			let by: FireCause = "regex";
 			const proofs = rule.unlessRan === undefined ? [] : evidenceRecords(ran, rule.unlessRan);
 			if (proofs.length > 0) {
@@ -225,6 +246,7 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 
 	// RB-6: one outcome per fire, once the run is over (after any retry, compaction or queued continuation)
 	pi.on("agent_settled", (event, ctx) => {
+		session.typed.clear();
 		if (session.pending.length === 0 || !runs(ctx)) return;
 		const pending = session.pending.splice(0);
 		const ran = ranFromBranch(branchOf(ctx));
