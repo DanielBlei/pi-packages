@@ -1,6 +1,6 @@
 {
 	"name": "pi-session-topic",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"description": "Names each pi session with a short topic title, so /resume shows what every session was about.",
 	"license": "Apache-2.0",
 	"author": "Daniel Blei",
