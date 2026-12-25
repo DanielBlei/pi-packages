@@ -175,7 +175,7 @@ export const VERDICTS: ReadonlyArray<readonly [line: string, proves: boolean, ed
 	["echo \"unterminated", false, false],
 	["echo x >", false, false],
 	["cat a > /dev/stderr", false, false],
-	["cat a > '/tmp/x y'", false, true],
+	["cat a > '/tmp/x y'", false, false], // temp is no edit here (RB-5), unlike in pi-keeper
 	["awk '$1 > 2' f", false, false],
 	["jq '.a > 1' f", false, false],
 	["npm test;", true, false],

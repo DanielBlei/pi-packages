@@ -23,6 +23,15 @@ Rules written for 0.1.0 work unchanged, and so do its sessions, statistics and a
 - pi-rulebook warns when `judge: evidence` is set on a rule that reads only commands, where it has no effect.
 - After a rule file is written, the check also says that the rule loads and that its examples pass.
 
+### Fixed
+
+- A blocking rule with `unless-ran` no longer lets a command through after an edit made earlier in the same line, or by another call of the same batch.
+- A redirect into temp, such as writing a commit message to `/tmp`, no longer counts as an edit.
+- A request is used up also when the command it asked for sits in a line over 4 000 characters.
+- A rule file of yours that cannot be read still hides a project rule of the same name.
+- Command rules now see `bash -ce`, `bash -cx`, `bash -c --` and a here-string given to a shell (`bash <<< "…"`).
+- A very long command can no longer make a command rule time out and be left out.
+
 ## 0.1.0 - 2026-12-24
 
 First public release: the rulebook of pi-keeper as a package of its own, with the same features.

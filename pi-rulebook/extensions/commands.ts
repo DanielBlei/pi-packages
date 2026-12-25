@@ -14,6 +14,8 @@ const MAX_DEPTH = 4;
 
 /** Quoted characters `lexLine` would take for syntax travel as these and come back in its words. */
 const HIDDEN: Readonly<Record<string, string>> = { $: "\ue000", "`": "\ue001", "<": "\ue002", ">": "\ue003" };
+/** Stands for `<<<`, so that the word after it is read: a shell runs it. */
+const HERE_STRING = "\ue004";
 const SHOWN = new Map(Object.entries(HIDDEN).map(([shown, hidden]) => [hidden, shown]));
 const hide = (text: string): string => text.replace(/[$`<>]/g, (ch) => HIDDEN[ch]);
 const show = (text: string): string => text.replace(/[\ue000-\ue003]/g, (ch) => SHOWN.get(ch) ?? ch);
@@ -94,7 +96,7 @@ function scripts(line: string, unread: string[], expanded = false): string[] | u
 				while (at < line.length && line[at] !== "\n") at++;
 			} else if (line.startsWith("<(", at) || line.startsWith(">(", at)) inner(2, ")");
 			else if (line.startsWith("<<<", at)) {
-				out += " < ";
+				out += ` ${HERE_STRING} `;
 				at += 3;
 			} else if (line.startsWith("<<", at)) {
 				const head = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|()<>'"]+))/.exec(line.slice(at));
@@ -172,12 +174,71 @@ const commandOf = (words: readonly string[]): Command => ({
 	outline: words.map((word) => (/\s/.test(word) ? "_" : word)).join(" "),
 });
 
+/** A command's words without its here-strings, and the last of those. */
+function hereString(words: readonly string[]): { words: string[]; input: string | undefined } {
+	const rest = [...words];
+	let input: string | undefined;
+	for (let at = rest.indexOf(HERE_STRING); at !== -1; at = rest.indexOf(HERE_STRING)) input = rest.splice(at, 2)[1];
+	return { words: rest, input };
+}
+
+/** The script a command gives a shell or `eval`: the word after `-c`, or a here-string that a shell reads as its input. */
+function handedScript(command: readonly string[], input: string | undefined): string | undefined {
+	if (command[0] === "eval") return command.slice(1).join(" ");
+	if (!SHELL.test(command[0] ?? "")) return undefined;
+	let at = command.findIndex((word, index) => index > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(word));
+	// with a script file, the here-string is that script's input
+	if (at === -1) return command.slice(1).every((word) => word.startsWith("-")) ? input : undefined;
+	do at++;
+	while (command[at] !== "--" && command[at]?.startsWith("-"));
+	return command[command[at] === "--" ? at + 1 : at];
+}
+
 /** One command as written and as its bare self, and what it hands to another shell. */
-function forms(words: readonly string[], depth: number): Command[] {
+export function forms(all: readonly string[], depth = 0): Command[] {
+	const { words, input } = hereString(all);
 	const command = bare(words);
-	const option = SHELL.test(command[0] ?? "") ? command.findIndex((word, at) => at > 0 && /^-[a-z]*c$/.test(word)) : -1;
-	const handed = option !== -1 ? command[option + 1] : command[0] === "eval" ? command.slice(1).join(" ") : undefined;
+	const handed = handedScript(command, input);
 	return [commandOf(words), commandOf(command), ...(handed === undefined || depth >= MAX_DEPTH ? [] : commandsIn(handed, depth + 1))];
+}
+
+/** A simple command of a script: its words and where it redirects output. */
+export interface Step {
+	readonly words: readonly string[];
+	readonly redirects: readonly string[];
+}
+
+/** The line's scripts, each as its simple commands in order, the line itself last. Undefined when a part cannot be read. */
+export function stepsOf(line: string): Step[][] | undefined {
+	const unread: string[] = [];
+	const read = scripts(line, unread);
+	if (read === undefined || unread.length > 0) return undefined;
+	const all: Step[][] = [];
+	for (const script of read) {
+		const tokens = lexLine(script);
+		if (tokens === null) return undefined;
+		const steps: Step[] = [];
+		let words: string[] = [];
+		let redirects: string[] = [];
+		for (const token of [...tokens, { op: ";" }]) {
+			if ("word" in token) words.push(show(token.word));
+			else if ("redirect" in token) redirects.push(show(token.redirect));
+			else if (words.length > 0 || redirects.length > 0) {
+				steps.push({ words, redirects });
+				words = [];
+				redirects = [];
+			}
+		}
+		all.push(steps);
+	}
+	return all;
+}
+
+/** True when `pattern` matches at the start of `text`. Sticky, so a long command is not searched at every position. */
+export function atStart(pattern: RegExp, text: string): boolean {
+	const sticky = new RegExp(pattern.source, `${pattern.flags.replace(/[gy]/g, "")}y`);
+	sticky.lastIndex = 0;
+	return sticky.test(text);
 }
 
 /** Every command `line` may run, quotes removed. A line that cannot be read is split loosely, its quoted text left out. */

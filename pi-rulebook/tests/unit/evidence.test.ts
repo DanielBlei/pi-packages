@@ -112,7 +112,7 @@ test("a command over the cap is kept cut and never counts as evidence", () => {
 	const masked = `npm test && echo ${"x".repeat(RAN_COMMAND_CAP)} || true`;
 	const record = ranRecord("bash", { command: masked }, false);
 	assert.equal(record?.cut, true);
-	assert.equal(record?.command?.length, RAN_COMMAND_CAP);
+	assert.ok((record?.command?.length ?? 0) <= RAN_COMMAND_CAP + 1);
 	assert.equal(evidenceSince([record as RanRecord], TESTS), false, "the cut text hides || true");
 	const writes = ranRecord("bash", { command: `echo ${"y".repeat(RAN_COMMAND_CAP)} > out.txt` }, false);
 	assert.equal(writes?.edit, true, "the redirect past the cap still makes it an edit");
@@ -140,4 +140,41 @@ test("the runs pi-keeper recorded still count as evidence", () => {
 	}));
 	assert.equal(ranFromBranch(branch).length, 2);
 	assert.equal(evidenceSince(ranFromBranch(branch.slice(0, 1)), TESTS), true);
+});
+
+// RB-5
+test("a redirect into temp is no edit, unless it points into the project or leaves temp", () => {
+	for (const command of [
+		"echo x > /tmp/msg",
+		"echo x >> /tmp/a/b.log",
+		'echo x > "$TMPDIR/msg"',
+		"echo x > ${TMPDIR}/msg",
+		"cat > /tmp/msg <<'EOF'\na -> b\nEOF",
+		"npm test > /tmp/test.log 2>&1",
+	])
+		assert.equal(bashEdits(command), false, command);
+	for (const command of [
+		"echo x > /tmp/../etc/hosts",
+		'echo x > "$TMPDIR/../a.ts"',
+		"echo x > tmp/a.ts",
+		"echo x > /srv/tmp/a.ts",
+		"echo x > /tmpfiles/a.ts",
+		"echo x > $TMPDIRX/a.ts",
+		"echo x > /tmp/a && echo y > a.ts",
+		"cat > a.ts <<'EOF'\nx\nEOF",
+	])
+		assert.equal(bashEdits(command), true, command);
+	assert.equal(bashEdits("echo x > /tmp/work/app/a.ts", "/tmp/work/app"), true);
+	assert.equal(bashEdits("echo x > /tmp/msg", "/tmp/work/app"), false);
+});
+
+// RB-4
+test("a long command keeps its start and its end, and proves nothing", () => {
+	const line = `npm test\n${"true\n".repeat(2_000)}git commit -m x`;
+	const record = ranRecord("bash", { command: line }, false);
+	assert.equal(record?.cut, true);
+	assert.match(record?.command ?? "", /^npm test\n/);
+	assert.match(record?.command ?? "", /\ngit commit -m x$/);
+	assert.ok((record?.command?.length ?? 0) <= RAN_COMMAND_CAP + 1);
+	assert.equal(evidenceSince([record as RanRecord], TESTS), false);
 });

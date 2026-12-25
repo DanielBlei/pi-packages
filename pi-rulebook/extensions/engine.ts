@@ -10,6 +10,7 @@ import {
 	findRuleMatches,
 	blockText,
 	ruleCommand,
+	isAct,
 	type RuleMatch,
 	quoteSentence,
 	RULE_MESSAGE,
@@ -44,6 +45,8 @@ import {
 	type RanRecord,
 	ranRecord,
 	SHELL_TOOLS,
+	editsBefore,
+	willEdit,
 } from "./evidence.ts";
 import { JUDGE_OUTPUT_CHARS, judgeModelFor, verdictEvidence } from "./verdict.ts";
 
@@ -183,9 +186,12 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 
 	/** The rules a shell line breaks now: matched, not asked for, and without evidence. `ran`: it finished, so it can hold its own. */
 	const brokenBy = (line: string, action: RulebookRule["action"], ctx: ExtensionContext, ran?: RanRecord): RuleMatch[] => {
+		// evidence says nothing about an edit that is still running, or one this line makes before the command
 		const proven = (rule: RulebookRule, evidence: RegExp): boolean =>
-			evidenceSince(ranFromBranch(branchOf(ctx)), evidence) ||
-			(ran?.ok === true && !ran.edit && ran.cut !== true && provenInLine(rule, line, evidence));
+			session.editing.size === 0 &&
+			!editsBefore(line, (command) => isAct(rule, command), ctx.cwd) &&
+			(evidenceSince(ranFromBranch(branchOf(ctx)), evidence) ||
+				(ran?.ok === true && ran.cut !== true && provenInLine(rule, line, evidence)));
 		const rules = readRules(ctx).rules.filter((rule) => rule.action === action);
 		return findCommandMatches(rules, line).filter(
 			({ rule }) => !excused(rule, ctx) && (rule.unlessRan === undefined || !proven(rule, rule.unlessRan)),
@@ -222,9 +228,11 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 	let checkFailed = false;
 	pi.on("tool_call", (event, ctx) => {
 		const line = shellLine(event);
-		if (line === undefined) return undefined;
 		try {
-			return runs(ctx) ? block(line, ctx) : undefined;
+			const stopped = line !== undefined && runs(ctx) ? block(line, ctx) : undefined;
+			// RB-37: pi checks every call of a batch before it runs any. Added after the check, so no call counts itself
+			if (stopped === undefined && willEdit(event.toolName, event.input, ctx.cwd)) session.editing.add(event.toolCallId);
+			return stopped;
 		} catch (error) {
 			// pi blocks a call whose handler throws, so a failure here would stop every command (BASE-3)
 			if (!checkFailed && ctx.hasUI)
@@ -237,10 +245,14 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 		}
 	});
 
+	// a blocked or aborted call gets no `tool_result`, only the end of its execution
+	pi.on("tool_execution_end", (event) => void session.editing.delete(event.toolCallId));
+
 	// `turn_end` carries the finished answer and lets us append the hidden correction and the fired record atomically;
-	// nothing is interrupted (warn only). It terminates: a rule fires once per session, so it asks for at most one
-	// continuation, and none when the turn had tool results (the run goes on anyway) or past RULES_PER_RUN_CAP.
+	// no answer is interrupted. It terminates: it asks for no continuation when the turn had tool results (the run
+	// goes on anyway) or past RULES_PER_RUN_CAP.
 	pi.on("turn_end", async (event, ctx) => {
+		session.editing.clear();
 		if (!runs(ctx)) return;
 		for (const fire of session.pending) fire.turnsAfter++;
 		const due = session.due.splice(0);
@@ -353,10 +365,11 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 	// RB-3 to RB-5: what ran, for `unless-ran` rules. Recorded in the session, so evidence survives a resume;
 	// a nested call (codemode) has its own tool_result.
 	pi.on("tool_result", (event, ctx) => {
+		session.editing.delete(event.toolCallId);
 		if (!runs(ctx)) return undefined;
 		const line = shellLine(event);
 		// RB-38: here and not at the call, so a command that a permission extension denied is not corrected
-		let record = ranRecord(event.toolName, event.input, event.isError);
+		let record = ranRecord(event.toolName, event.input, event.isError, ctx.cwd);
 		if (line !== undefined) session.due.push(...brokenBy(line, "correct", ctx, record));
 		if (record === undefined) return undefined;
 		// keep the output's end only for a command a rule's act judge may read (RB-8); everything else stays small.

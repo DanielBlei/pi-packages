@@ -107,3 +107,23 @@ test("when-asked: a rule fires for the message that asks, and a steering message
 	await pi.ask("run the tests again", "I ran it.");
 	assert.equal(pi.corrections, 1);
 });
+
+test("an edit in the same batch as the command ends the evidence", async () => {
+	const at = home();
+	const folder = join(at.agentDir, "pi-rulebook", "rules");
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(
+		join(folder, "touch.md"),
+		"---\ndescription: Test before touching.\non: command\ncondition: touch\\b\nunless-ran: true\\b\naction: block\n---\nTest first.\n",
+	);
+	const pi = await open(at, { load: [RULEBOOK] });
+	const proof = fauxToolCall("bash", { command: "true" });
+	const batch = [fauxToolCall("write", { path: "a.txt", content: "x" }), RUN];
+	// one answer with two calls
+	await pi.say(proof, batch as unknown as typeof RUN);
+	assert.equal(existsSync(join(at.cwd, "a.txt")), true);
+	assert.equal(existsSync(join(at.cwd, MARK)), false);
+	assert.match(results(pi), /It did not run/);
+	await pi.say(proof, RUN);
+	assert.equal(existsSync(join(at.cwd, MARK)), true);
+});

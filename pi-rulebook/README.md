@@ -80,6 +80,8 @@ Use at your own risk. Provided "AS IS", without warranties; see sections 7 and 8
 
 The automated checks run on pi 1.8.0, alone and beside pi-keeper 0.3.0 and 0.2.4. No other package is needed.
 
+Once a rule's correction is in the context, pi's idle cache warmer stops without saying so ([pi#10956](https://github.com/earendil-works/pi/issues/10956)). The [ways around it](https://github.com/DanielBlei/pi-packages/tree/main/pi-subagents-cache-warm#when-pis-warmer-stops-silently) are in pi-subagents-cache-warm's README.
+
 ## More
 
 [Guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md) (every field, setting and file, and what to do when a rule misbehaves) · [Decisions](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/adr/README.md) (the exact rules, and how to change them) · [Changelog](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/CHANGELOG.md)

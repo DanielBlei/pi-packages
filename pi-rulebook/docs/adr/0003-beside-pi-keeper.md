@@ -1,6 +1,6 @@
 # 0003. One engine: pi-keeper, subagents and files
 
-- **Status:** accepted, 0.1.0
+- **Status:** accepted, 0.1.0; amended 0.1.1 (FILE-2)
 - **Rules:** OWN, CHILD, FILE, LOCK
 - **Context:** pi-keeper 0.3 still has a rulebook of its own. Two active engines
   send two corrections; none sends none. pi can load the two packages in either
@@ -23,7 +23,7 @@ synchronous event and stores nothing, so there is no state to go stale.
 | **CHILD-2** | A foreground child: print mode, no UI, and a main session registered in this process. Print mode alone is `pi -p`, which is policed. |
 | **CHILD-3** | A main session registers itself at `session_start` and leaves at `session_shutdown`, even when OWN-4 keeps it off. A session that a host disposed without that event counts no longer. Two main sessions in one process both keep their rules. |
 | **FILE-1** | Config is `<agent dir>/pi-rulebook.json`. State is in `<agent dir>/pi-rulebook/` (0700, files 0600). |
-| **FILE-2** | Rules are read from four folders. For one name the first wins, also when it is off or cannot be loaded: `<agent dir>/pi-rulebook/rules/`, `<agent dir>/pi-keeper/rules/`, `<project>/.pi/rulebook/`, `<project>/.pi/rules/`. |
+| **FILE-2** | Rules are read from four folders. For one name the first wins, also when it is off or cannot be loaded, and a user's file also when it cannot be read; a project file that is not reviewed, or cannot be read, switches no other rule off. The folders: `<agent dir>/pi-rulebook/rules/`, `<agent dir>/pi-keeper/rules/`, `<project>/.pi/rulebook/`, `<project>/.pi/rules/`. |
 | **FILE-3** | New rules go to the pi-rulebook folders. Other packages put every file of `.pi/rules/` into the prompt. `/new-rule` and `/rules` name the agent folder in use, not the default one. |
 | **FILE-4** | pi-keeper's config, trust store, statistics and seed marker are never written. A rule file in an old folder changes only when the user edits that rule. |
 | **FILE-5** | pi-keeper's judge settings and statistics are copied once, in the first main session that runs the rules. Nothing is overwritten, a broken source is skipped, and the marker is written last. What was skipped is told once, in the first session with a UI. It works on a disk without hard links. |

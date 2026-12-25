@@ -56,7 +56,8 @@ that you did not run it.
   not touch the docs." still fires.
 - `unless-ran` — a command that proves the claim. The rule stays quiet when such
   a command succeeded after the last edit (an `edit` or `write`, a bash redirect
-  to a file, `sed -i`, a subagent call), even in an earlier prompt. A command over
+  to a file, `sed -i`, a subagent call), even in an earlier prompt. A redirect into
+  temp (`/tmp`, `$TMPDIR`) outside the project is no edit. A command over
   4 000 characters never counts. It must start its command and
   decide the line's exit code: `npm test | tail`, `npm test || true` and
   `npm test; echo done` do not count. Such a rule fires at most once per prompt.
@@ -115,7 +116,7 @@ Do not commit yet. Say what is ready and ask.
 ```
 
 - **`condition` matches from the start of a command,** each one in the line: after `&&`, in
-  a pipe, in `$(…)`, in `bash -c`. `sudo`, `rtk`, `timeout` and git's own options (`git -C
+  a pipe, in `$(…)`, in `bash -c`, in a here-string a shell reads. `sudo`, `rtk`, `timeout` and git's own options (`git -C
   dir commit`) do not hide it. Text that only mentions the command, in quotes or in a
   heredoc, does not count.
 - **`except`** is tested on that command, without arguments of several words such as a
@@ -124,7 +125,9 @@ Do not commit yet. Say what is ready and ask.
   need many exceptions, write two files: one with `on: reply`, one with `on: command`.
 - **`action: block`** stops the command before it runs. The model reads the body as the
   reason, and every retry is stopped too, until you ask or the `unless-ran` command has
-  succeeded. Without either, the rule is a ban.
+  succeeded. Without either, the rule is a ban. An edit earlier in the same line, or by another
+  call of the same batch, comes after that success: `echo x >> a.ts && git commit` is stopped,
+  `git commit > log` is not.
 - **`action: correct`** lets it run and corrects the model after it.
 
 `block` is a guardrail, not security: a script that commits, an alias or a subagent is not

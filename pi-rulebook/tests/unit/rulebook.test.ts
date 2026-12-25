@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,6 +15,7 @@ import {
 	correctionText,
 	firedFromBranch,
 	firedInContext,
+	findCommandMatches,
 	loadRulebook,
 	findRuleMatches,
 	matchRules,
@@ -634,4 +635,36 @@ test("a command that ran is corrected in words about the command, next to a sent
 		{ rule: parsed, sentence: "xy" },
 	]);
 	assert.match(both, /a command you ran[\s\S]*Your command: "sed -i x"[\s\S]*your last message[\s\S]*Your sentence: "xy"/);
+});
+
+// FILE-2
+test("discovery: a user file that cannot be read still shadows; a project file that is unreviewed or unreadable does not", (t) => {
+	const sb = sandbox();
+	t.after(sb.cleanup);
+	const project = join(sb.cwd, ".pi", "rulebook");
+	const older = join(sb.cwd, ".pi", "rules");
+	const user = join(sb.agentDir, "pi-rulebook", "rules");
+	for (const dir of [project, older, user]) mkdirSync(dir, { recursive: true });
+	const rule = "---\ndescription: d\ncondition: zebra\n---\nbody\n";
+	for (const name of ["big", "unreviewed", "dangling"]) writeFileSync(join(older, `${name}.md`), rule);
+	writeFileSync(join(user, "big.md"), "x".repeat(300 * 1024));
+	writeFileSync(join(project, "big.md"), rule);
+	writeFileSync(join(project, "unreviewed.md"), `${rule}changed\n`);
+	symlinkSync(join(sb.cwd, "nowhere"), join(project, "dangling.md"));
+	const book = loadRulebook({
+		cwd: sb.cwd,
+		agentDir: sb.agentDir,
+		trustedHash: (file) => (file.startsWith(older) ? sha256(rule) : undefined),
+	});
+	assert.deepEqual(book.rules.map((one) => one.file).sort(), [join(older, "dangling.md"), join(older, "unreviewed.md")]);
+	assert.ok(book.problems.some(({ file }) => file === join(user, "big.md")));
+});
+
+// RB-36, RB-29
+test("a command condition is tried only at the start of a command, so a long one does not cost the rule", () => {
+	const rule = parseRuleFile("/r/push.md", "user", "---\ndescription: d\non: command\ncondition: (?i)\\w+ PUSH\\b\n---\nsticky\n");
+	assert.ok(!("problem" in rule));
+	const [match] = findCommandMatches([rule], `echo ${"a".repeat(60_000)}; git push`);
+	assert.equal(match?.sentence, "git push");
+	assert.equal(findCommandMatches([rule], "git push")[0]?.sentence, "git push", "again, from the start");
 });

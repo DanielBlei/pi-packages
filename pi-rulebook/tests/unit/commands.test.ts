@@ -53,6 +53,12 @@ const RUNS = [
 	"(( $(git commit -m x) ))",
 	"cat <<EOF\n$(git commit -m x)\nEOF",
 	"cat <<EOF\nit's \"`git commit -m x`\nEOF",
+	'bash -ce "git commit -m x"',
+	'bash -cx "git commit -m x"',
+	"bash -c -- 'git commit -m x'",
+	"sh -e -c -x 'git commit -m x'",
+	'bash <<< "git commit -m x"',
+	"sudo sh -e <<<'git commit -m x'",
 ];
 const MENTIONS = [
 	"echo git commit",
@@ -72,6 +78,11 @@ const MENTIONS = [
 	"git status",
 	"git commit-graph write",
 	"pi -p 'No git write command: no git commit or push'",
+	'cat <<< "git commit -m x"',
+	'grep commit <<< "git commit -m x"',
+	'bash run.sh <<< "git commit -m x"',
+	"bash -cx 'echo git commit'",
+	'bash <<< "echo git commit"',
 	"",
 ];
 

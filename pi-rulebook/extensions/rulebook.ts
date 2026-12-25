@@ -1,30 +1,23 @@
 /**
- * The rulebook: behaviour rules that fire only when the model goes off-script.
+ * The rulebook (docs/adr/0002-rules-and-evidence.md): behaviour rules that fire only when the model goes off-script.
  *
- * A rule lives in a Markdown file with a small frontmatter block: a one-line
- * `description`, one regex `condition`, and a body that is the correction. The
- * body never enters the prompt, so a rule costs no context until it matches the
- * model's finished answer (`turn_end` in keeper/session-events.ts). This is the point of the
- * module: the contract and the mode prompts are paid for on every request and
- * dilute as they grow; a rule is paid for once, on the turn it catches.
+ * A rule is one Markdown file: a frontmatter block with a `description` and a regex `condition`, and a body that is
+ * the correction. The body is not in the prompt, so a rule costs no context until it matches what the model says or
+ * runs. This module parses and loads rule files, matches them, renders the correction or the reason of a block, and
+ * reads fire records back from the branch; engine.ts decides when.
  *
- * The rule file shape (description + condition + body), once-per-session by
- * rule name, and skipping an uncompilable pattern with a warning are ideas from
- * oh-my-pi's rulebook (https://github.com/can1357/oh-my-pi, MIT); no code was
- * taken. This module is the warn path only: match the finished text,
- * deliver ONE hidden correction, record the fire, never interrupt the stream
- * and never touch a tool call.
+ * The rule file shape (description + condition + body), once-per-session by rule name, and skipping an uncompilable
+ * pattern with a warning are ideas from oh-my-pi's rulebook (https://github.com/can1357/oh-my-pi, MIT); no code was
+ * taken.
  *
- * Deliberately free of pi types and of pi imports (like project-rules/), so
- * every rule in it is unit-tested with plain strings and temp dirs. That is also
- * why the frontmatter is split by hand instead of with pi's YAML parser: v1
- * accepts one flat `key: value` per line and one condition per rule.
+ * Free of pi types and pi imports, so every rule is unit-tested with plain strings and temp dirs. That is also why
+ * the frontmatter is split by hand: one flat `key: value` per line and one condition per rule.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { mentionIn } from "./asked.ts";
-import { commandsIn } from "./commands.ts";
+import { atStart, type Command, commandsIn } from "./commands.ts";
 import { provesClaim } from "./evidence.ts";
 import { disowned } from "./take-back.ts";
 import { TOO_SLOW, withDeadline } from "./deadline.ts";
@@ -80,7 +73,7 @@ export const RULE_BODY_CAP = 1_200;
  */
 export const RULE_TEXT_CAP = 4_000;
 
-/** How many fires in one run may ask for a continuation (see session-events.ts, turn_end). */
+/** How many fires in one run may ask for a continuation (see engine.ts, turn_end). */
 export const RULES_PER_RUN_CAP = 2;
 
 /** What a rule reads (RB-28): the finished reply, or the shell commands the model runs. */
@@ -434,6 +427,8 @@ export function loadRulebook({ cwd, agentDir, trustedHash }: LoadRulebookInput):
 			text = readRuleText(file);
 		} catch (error) {
 			problems.push({ file, problem: `could not be read (${error instanceof Error ? error.message : String(error)})` });
+			// FILE-2: the user's own rule still shadows. A project file that was never read, so never reviewed, does not
+			if (kind === "user") seen.add(basename(file).replace(RULE_FILE, ""));
 			return;
 		}
 		if (kind === "project") {
@@ -512,15 +507,19 @@ export function ruleSentence(rule: RulebookRule, text: string, corrected = false
  * `echo git commit` runs no commit; `except` is tested on the command it stands in.
  */
 export function ruleCommand(rule: Pick<RulebookRule, "pattern" | "except">, line: string): string | undefined {
-	return commandsIn(line).find(({ text, outline }) => rule.pattern.exec(text)?.index === 0 && rule.except?.test(outline) !== true)?.text;
+	return commandsIn(line).find((command) => isAct(rule, command))?.text;
 }
+
+/** Whether this command is one the rule is about. */
+export const isAct = (rule: Pick<RulebookRule, "pattern" | "except">, { text, outline }: Command): boolean =>
+	atStart(rule.pattern, text) && rule.except?.test(outline) !== true;
 
 /** `npm test && git commit`: the line ran what `evidence` names before the command the rule is about (RB-38). */
 export function provenInLine(rule: Pick<RulebookRule, "pattern" | "except">, line: string, evidence: RegExp): boolean {
 	if (!provesClaim(line, evidence)) return false;
 	const act = ruleCommand(rule, line);
 	const commands = commandsIn(line).map(({ text }) => text);
-	const proof = commands.findIndex((text) => evidence.exec(text)?.index === 0);
+	const proof = commands.findIndex((text) => atStart(evidence, text));
 	return act !== undefined && proof !== -1 && proof < commands.indexOf(act);
 }
 

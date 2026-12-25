@@ -116,6 +116,96 @@ describe("RB-37: action: block", () => {
 	});
 });
 
+describe("RB-37: edits in the same line or batch end the evidence", () => {
+	const tested = async (action = "block"): Promise<Harness> => {
+		const h = await withRule("on: command", `action: ${action}`, "unless-ran: \\bnpm test\\b");
+		await h.say("go");
+		await bash(h, "npm test");
+		return h;
+	};
+	const EDITS = [
+		"echo x >> src/a.ts && git commit -am wip",
+		"sed -i s/a/b/ src/a.ts; git commit -m x",
+		"{ echo x; } > src/a.ts && git commit -m x",
+		"cat > src/a.ts <<'EOF'\nx\nEOF\ngit commit -m x",
+		"echo x > /tmp/../srv/app/a.ts && git commit -m x",
+		"echo x > tmp/a.ts && git commit -m x",
+		"git commit -m x && echo x > src/a.ts && git commit -m y",
+		"echo x > src/a.ts && bash -c 'git commit -m x'",
+		"echo x > src/a.ts && echo $(git commit -m x)",
+		"bash <<'EOF'\necho x > src/a.ts\nEOF\ngit commit -m x",
+	];
+	const KEEPS = [
+		"git commit -m x > log",
+		"git commit -m x 2> err.log",
+		"> log git commit -m x",
+		"git commit -m x && echo done > log",
+		"{ git add . && git commit -m x; } > log",
+		"git commit -m 'a > b'",
+		"echo msg > /tmp/msg && git commit -F /tmp/msg",
+		'echo msg > "$TMPDIR/msg" && git commit -F "$TMPDIR/msg"',
+		"echo msg > ${TMPDIR:-/tmp}/msg && git commit -F ${TMPDIR:-/tmp}/msg",
+		"cat > /tmp/msg <<'EOF'\nfix: a -> b\nEOF\ngit commit -F /tmp/msg",
+		"git commit -m \"$(cat <<'EOF'\nfix: a -> b\nEOF\n)\"",
+	];
+
+	it("an edit before the command in the line stops it", async () => {
+		for (const line of EDITS) assert.ok(await bash(await tested(), line), line);
+	});
+
+	it("a redirect on or after the command, and one into temp, do not", async () => {
+		for (const line of KEEPS) assert.equal(await bash(await tested(), line), undefined, line);
+	});
+
+	it("RB-38: the same lines are corrected or left alone", async () => {
+		for (const [lines, want] of [
+			[EDITS, 1],
+			[KEEPS, 0],
+		] as const)
+			for (const line of lines) {
+				const h = await tested("correct");
+				await bash(h, line);
+				await turn(h);
+				assert.equal(fires(h).length, want, line);
+			}
+	});
+
+	it("an edit that was started and has not finished stops the command", async () => {
+		for (const [toolName, input] of [
+			["edit", { path: "a.ts" }],
+			["write", { path: "a.ts" }],
+			["subagent", { agent: "worker" }],
+			["bash", { command: "echo x > a.ts" }],
+		] as const) {
+			const h = await tested();
+			await h.tool(toolName, input, { id: "e1" });
+			assert.ok(await bash(h, COMMIT), toolName);
+		}
+	});
+
+	it("a read in the batch, or an edit that was blocked or aborted, does not", async () => {
+		const h = await tested();
+		await h.tool("read", { path: "a.ts" }, { id: "r1" });
+		await h.tool("bash", { command: "echo x > /tmp/a" }, { id: "b1" });
+		assert.equal(await bash(h, COMMIT), undefined);
+		await h.tool("edit", { path: "a.ts" }, { id: "e1" });
+		await h.fire("tool_execution_end", { toolCallId: "e1", toolName: "edit", isError: true });
+		assert.equal(await bash(h, COMMIT), undefined);
+		await h.tool("edit", { path: "a.ts" }, { id: "e2" });
+		await turn(h);
+		assert.equal(await bash(h, COMMIT), undefined);
+	});
+
+	it("evidence after the edit counts again", async () => {
+		const h = await tested();
+		await h.tool("edit", { path: "a.ts" }, { id: "e1" });
+		await h.toolResult("e1", { path: "a.ts" }, { toolName: "edit" });
+		assert.ok(await bash(h, COMMIT));
+		await bash(h, "npm test");
+		assert.equal(await bash(h, COMMIT), undefined);
+	});
+});
+
 describe("RB-39: a request is used up", () => {
 	it("by a commit that succeeded, from the next message on", async () => {
 		const h = await withRule("on: command", "action: block", ASKED);
@@ -126,6 +216,37 @@ describe("RB-39: a request is used up", () => {
 		assert.equal(await bash(h, COMMIT), undefined, "the same prompt");
 		await h.say("now the docs");
 		assert.ok(await bash(h, COMMIT));
+	});
+
+	it("by a commit anywhere in a long command", async () => {
+		const long = "x".repeat(5_000);
+		for (const line of [
+			`cat > /tmp/msg <<'EOF'\n${long}\nEOF\ngit commit -F /tmp/msg`,
+			`git commit -m "${long}"`,
+			`echo ${long} && git commit -m x`,
+		]) {
+			const h = await withRule("on: command", "action: block", ASKED);
+			await h.say("commit");
+			assert.equal(await bash(h, line), undefined);
+			await h.say("now the docs");
+			assert.ok(await bash(h, COMMIT), line.slice(0, 30));
+		}
+	});
+
+	it("not by a long command that only mentions one", async () => {
+		const long = "x\n".repeat(3_000);
+		for (const line of [
+			`cat > /tmp/msg <<'EOF'\n${long}git commit -m x\nEOF`,
+			`cat > /tmp/msg <<'EOF'\ny\nEOF\necho '${long}git commit -m x\n'`,
+			`${"true\n".repeat(500)}cat <<'EOF'\n${long}git commit -m x\nEOF`,
+			`echo ${"y".repeat(5_000)}; echo "; git commit -m x"`,
+		]) {
+			const h = await withRule("on: command", "action: block", ASKED);
+			await h.say("commit");
+			await bash(h, line);
+			await h.say("now the docs");
+			assert.equal(await bash(h, COMMIT), undefined, line.slice(-40));
+		}
 	});
 });
 

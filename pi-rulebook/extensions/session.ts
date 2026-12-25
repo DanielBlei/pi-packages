@@ -17,6 +17,8 @@ export interface Session {
 	turnBlocked: Set<string>;
 	/** Commands of this turn that ran and broke a rule: corrected when the turn ends (RB-38). */
 	due: RuleMatch[];
+	/** Calls of this turn that edit and have not finished, by id (RB-37). */
+	editing: Set<string>;
 	/** Fires of this run waiting for their outcome (RB-6): settled at `agent_settled`. */
 	pending: Array<{
 		rule: string;
@@ -55,6 +57,7 @@ export const createSession = (): Session => ({
 	runBlocked: new Set(),
 	turnBlocked: new Set(),
 	due: [],
+	editing: new Set(),
 	pending: [],
 	reviewKey: undefined,
 	ignoredKey: undefined,
@@ -75,6 +78,7 @@ export function restoreSession(session: Session, branch: Parameters<typeof fired
 	session.runBlocked.clear();
 	session.turnBlocked.clear();
 	session.due = [];
+	session.editing.clear();
 	session.pending = [];
 	session.runFires = 0;
 	session.reviewKey = undefined;
