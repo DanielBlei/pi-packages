@@ -22,9 +22,11 @@ for (const [i, pack] of packs.entries()) {
 	const paths = new Set(pack.files.map((f) => f.path));
 	const manifest = JSON.parse(readFileSync(join(workspaces[i], "package.json"), "utf8"));
 	const entries = (manifest.pi?.extensions ?? []).map((e) => normalize(e));
+	const exported = Object.values(manifest.exports ?? {}).map((e) => normalize(e));
 	const problems = [
 		...REQUIRED.filter((p) => !paths.has(p)).map((p) => `missing ${p}`),
 		...entries.filter((p) => !paths.has(p)).map((p) => `missing pi extension entry ${p}`),
+		...exported.filter((p) => !paths.has(p)).map((p) => `missing export ${p}`),
 		...[...paths].filter((p) => FORBIDDEN.some((re) => re.test(p))).map((p) => `ships ${p}`),
 	];
 	if (problems.length > 0) {

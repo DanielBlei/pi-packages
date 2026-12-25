@@ -28,7 +28,7 @@ Issues and patches for the packages above are welcome; this repo only holds my o
 
 ```bash
 make install   # dev dependencies only (npm ci), not a pi install
-make check     # typecheck + tests for every package
+make check     # typecheck, lint, format, tests and package contents
 ```
 
 ## Acknowledgements

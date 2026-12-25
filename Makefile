@@ -3,7 +3,8 @@
 # One npm workspace per published package. The root is private and never
 # published: it exists for one lockfile, one `npm ci`, and `npm publish -w`.
 
-PI    := pi-subagents-cache-warm pi-keeper pi-session-topic pi-shell-highlight pi-rulebook
+# every package in the root package.json, so a new one is never left out
+PI    := $(shell node -p 'require("./package.json").workspaces.join(" ")')
 TSC   := $(CURDIR)/node_modules/.bin/tsc
 
 .DEFAULT_GOAL := help
@@ -23,7 +24,7 @@ install: ## npm ci from the root (workspaces hoist into ./node_modules)
 ##@ Validation
 
 .PHONY: check
-check: typecheck lint test compat ## Everything that runs offline
+check: typecheck lint test compat pack-check ## Everything that runs offline
 	@echo "check: ok"
 
 .PHONY: test
@@ -53,7 +54,7 @@ pack-dry: ## Show what each package would publish (no tarball written)
 	@for pkg in $(PI); do npm pack --dry-run --workspace $$pkg; done
 
 .PHONY: pack-check
-pack-check: ## Fail if a tarball misses LICENSE, NOTICE, README, CHANGELOG or an entry point, or ships tests, scripts or docs
+pack-check: ## Fail if a tarball misses LICENSE, NOTICE, README, CHANGELOG an entry point or an export, or ships tests, scripts or docs
 	@node scripts/check-pack.mjs $(PI)
 
 .PHONY: pack
