@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Command names, options and assignment targets are colored under pi's `dark` and `light` themes, and any
+  other theme that gives plain text a color of its own.
+- A `<<` with no terminator line is shown as shell, so the commands after `echo "<<X"`, `# <<X` or `$((1<<X))`
+  no longer look like a string, a comment or another language.
+- A heredoc delimiter such as `END.txt` or `EOF-1` is read in full, so the lines after the terminator are
+  shell again.
+- After `sudo -n`, `sudo -E`, `env -i`, `time -p` and the like, the command is colored, not its argument.
+  `xargs -I {}` keeps its command too.
+- A heredoc that mentions `constructor` or `__proto__` no longer throws.
+- A very long heredoc line no longer stalls the language guess.
+
 ## 0.1.1 - 2026-12-09
 
 ### Fixed

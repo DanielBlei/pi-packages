@@ -2,12 +2,23 @@
  * Tests for the command highlighter: the text invariant, command positions, and
  * heredoc languages. Run: npm test
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
-import { initTheme } from "@earendil-works/pi-coding-agent";
-import { MAX_HIGHLIGHT_LINES, guessHeredocLanguage, heredocLanguage, highlightCommand, markAssignments, markCommandNames, type CommandStyle } from "../highlight.ts";
+import { highlightCode, initTheme } from "@earendil-works/pi-coding-agent";
+import { MAX_HIGHLIGHT_LINES, guessHeredocLanguage, heredocLanguage, highlightCommand, markAssignments, markCommandNames, onDefaultText, type CommandStyle } from "../highlight.ts";
 
 initTheme();
+
+/** Every test runs under each built-in theme: `dark` and `light` give plain text a color of its own. */
+const THEMES = [undefined, "dark", "light"] as const;
+const test = (name: string, body: () => void): void => {
+	nodeTest(name, () => {
+		for (const theme of THEMES) {
+			initTheme(theme);
+			body();
+		}
+	});
+};
 
 /** Marks what we colored (`⟦c⟧` command, `⟦v⟧` variable, `⟦p⟧` plain) and drops pi's own colors. */
 const style: CommandStyle = { command: (text) => `⟦c⟧${text}⟦/⟧`, plain: (text) => `⟦p⟧${text}⟦/⟧`, variable: (text) => `⟦v⟧${text}⟦/⟧` };
@@ -299,4 +310,163 @@ test("<<- with a plain command still strips tabs and closes on its terminator", 
 	assert.equal(shown.length, 3);
 	assert.equal(stripAll(shown[1] ?? ""), "\tx");
 	assert.equal(shown[2], "⟦p⟧\tEOF⟦/⟧", "the indented terminator is emitted as written, in the plain style");
+});
+
+test("H1: plain text in the theme's text color is still marked, and keeps that color around our spans", () => {
+	const ansi: CommandStyle = { command: (text) => `\x1b[38;5;1m${text}\x1b[39m`, plain: (text) => text };
+	const shown = highlightCommand("sudo git status -s | grep x", "bash", ansi)[0] ?? "";
+	assert.equal(shown.replace(/\x1b\[[0-9;]*m/g, ""), "sudo git status -s | grep x");
+	for (const word of ["sudo", "git", "grep"]) assert.ok(shown.includes(`\x1b[38;5;1m${word}`), word);
+	// after a span the text goes back to this theme's text color, and the line ends reset
+	const probe = highlightCode("x", "bash")[0] ?? "";
+	const textColor = probe.slice(0, probe.indexOf("x"));
+	assert.ok(shown.includes(`git${textColor} status`), JSON.stringify(shown));
+	assert.ok(shown.endsWith("\x1b[39m"));
+	assert.match(marked("python3 - <<PY\nrows = [1]\nPY"), /⟦v⟧rows⟦\/⟧/);
+});
+
+test("H1: the default-text prefix is swapped only when there is one to swap", () => {
+	const mark = (line: string): string => markCommandNames(line, style);
+	const text = "\x1b[38;2;1;2;3m";
+	assert.equal(onDefaultText(`${text}git log\x1b[39m`, text, mark), `${text}⟦c⟧git⟦/⟧ log${text}\x1b[39m`);
+	assert.equal(onDefaultText("\x1b[39mgit log\x1b[39m", "\x1b[39m", mark), "\x1b[39m⟦c⟧git⟦/⟧ log\x1b[39m");
+	assert.equal(onDefaultText("git log", "", mark), "⟦c⟧git⟦/⟧ log");
+});
+
+test("H1: text that carries its own escape sequences is passed through byte for byte", () => {
+	const source = "printf '\x1b[39m' && git log \x1b[39m";
+	const identity: CommandStyle = { command: (text) => text, plain: (text) => text };
+	assert.equal(highlightCommand(source, "bash", identity).join("\n").split("\x1b[39m").join(""), highlightCode(source, "bash").join("\n").split("\x1b[39m").join(""));
+});
+
+test("H2: a heredoc opener with no terminator line is shell, so the lines after it keep their command names", () => {
+	const disguises = [
+		"echo \"<<XML\"\n: '<!--'\nrm -rf work\n: '-->'",
+		"# usage: <<HTML\nrm -rf work",
+		'echo "$((1<<PY))"\nrm -rf work',
+		"echo $((1<<PY))\nrm -rf work",
+		"((x = 1<<PY))\nrm -rf work",
+		"let x=1<<PY\nrm -rf work",
+		"x=$((1<<2))\nrm -rf work",
+		"cat <<EOF\nrm -rf work",
+	];
+	for (const text of disguises) {
+		assert.match(marked(text), /^⟦c⟧rm⟦\/⟧ -rf work$/m, JSON.stringify(text));
+		assert.equal(textOf(text), text);
+		assert.equal((marked(text).match(/⟦p⟧/g) ?? []).length, 0, JSON.stringify(text));
+	}
+	// not colored as a string either: the line looks as it does on its own
+	const alone = lines("rm -rf work")[0];
+	for (const text of disguises) assert.ok(lines(text).includes(alone ?? ""), JSON.stringify(text));
+});
+
+test("H2: a delimiter is read up to whitespace or an operator, quotes removed", () => {
+	const openers: Array<[string, string]> = [
+		["cat <<END.txt", "END.txt"],
+		["cat <<EOF-1", "EOF-1"],
+		["cat <<'A B'", "A B"],
+		['cat <<E"O"F', "EOF"],
+		["cat <<\\EOF", "EOF"],
+		["(cat <<EOF)", "EOF"],
+		["cat <<EOF>out", "EOF"],
+		["cat <<EOF|wc", "EOF"],
+		["x=$((1<<2)); cat <<EOF", "EOF"],
+	];
+	for (const [opener, delimiter] of openers) {
+		const text = `${opener}\nhi\n${delimiter}\nrm -rf work`;
+		const shown = marked(text).split("\n");
+		assert.equal(shown[2], `⟦p⟧${delimiter}⟦/⟧`, opener);
+		assert.equal(shown[3], "⟦c⟧rm⟦/⟧ -rf work", opener);
+		assert.equal(textOf(text), text, opener);
+	}
+});
+
+test("H2: many openers with no terminator stay fast", () => {
+	const text = Array.from({ length: 20000 }, (_, i) => `echo $((1<<N${i}))`).join("\n");
+	const start = performance.now();
+	assert.equal(lines(text).length, 20000);
+	assert.ok(performance.now() - start < 2000);
+});
+
+test("H3: each prefix skips the values of its own options, and only those", () => {
+	const commands = [
+		"sudo -n rm x",
+		"sudo -E rm x",
+		"sudo -S rm x",
+		"sudo -i rm x",
+		"sudo -k rm x",
+		"sudo -u root rm x",
+		"sudo -nu root rm x",
+		"sudo -uroot rm x",
+		"sudo --user root rm x",
+		"sudo --user=root rm x",
+		"sudo -g wheel -p secret -C 3 -D dir rm x",
+		"doas -n rm x",
+		"doas -u root rm x",
+		"env -i rm x",
+		"env - rm x",
+		"env -u NAME rm x",
+		"env -C dir rm x",
+		"time -p rm x",
+		"time -o out rm x",
+		"nice -n 5 rm x",
+		"nice -5 rm x",
+		"ionice -c 3 -n 7 rm x",
+		"ionice -t rm x",
+		"stdbuf -oL rm x",
+		"stdbuf -o L rm x",
+		"xargs -0 rm x",
+		"xargs -r -n 1 rm x",
+		"xargs -I{} rm x",
+		"xargs -I {} -P 4 rm x",
+		"xargs -i -t rm x",
+		"watch -n 5 rm x",
+		"watch -d -t rm x",
+		"exec -c rm x",
+		"exec -a name rm x",
+		"command -p rm x",
+		"nohup rm x",
+		"unbuffer -p rm x",
+		"rtk -v rm x",
+	];
+	for (const command of commands) {
+		const shown = rich(command);
+		assert.match(shown, /⟦c⟧rm⟦\/⟧ x$/, command);
+		assert.equal((shown.match(/⟦c⟧/g) ?? []).length, 1, `${command}: ${shown}`);
+	}
+	assert.match(rich("env -i bash run.sh"), /⟦c⟧bash⟦\/⟧ run\.sh$/);
+});
+
+test("H5: a heredoc that names an Object.prototype key is read like any other word", () => {
+	for (const word of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+		for (const text of [`grep ${word} <<EOF\nx\nEOF`, `cat <<${word}\nx\n${word}`, `cat <<EOF\n#!/usr/bin/${word}\nEOF`]) {
+			assert.equal(textOf(text), text, text);
+		}
+		assert.equal(heredocLanguage(word, `cat <<${word}`), undefined, word);
+		assert.equal(guessHeredocLanguage([`#!/usr/bin/env ${word}`]), undefined, word);
+	}
+});
+
+test("H6: a very long body line does not stall the language guess", () => {
+	const long = [`select ${" ".repeat(100_000)}x`, `import ${"a ".repeat(100_000)}`, `export ${" ".repeat(100_000)}x`];
+	const start = performance.now();
+	for (const line of long) guessHeredocLanguage([line]);
+	assert.equal(textOf(`cat <<EOF\n${long[0]}\nEOF`), `cat <<EOF\n${long[0]}\nEOF`);
+	assert.ok(performance.now() - start < 2000);
+	// a long one-line JSON body is still JSON
+	assert.equal(guessHeredocLanguage([`{"a": "${"x".repeat(2000)}"}`]), "json");
+});
+
+test("seeded mixes of shell pieces never change the visible text", () => {
+	const pieces = ["git", "sudo", "-u", "root", "rm", " ", " ", "\n", '"', "'", "$(", ")", "((", "<<", "<<-", "<<<", "EOF", "PY", "\n", "|", "&&", ";", "#", "\\", "{}", "=", "rows", "é", "\t", "`", "<", ">", "\uE000"];
+	let seed = 7;
+	const next = (): number => (seed = (seed * 48271) % 2147483647);
+	for (let i = 0; i < 300; i++) {
+		const text = Array.from({ length: 1 + (next() % 30) }, () => pieces[next() % pieces.length]).join("");
+		assert.equal(textOf(text), text, JSON.stringify(text));
+	}
+});
+
+test("a command that holds our own marker character still shows it", () => {
+	for (const text of ["echo \uE000 && rm -rf w", "echo '<<X\uE000'\nrm -rf w", "cat <<\uE000X\nhi"]) assert.equal(textOf(text), text, JSON.stringify(text));
 });

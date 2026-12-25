@@ -17,8 +17,8 @@
  *   names colored, so `cat <<EOF` with `go build` inside reads like the rest.
  *
  * It never changes the visible characters: one line in, one line out, with ANSI codes
- * inserted around words that carried none. The tests compare the stripped output with
- * the input for every fixture.
+ * inserted around words that carried none, or only the theme's default text color. The
+ * tests compare the stripped output with the input for every fixture.
  *
  * Nothing here reads the disk. The work runs synchronously on pi's UI thread (about
  * 30 ms for 2000 lines), so each shell run and each heredoc body is capped at
@@ -197,39 +197,41 @@ const PREFIXES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Options of a prefix command that take the next word as their value, so the
- * command is not the word right after them (`sudo -u root git …`).
+ * Per prefix command, the options that take the next word as their value, so the command
+ * is not the word right after them (`sudo -u root git …`). From each man page; the same
+ * letter is a plain flag elsewhere (`sudo -n`, `env -i`, `time -p`). A prefix that is not
+ * listed has no such option.
  */
-const OPTION_TAKES_VALUE: ReadonlySet<string> = new Set([
-	"-u",
-	"-g",
-	"-p",
-	"-C",
-	"-h",
-	"-r",
-	"-t",
-	"-U",
-	"-D",
-	"-R",
-	"-T",
-	"-S",
-	"-n",
-	"-I",
-	"-i",
-	"-a",
-	"-d",
-	"-E",
-	"-s",
-	"-L",
-	"-P",
-	"-J",
-	"-Z",
-	"-o",
-	"-c",
-	"-f",
-	"-k",
-	"-e",
+const VALUE_OPTIONS: ReadonlyMap<string, { short: string; long: readonly string[] }> = new Map([
+	[
+		"sudo",
+		{
+			short: "CDghpRrtTUu",
+			long: ["--close-from", "--chdir", "--group", "--host", "--prompt", "--chroot", "--role", "--type", "--command-timeout", "--other-user", "--user"],
+		},
+	],
+	["doas", { short: "aCu", long: [] }],
+	["env", { short: "aCSu", long: ["--argv0", "--chdir", "--split-string", "--unset"] }],
+	["xargs", { short: "adEILnPs", long: ["--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var"] }],
+	["time", { short: "fo", long: ["--format", "--output"] }],
+	["nice", { short: "n", long: ["--adjustment"] }],
+	["ionice", { short: "cnpPu", long: ["--class", "--classdata", "--pid", "--pgid", "--uid"] }],
+	["stdbuf", { short: "ioe", long: ["--input", "--output", "--error"] }],
+	["watch", { short: "nqs", long: ["--interval", "--equexit", "--shotsdir"] }],
+	["exec", { short: "a", long: [] }],
 ]);
+
+/** True when this option of `prefix` is followed by its value. A value attached to it (`-uroot`) is not. */
+function takesNextWord(prefix: string, option: string): boolean {
+	const values = VALUE_OPTIONS.get(prefix);
+	if (values === undefined) return false;
+	if (option.startsWith("--")) return values.long.includes(option);
+	// in a cluster (`-nu root`) the first letter that takes a value takes the rest of the word
+	for (let i = 1; i < option.length; i++) {
+		if (values.short.includes(option[i] ?? "")) return i === option.length - 1;
+	}
+	return false;
+}
 
 /** Shell words that open or close a compound command: they do not take the command slot. */
 const RESERVED: ReadonlySet<string> = new Set([
@@ -254,10 +256,17 @@ const RESERVED: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * `<<DELIM`, `<<-DELIM`, `<<'DELIM'`, `<<"DELIM"`, `<<\DELIM`. Never `<<<` (a here-string):
- * `(?<!<)` rejects a `<<` that follows another `<`, and `(?!<)` rejects a third `<`.
+ * `<<` or `<<-` and the delimiter word, read as far as whitespace or a shell operator
+ * (`END.txt`, `'A B'`, `E"O"F`). Never `<<<` (a here-string): `(?<!<)` rejects a `<<` that
+ * follows another `<`, and `(?!<)` rejects a third `<`.
  */
-const HEREDOC_OPENER = /(?<!<)<<(-?)(?!<)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([A-Za-z_][A-Za-z0-9_]*))/;
+const HEREDOC_OPENER = /(?<!<)<<(-?)(?!<)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s|&;()<>'"\\])+)/g;
+
+/** A `<<` that is not part of `<<<`. */
+const DOUBLE_LESS = /(?<!<)<<(?!<)/g;
+
+/** A private-use character that stands between `<<` and its word while pi's highlighter reads a line. */
+const NOT_A_HEREDOC = "\uE000";
 
 type Token = { kind: "escape"; text: string } | { kind: "text"; text: string; colored: boolean };
 
@@ -302,9 +311,10 @@ type Word = { kind: "space" | "operator" | "word"; text: string };
 /** Split text into whitespace, operator runs (`|`, `&&`, `;`, `(` …) and words. */
 function words(text: string): Word[] {
 	const out: Word[] = [];
-	for (const match of text.matchAll(/\s+|[|&;(){}]+|[^\s|&;(){}]+/g)) {
+	// `{}` is xargs' and find's placeholder, part of a word rather than a group
+	for (const match of text.matchAll(/\s+|(?:\{\}|[^\s|&;(){}])+|[|&;(){}]+/g)) {
 		const piece = match[0];
-		const kind = /^\s+$/.test(piece) ? "space" : /^[|&;(){}]+$/.test(piece) ? "operator" : "word";
+		const kind = /^\s+$/.test(piece) ? "space" : /^[|&;(){}]+$/.test(piece) && piece !== "{}" ? "operator" : "word";
 		out.push({ kind, text: piece });
 	}
 	return out;
@@ -333,8 +343,8 @@ function isNotACommand(word: string): boolean {
  */
 export function markCommandNames(line: string, style: CommandStyle): string {
 	let expectCommand = true;
-	/** Inside the options of a prefix command: `sudo -u root git …` colors `git`, not `-u`. */
-	let afterPrefix = false;
+	/** The prefix command whose options we are in: `sudo -u root git …` colors `git`, not `-u`. */
+	let prefix: string | undefined;
 	/** The previous word was an option that takes a value, so this word is that value. */
 	let skipValue = false;
 	const out: string[] = [];
@@ -351,7 +361,7 @@ export function markCommandNames(line: string, style: CommandStyle): string {
 			if (word.kind === "operator") {
 				if (startsCommand(word.text)) {
 					expectCommand = true;
-					afterPrefix = false;
+					prefix = undefined;
 					skipValue = false;
 				}
 				out.push(word.text);
@@ -365,20 +375,20 @@ export function markCommandNames(line: string, style: CommandStyle): string {
 					expectCommand = false; // a comment: nothing else on this line is a command
 				} else if (isNotACommand(word.text) || RESERVED.has(lower)) {
 					// `FOO=1 cmd`, `> out cmd`, `if cmd`: the command slot stays open
-				} else if (afterPrefix && (word.text.startsWith("-") || word.text === "--")) {
+				} else if (prefix !== undefined && word.text.startsWith("-")) {
 					// an option of the prefix command; some take the next word as a value
-					skipValue = OPTION_TAKES_VALUE.has(word.text);
+					skipValue = takesNextWord(prefix, word.text);
 				} else if (PREFIXES.has(lower)) {
 					// `sudo cmd`, `sudo rtk grep`, `env A=1 cmd`: a chain of modifiers, the command is
 					// the next word
-					afterPrefix = true;
+					prefix = lower;
 					if (!token.colored) {
 						out.push((style.precommand ?? style.command)(word.text));
 						continue;
 					}
 				} else {
 					expectCommand = false;
-					afterPrefix = false;
+					prefix = undefined;
 					if (!token.colored) {
 						out.push(paintCommandWord(word.text, style));
 						continue;
@@ -449,18 +459,23 @@ export function markAssignments(line: string, style: CommandStyle): string {
 	return line.slice(0, from) + paint(name) + line.slice(to);
 }
 
+/** A table's own entry only: a delimiter or program named `constructor` is just a word. */
+function languageIn(table: Readonly<Record<string, string>>, key: string): string | undefined {
+	return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 /** The language of a heredoc, from its delimiter or from the command that opened it. */
 export function heredocLanguage(delimiter: string, openerLine: string): string | undefined {
 	const upper = delimiter.toUpperCase();
-	const exact = LANGUAGE_BY_DELIMITER[upper];
+	const exact = languageIn(LANGUAGE_BY_DELIMITER, upper);
 	if (exact !== undefined) return exact;
 	for (const part of upper.split(/[-_]+/)) {
-		const byPart = LANGUAGE_BY_DELIMITER[part];
+		const byPart = languageIn(LANGUAGE_BY_DELIMITER, part);
 		if (byPart !== undefined) return byPart;
 	}
 	for (const match of openerLine.matchAll(/[A-Za-z0-9_./-]+/g)) {
 		const word = (match[0].split("/").pop() ?? "").toLowerCase();
-		const byCommand = LANGUAGE_BY_COMMAND[word];
+		const byCommand = languageIn(LANGUAGE_BY_COMMAND, word);
 		if (byCommand !== undefined) return byCommand;
 	}
 	return undefined;
@@ -468,6 +483,8 @@ export function heredocLanguage(delimiter: string, openerLine: string): string |
 
 /** Body lines the guesser reads: a shebang, an import or a `select` sits in the first few. */
 const GUESS_LINES = 20;
+/** Characters of a line the patterns read: some backtrack, and a language shows early in a line. */
+const GUESS_COLUMNS = 500;
 
 /**
  * What a body looks like, strongest signal first. Each pattern is narrow on purpose: a
@@ -535,7 +552,7 @@ function languageOfProgram(program: string): string | undefined {
 	const name = program.trim().toLowerCase().split("/").pop() ?? "";
 	if (name === "") return undefined;
 	if (/^(?:ba|z|da|k)?sh$/.test(name)) return "bash";
-	return LANGUAGE_BY_COMMAND[name];
+	return languageIn(LANGUAGE_BY_COMMAND, name);
 }
 
 /** The language of a `#!` line, following `env` to the program it runs. */
@@ -562,8 +579,9 @@ export function guessHeredocLanguage(body: readonly string[]): string | undefine
 	if (shebang !== undefined) return shebang;
 	const joined = lines.join("\n");
 	if (/^[[{]/.test(joined) && /[\]}]$/.test(joined)) return "json";
+	const heads = lines.map((line) => line.slice(0, GUESS_COLUMNS));
 	for (const { lang, patterns } of GUESSES) {
-		if (patterns.some((pattern) => lines.some((line) => pattern.test(line)))) return lang;
+		if (patterns.some((pattern) => heads.some((line) => pattern.test(line)))) return lang;
 	}
 	return undefined;
 }
@@ -579,10 +597,23 @@ export function heredocBodyLanguage(delimiter: string, openerLine: string, body:
 
 type Segment =
 	| { kind: "shell"; lines: string[] }
-	| { kind: "heredoc"; lang: string; body: string[]; terminator: string | undefined };
+	| { kind: "heredoc"; lang: string; body: string[]; terminator: string };
 
-/** Split the command into shell runs and heredoc bodies. */
-function segmentsOf(lines: readonly string[]): Segment[] {
+/** A line as it is compared with a delimiter; `<<-` strips leading tabs from the terminator, as bash does. */
+function asTerminator(line: string, stripTabs: boolean): string {
+	return (stripTabs ? line.replace(/^\t+/, "") : line).trimEnd();
+}
+
+/**
+ * Split the command into shell runs and heredoc bodies. A `<<` is a heredoc only when a
+ * later line ends it: one that does not is as likely to sit in a string, a comment or
+ * `$(( ))`, and the lines after it are shown as the shell they may well be.
+ * `guard` goes after a `<<` that is no heredoc, for the caller to take out again.
+ */
+function segmentsOf(lines: readonly string[], guard: string): Segment[] {
+	// the last line that could end each delimiter, so an opener with none costs no look-ahead
+	const lastPlain = new Map(lines.map((line, i) => [asTerminator(line, false), i]));
+	const lastStripped = new Map(lines.map((line, i) => [asTerminator(line, true), i]));
 	const out: Segment[] = [];
 	let shell: string[] = [];
 	const closeShell = (): void => {
@@ -591,44 +622,70 @@ function segmentsOf(lines: readonly string[]): Segment[] {
 	};
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i] ?? "";
-		shell.push(line);
-		const opener = HEREDOC_OPENER.exec(line);
-		if (opener === null) continue;
-		const delimiter = opener[2] ?? opener[3] ?? opener[4] ?? "";
-		if (delimiter === "") continue;
-		const stripTabs = opener[1] === "-";
-		closeShell();
-		const body: string[] = [];
-		let terminator: string | undefined;
-		for (let j = i + 1; j < lines.length; j++) {
-			const candidate = lines[j] ?? "";
-			// `<<-` strips leading tabs from the body and from the terminator; bash does that too
-			const comparable = (stripTabs ? candidate.replace(/^\t+/, "") : candidate).replace(/\s+$/, "");
-			if (comparable === delimiter) {
-				terminator = candidate;
-				i = j;
+		let heredoc: { delimiter: string; stripTabs: boolean } | undefined;
+		let unended = false;
+		for (const opener of line.matchAll(HEREDOC_OPENER)) {
+			const delimiter = (opener[2] ?? "").replace(/'([^']*)'|"([^"]*)"|\\(.)/g, "$1$2$3");
+			const stripTabs = opener[1] === "-";
+			if (delimiter !== "" && ((stripTabs ? lastStripped : lastPlain).get(delimiter) ?? -1) > i) {
+				heredoc = { delimiter, stripTabs };
 				break;
 			}
-			body.push(candidate);
-			// an unclosed heredoc takes the rest of the text: do not walk those lines again
-			i = j;
+			unended = true;
 		}
-		out.push({ kind: "heredoc", lang: heredocBodyLanguage(delimiter, line, body), body, terminator });
+		if (heredoc === undefined) {
+			// pi's grammar would read on as a string after such a `<<`
+			shell.push(unended ? line.replace(DOUBLE_LESS, `<<${guard}`) : line);
+			continue;
+		}
+		shell.push(line);
+		closeShell();
+		const body: string[] = [];
+		let j = i + 1;
+		while (asTerminator(lines[j] ?? "", heredoc.stripTabs) !== heredoc.delimiter) body.push(lines[j++] ?? "");
+		out.push({ kind: "heredoc", lang: heredocBodyLanguage(heredoc.delimiter, line, body), body, terminator: lines[j] ?? "" });
+		i = j;
 	}
 	closeShell();
 	return out;
 }
 
+/** The SGR sequence the current theme puts before plain text; empty when it puts none. */
+function defaultTextPrefix(): string {
+	const probe = highlightCode("x", "bash")[0] ?? "";
+	return probe.slice(0, Math.max(probe.indexOf("x"), 0));
+}
+
+const DEFAULT_FOREGROUND = "\x1b[39m";
+
+/**
+ * Run a marking pass on a highlighted line whose plain text may carry the theme's own
+ * color: that prefix is read as the default foreground while marking and put back after,
+ * so plain words get marked and the text around our spans keeps the theme's color.
+ */
+export function onDefaultText(line: string, prefix: string, mark: (line: string) => string): string {
+	if (prefix === "" || prefix === DEFAULT_FOREGROUND) return mark(line);
+	return mark(line.replaceAll(prefix, DEFAULT_FOREGROUND)).replaceAll(DEFAULT_FOREGROUND, prefix) + DEFAULT_FOREGROUND;
+}
+
 /** The lines with their colors: pi's highlighter for shell, the inner language for a heredoc body. */
 export function highlightCommand(text: string, lang: string | undefined, style: CommandStyle): string[] {
 	const shellLanguage = lang ?? "bash";
+	// read on every call, so a theme change is picked up. Text that brings escape sequences of
+	// its own is left as it is: swapping prefixes could rewrite them.
+	const prefix = text.includes("\x1b") ? "" : defaultTextPrefix();
+	// a text that holds the character itself goes without the guard: taking it out would hide part of the command
+	const guard = text.includes(NOT_A_HEREDOC) ? "" : NOT_A_HEREDOC;
 	const out: string[] = [];
-	for (const segment of segmentsOf(text.split("\n"))) {
+	for (const segment of segmentsOf(text.split("\n"), guard)) {
 		if (segment.kind === "shell") {
 			const shown = segment.lines.slice(0, MAX_HIGHLIGHT_LINES);
 			const highlighted = highlightCode(shown.join("\n"), shellLanguage);
-			for (let i = 0; i < shown.length; i++) out.push(markCommandNames(highlighted[i] ?? shown[i] ?? "", style));
-			for (const line of segment.lines.slice(MAX_HIGHLIGHT_LINES)) out.push(style.plain(line));
+			for (let i = 0; i < shown.length; i++) {
+				const colored = (highlighted[i] ?? shown[i] ?? "").replaceAll(guard, "");
+				out.push(onDefaultText(colored, prefix, (line) => markCommandNames(line, style)));
+			}
+			for (const line of segment.lines.slice(MAX_HIGHLIGHT_LINES)) out.push(style.plain(line.replaceAll(guard, "")));
 			continue;
 		}
 		const shown = segment.body.slice(0, MAX_HIGHLIGHT_LINES);
@@ -638,10 +695,12 @@ export function highlightCommand(text: string, lang: string | undefined, style: 
 		const highlighted = shown.length > 0 ? highlightCode(shown.join("\n"), segment.lang) : [];
 		for (let i = 0; i < shown.length; i++) {
 			const colored = highlighted[i] ?? style.plain(shown[i] ?? "");
-			out.push(marksCommands ? markCommandNames(colored, style) : marksAssignments ? markAssignments(colored, style) : colored);
+			if (marksCommands) out.push(onDefaultText(colored, prefix, (line) => markCommandNames(line, style)));
+			else if (marksAssignments) out.push(onDefaultText(colored, prefix, (line) => markAssignments(line, style)));
+			else out.push(colored);
 		}
 		for (const line of segment.body.slice(MAX_HIGHLIGHT_LINES)) out.push(style.plain(line));
-		if (segment.terminator !== undefined) out.push(style.plain(segment.terminator));
+		out.push(style.plain(segment.terminator));
 	}
 	return out;
 }
