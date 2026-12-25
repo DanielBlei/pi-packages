@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The permission dialog ignores Enter for half a second after it opens and after you type into it, so the Enter of a message you were writing no longer approves a call. It says when it ignored one; press Enter again. Arrows, page keys, Esc and the mode shortcut work at once.
+- A project rules file that cannot be read is no longer overwritten when a rule is saved or removed, which lost the rules in it. You are told the change was not saved.
+- A command preview from a highlighter that changes the text now falls back to pi's own highlighter.
 - A token that is only captured (`T=$(gh auth token)`), sent in a `curl` or `wget` header, or piped into a `… login --password-stdin` no longer asks. It still asks when the line also shows, traces or writes it.
 - Reading a secret store now asks: `oc extract secret/… --to=-`, `declare -p` of a secret-named variable, `aws secretsmanager get-secret-value`, `aws ssm get-parameter --with-decryption`, `az account get-access-token`, `az keyvault secret show`, `vault kv get`/`read`, `pass show`, `op read`/`item get`, `secret-tool lookup`/`search` and `gpg --export-secret-keys`.
 - `find . -delete` and `find . -exec rm …` from a repository root, which would take `.git` with it, now ask. A narrowed find (`-name`, `-type d`, `-maxdepth`, …) still runs.

@@ -177,6 +177,18 @@ interface DialogComponent {
 	invalidate?(): void;
 }
 
+/** A key from a person who read the dialog first: Enter arrives past the dialog's Enter guard (ADR 0001, UI-5). */
+function press(component: DialogComponent, key: string): void {
+	if (key !== KEY.enter) return component.handleInput(key);
+	const later = performance.now() + 1000;
+	const clock = mock.method(performance, "now", () => later);
+	try {
+		component.handleInput(key);
+	} finally {
+		clock.mock.restore();
+	}
+}
+
 /** What a tool's execute returns (the parts the tests read). */
 interface ToolResult {
 	content: Array<{ type: string; text: string }>;
@@ -666,17 +678,17 @@ export async function startPi(options: StartOptions): Promise<Harness> {
 					if ("keys" in choice) {
 						// keys start where the dialog opened
 						walkTo(start);
-						for (const key of choice.keys) component.handleInput(key);
+						for (const key of choice.keys) press(component, key);
 						return;
 					}
 					if ("feedback" in choice) {
 						walkTo(labels[labels.length - 1]);
 						for (const char of choice.feedback) component.handleInput(char);
-						return component.handleInput(KEYS.enter);
+						return press(component, KEYS.enter);
 					}
 				}
 				walkTo(pick(choice, labels, title));
-				component.handleInput(KEYS.enter);
+				press(component, KEYS.enter);
 			});
 		},
 		notify(message: string, type?: string): void {

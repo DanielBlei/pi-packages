@@ -89,7 +89,7 @@ export function exactRuleFor(tokens: readonly string[]): string {
 	return `Bash(${tokens.join(" ")})`;
 }
 
-/** The file's JSON object (`{}` when absent or empty) and whether the content it holds is trusted. Throws on invalid JSON / non-objects. */
+/** The file's JSON object (`{}` when absent or empty) and whether the content it holds is trusted. Throws on a read error, invalid JSON or a non-object. */
 function readRulesDoc(
 	file: string,
 	agentDir: string,
@@ -98,7 +98,10 @@ function readRulesDoc(
 	let existing: string | undefined;
 	try {
 		existing = readFileSync(file, "utf8");
-	} catch {
+	} catch (error) {
+		// only a missing file is empty: writing over one we could not read would drop the user's rules
+		const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+		if (code !== "ENOENT") throw new Error(`${file} cannot be read (${code}); not overwriting it`);
 		existing = undefined;
 	}
 	let doc: Record<string, unknown> = {};
@@ -132,7 +135,7 @@ const asObject = (v: unknown): Record<string, unknown> =>
  * the file is absent, its hash is recorded, or it equals `approvedHash` (the
  * user reviewed it this session). Otherwise unreviewed rules would be
  * blessed by our write. Throws on I/O errors, an invalid entry, or a file
- * that isn't a JSON object (it is never overwritten).
+ * that cannot be read or isn't a JSON object (it is never overwritten).
  */
 export function saveRules(cwd: string, agentDir: string, list: RuleList, entries: readonly string[], approvedHash?: string): SaveResult {
 	const root = findProjectRoot(cwd);
@@ -176,8 +179,8 @@ export interface RemoveResult {
  * project's file. Other keys and entries are kept; an emptied list is
  * dropped. Trust works as in saveRules: the new hash is recorded only if the
  * replaced content was trusted or equals `approvedHash`. Nothing is written
- * when the entry isn't there. Throws on I/O errors or a file that isn't a
- * JSON object.
+ * when the entry isn't there. Throws on I/O errors or a file that cannot be
+ * read or isn't a JSON object.
  */
 export function removeRule(cwd: string, agentDir: string, list: RuleList, ruleText: string, approvedHash?: string): RemoveResult {
 	const root = findProjectRoot(cwd);

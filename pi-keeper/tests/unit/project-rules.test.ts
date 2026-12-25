@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GLOBAL_RULES, MODES, type ModeName } from "../../extensions/modes/table.ts";
@@ -551,6 +551,31 @@ test("loadProjectRules marks an unreadable file as broken, a missing file as not
 		// a directory where the file should be: the read fails with EISDIR, not ENOENT
 		mkdirSync(join(t.project, FILE), { recursive: true });
 		assert.match(loadProjectRules(t.project, t.agent).broken ?? "", /cannot be read/);
+	} finally {
+		t.done();
+	}
+});
+
+// chmod does not stop root from reading
+const asRoot = process.getuid?.() === 0;
+
+test("a rules file that cannot be read is never replaced, and its trust is unchanged", { skip: asRoot }, () => {
+	const t = temp();
+	try {
+		const file = join(t.project, FILE);
+		saveRules(t.project, t.agent, "deny", ["Bash(git push *)"]);
+		const content = readFileSync(file, "utf8");
+		const trust = trustedHash(t.agent, file);
+		chmodSync(file, 0o000);
+		const unreadable = /cannot be read \(EACCES\); not overwriting it/;
+		assert.throws(() => saveRules(t.project, t.agent, "allow", ["Bash(npm test)"]), unreadable);
+		assert.throws(() => saveAllowRules(t.project, t.agent, [["npm", "test"]]), unreadable);
+		assert.throws(() => removeRule(t.project, t.agent, "deny", "Bash(git push *)"), unreadable);
+		chmodSync(file, 0o600);
+		assert.equal(readFileSync(file, "utf8"), content);
+		assert.equal(trustedHash(t.agent, file), trust);
+		// readable again, it saves as before
+		assert.equal(saveRules(t.project, t.agent, "ask", ["Bash(npm publish *)"]).trusted, true);
 	} finally {
 		t.done();
 	}

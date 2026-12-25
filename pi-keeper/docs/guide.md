@@ -485,7 +485,12 @@ The common choices are listed
 first and the rare ones sit behind *More…* (Esc in the main dialog rejects;
 Esc in *More…* goes back). Long or multi-line commands are shown in full;
 scroll with PgUp/PgDn or Shift+↑↓, pick with ↑↓ or j/k and Enter. There are
-no number shortcuts, so a stray digit can't approve anything. Control
+no number shortcuts, so a stray digit can't approve anything. Enter does
+nothing for half a second after the dialog opens, and after you type into it, so
+the Enter of a message you were writing approves nothing: the line under the
+options then says it was ignored, and a second Enter after a pause confirms.
+Arrows, PgUp/PgDn, Home/End, Esc and the mode shortcut don't delay it; j and k
+move but count as typing. Control
 characters in the previewed content are shown as symbols.
 
 Representative cases (the exact option lists are pinned by
@@ -555,7 +560,7 @@ desktop notification with a fixed label, never the command). Set
   it as *(exact text)*. `Bash(git add:*)` reads as `Bash(git add *)` in every
   list. `ask` forces
   a dialog in every mode, auto included. `deny` blocks in every
-  mode and tells the model which rule. If the file cannot be read or is not valid JSON, every shell command asks until you fix it. `ask` and `deny` always load; `allow`
+  mode and tells the model which rule. If the file cannot be read or is not valid JSON, every shell command asks until you fix it, and pi-keeper does not write to it. `ask` and `deny` always load; `allow`
   rules that pi-keeper didn't write (a cloned repo, a hand or model
   edit) load only after a one-time *Load N allow rules?* review.
 - **Sharing with subagents:** session grants (remembered commands, read
@@ -1380,7 +1385,8 @@ and `modeInstructions` take lists and long strings, so you edit them in the file
   assignment target in a python/ruby/perl body —
   and falls back to `dim` when that package is not loaded (an unset value follows
   whether the package is loaded, when each dialog opens; a value you set yourself is
-  kept). Install it with `pi install npm:pi-shell-highlight`. A diff
+  kept). If the highlighter fails or its text differs from the command, pi's own
+  highlighter paints it instead. Install it with `pi install npm:pi-shell-highlight`. A diff
   preview keeps its added/removed colors either way. Applies to the next dialog.
 
 - **Mode line after a switch** (`mode-flash`, file key `modeFlashSecs`, default **off**): after a

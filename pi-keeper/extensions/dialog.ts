@@ -11,6 +11,9 @@
  * that loads later counts. "shell-highlight" also reaches the one-line `bash: <command>` title and the plan view's
  * shell blocks (paintShellLines). A diff preview keeps its added/removed colors: there they carry meaning.
  *
+ * Enter is ignored for a moment after the dialog opens and after typing (ADR 0001, UI-5): the dialog can
+ * open while the user writes a message, and that message's Enter must not answer it.
+ *
  * A mode-switch shortcut (onModeShortcut) is consumed without closing the
  * dialog: the answer still governs the pending call, and the next call
  * follows the new mode.
@@ -65,16 +68,20 @@ export function shellStyle(theme: Pick<Theme, "fg">): CommandStyle {
 	};
 }
 
+const ANSI_COLOR = /\x1b\[[0-9;]*m/g;
+
 /**
  * Shell text as colored lines: `pi-shell-highlight` when it is loaded (command names and
  * the inner language of a heredoc on top of the grammar), pi's own highlighter when it is
- * not or when it throws. Never throws itself, so a caller can paint a title with it.
+ * not, when it throws, or when its lines no longer read as `text` (the user approves what
+ * they see). Never throws itself, so a caller can paint a title with it.
  */
 export function paintShellLines(theme: Pick<Theme, "fg">, text: string, lang: string): string[] {
 	const highlighter = commandHighlighter();
 	if (highlighter !== undefined) {
 		try {
-			return highlighter(text, lang, shellStyle(theme));
+			const lines = highlighter(text, lang, shellStyle(theme));
+			if (lines.join("\n").replace(ANSI_COLOR, "") === text) return lines;
 		} catch {
 			// a broken highlighter must not cost the caller its text
 		}
@@ -96,6 +103,8 @@ function paintCommand(theme: Pick<Theme, "fg">, preview: { text: string; lang?: 
 	if (color === "builtin-syntax") return highlightCode(preview.text, lang).join("\n");
 	return theme.fg(color, preview.text);
 }
+
+const ENTER_GUARD_MS = 500;
 
 /** Preview lines kept in the plain-text fallback (RPC select title). */
 const PLAIN_PREVIEW_LINES = 200;
@@ -203,6 +212,9 @@ async function openPermissionDialog(
 			const summary = preview !== undefined && preview.kind === "diff" ? preview.summary : "full command";
 
 			let selected = 0;
+			// no timer: the time is read when Enter arrives, so a closed or aborted dialog leaves nothing behind
+			let enterFrom = performance.now() + ENTER_GUARD_MS;
+			let enterIgnored = false;
 			let scroll = 0;
 			let viewport = MIN_VIEWPORT;
 			let cachedWidth: number | undefined;
@@ -217,24 +229,40 @@ async function openPermissionDialog(
 				refresh();
 			};
 
+			const select = (index: number): void => {
+				selected = Math.max(0, Math.min(options.length - 1, index));
+				refresh();
+			};
+			const holdEnter = (): void => {
+				enterFrom = performance.now() + ENTER_GUARD_MS;
+			};
+
 			function handleInput(data: string): void {
 				if (onModeShortcut?.(data)) return;
 				if (matchesKey(data, Key.escape)) return done(undefined);
-				if (matchesKey(data, Key.enter)) return done(options[selected]);
+				if (matchesKey(data, Key.enter)) {
+					if (performance.now() >= enterFrom) return done(options[selected]);
+					// an ignored Enter counts as typing too: a held or repeated Enter never gets through
+					holdEnter();
+					enterIgnored = true;
+					return refresh();
+				}
+				if (enterIgnored) {
+					enterIgnored = false;
+					refresh();
+				}
 				if (matchesKey(data, Key.shift("up"))) return scrollBy(-1);
 				if (matchesKey(data, Key.shift("down"))) return scrollBy(1);
 				if (matchesKey(data, Key.pageUp)) return scrollBy(-Math.max(1, viewport - 2));
 				if (matchesKey(data, Key.pageDown)) return scrollBy(Math.max(1, viewport - 2));
 				if (matchesKey(data, Key.home)) return scrollBy(-bodyLines.length);
 				if (matchesKey(data, Key.end)) return scrollBy(bodyLines.length);
-				if (matchesKey(data, Key.up) || data === "k") {
-					selected = Math.max(0, selected - 1);
-					return refresh();
-				}
-				if (matchesKey(data, Key.down) || data === "j") {
-					selected = Math.min(options.length - 1, selected + 1);
-					return refresh();
-				}
+				if (matchesKey(data, Key.up)) return select(selected - 1);
+				if (matchesKey(data, Key.down)) return select(selected + 1);
+				// everything else is typing; j and k move too, but they are also letters of a message
+				holdEnter();
+				if (data === "k") return select(selected - 1);
+				if (data === "j") return select(selected + 1);
 			}
 
 			function render(width: number): string[] {
@@ -253,7 +281,9 @@ async function openPermissionDialog(
 					const label = theme.fg(i === selected ? "accent" : "text", option);
 					return wrapTextWithAnsi(`${prefix}${label}`, w);
 				});
-				const hints = ` ↑↓ select · enter confirm · esc ${escLabel}`;
+				const hints = enterIgnored
+					? ` enter ignored, too soon after opening or typing · press it again · esc ${escLabel}`
+					: ` ↑↓ select · enter confirm · esc ${escLabel}`;
 
 				// border, header, blank, [summary, viewport, indicator, blank], options, blank, hints, border
 				const fixed = hasPreview ? 2 + header.length + 2 + 1 + 1 + optionLines.length + 2 : 2 + header.length + 1 + optionLines.length + 2;
@@ -274,7 +304,7 @@ async function openPermissionDialog(
 						);
 					}
 				}
-				lines.push("", ...optionLines, "", theme.fg("dim", truncateToWidth(hints, w)), border);
+				lines.push("", ...optionLines, "", theme.fg(enterIgnored ? "warning" : "dim", truncateToWidth(hints, w)), border);
 
 				cachedWidth = width;
 				cachedLines = lines;

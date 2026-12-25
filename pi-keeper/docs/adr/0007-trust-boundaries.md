@@ -1,6 +1,6 @@
 # 0007. Trust boundaries and threat model
 
-- **Status:** accepted, 0.2.0
+- **Status:** accepted, 0.2.0; amended 0.3.1
 - **Rules:** UI-3, UI-4 ([0001](0001-ground-rules.md))
 
 ## Who is trusted
@@ -45,7 +45,9 @@ rules that run silently. Hence the gate (`extensions/project-rules/`,
   rule next to it; instead those stay under review and the new rule applies
   for the session only.
 - Writes are atomic (temp file + rename), merge into the existing JSON, and
-  never overwrite a file that isn't valid JSON. The file path is added to
+  never replace a file that cannot be read or isn't valid JSON: only a missing
+  file counts as empty. Nothing is written or recorded as trusted, and you are
+  told the change was not saved. The file path is added to
   `.git/info/exclude` (worktrees and submodules resolved to the common git
   dir; `.gitignore` untouched) so personal permissions don't leak into
   commits.

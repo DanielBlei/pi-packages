@@ -164,6 +164,9 @@ test("asPlanDetails: only a well-formed snapshot passes", () => {
 	assert.equal(asPlanDetails({ plan: "x", planFile: "f", outcome: "weird" }), undefined);
 });
 
+/** A stand-in highlighter's colors: the dialog keeps only lines that still read as the command. */
+const shellPaint = (text: string): string => `\x1b[35m${text}\x1b[39m`;
+
 test("PlanView colors a shell fenced block with the shell highlighter when the config asks for it", () => {
 	const plan = "# Goal\n\n```bash\ngit commit -m wip\n```\n";
 	const registry = globalThis as unknown as Record<symbol, unknown>;
@@ -171,13 +174,13 @@ test("PlanView colors a shell fenced block with the shell highlighter when the c
 	registry[HIGHLIGHTER_KEY] = {
 		highlightCommand: (text: string, lang: string | undefined) => {
 			asked.push(`${lang ?? ""}:${text}`);
-			return [`⟦shell⟧${text}⟦/⟧`];
+			return [shellPaint(text)];
 		},
 	};
 	const render = (): string => new PlanView(details({ plan }), theme).render(80).join("\n");
 	try {
 		setPreviewTextColor("shell-highlight");
-		assert.ok(render().includes("⟦shell⟧git commit -m wip⟦/⟧"), "the fence is painted by the highlighter");
+		assert.ok(render().includes(shellPaint("git commit -m wip")), "the fence is painted by the highlighter");
 		assert.deepEqual(asked, ["bash:git commit -m wip"], "asked once, with the fence's language");
 
 		// every other setting keeps pi's own highlighter: the fence is there, the highlighter is not asked
@@ -185,13 +188,13 @@ test("PlanView colors a shell fenced block with the shell highlighter when the c
 			setPreviewTextColor(color);
 			const raw = render();
 			assert.ok(strip(raw).includes("git commit -m wip"), color);
-			assert.ok(!raw.includes("⟦shell⟧"), color);
+			assert.ok(!raw.includes("\x1b[35m"), color);
 		}
 		assert.equal(asked.length, 1, "only the configured run asked");
 
 		// a fence in another language is not a shell run
 		setPreviewTextColor("shell-highlight");
-		assert.ok(!new PlanView(details({ plan: '```json\n{"a":1}\n```\n' }), theme).render(80).join("\n").includes("⟦shell⟧"));
+		assert.ok(!new PlanView(details({ plan: '```json\n{"a":1}\n```\n' }), theme).render(80).join("\n").includes("\x1b[35m"));
 		assert.equal(asked.length, 1, "json stays with pi's highlighter");
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];

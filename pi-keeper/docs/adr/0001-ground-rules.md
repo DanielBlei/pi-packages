@@ -64,6 +64,7 @@ blocked, `block` blocked with an id the model can escalate
 | **UI-2** | No grant is offered for `/`, home or its ancestors | all | all | all | all |
 | **UI-3** | Project `ask` and `deny` rules apply in every mode; allow rules allow only what they fully read | all | all | all | all |
 | **UI-4** | With no user to ask, `ask` becomes deny | all | all | all | all |
+| **UI-5** | The permission dialog ignores Enter until 500 ms after it opened and after the last key that is not navigation (arrows, page keys, Home, End, Esc, the mode shortcut), so a message being typed approves nothing. `j` and `k` move the selection but count as typing, as does an ignored Enter. Esc is never delayed | all | all | all | all |
 | **PATH-1** | `@path` and `file://` spellings are judged as the plain path | all | all | all | all |
 
 A secret ask offers a session "yes" for that same file or command (UI-1).

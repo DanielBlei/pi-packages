@@ -2,7 +2,7 @@
  * Tests for the permission dialog with a preview (fake TUI).
  * Run: npm test
  */
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { initTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { permissionDialog, selectModeDialog, setPreviewTextColor, type ModeDialogItem } from "../../extensions/dialog.ts";
@@ -11,6 +11,10 @@ import type { Preview } from "../../extensions/preview.ts";
 import { blankLine, commandLines, dialogTitle, seg, type DialogTitle } from "../../extensions/title.ts";
 
 initTheme();
+
+// the dialog ignores Enter right after it opens (UI-5), on a clock the tests move by hand
+let now = 0;
+mock.method(performance, "now", () => now);
 
 const OPTIONS = ["Yes", "No", "No, and tell pi what to do instead"];
 const KEYS = { enter: "\r", escape: "\x1b", down: "\x1b[B", pageUp: "\x1b[5~", pageDown: "\x1b[6~", end: "\x1b[F", altM: "\x1bm" };
@@ -21,6 +25,9 @@ interface Component {
 }
 
 const strip = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, "");
+/** What a stand-in highlighter's colors look like, in the body and in the title. */
+const remote = (text: string): string => `\x1b[35m${text}\x1b[39m`;
+const titlePaint = (text: string): string => `\x1b[36m${text}\x1b[39m`;
 
 const TITLE: DialogTitle = dialogTitle([
 	[seg("Permission required (default mode)", "bold")],
@@ -31,7 +38,14 @@ const TITLE: DialogTitle = dialogTitle([
 /** Opens the dialog in a fake TUI; returns the component and the result. */
 async function open(
 	preview: Preview | undefined,
-	options: { rows?: number; signal?: AbortSignal; encode?: boolean; onModeShortcut?: (data: string) => boolean; title?: DialogTitle } = {},
+	options: {
+		rows?: number;
+		signal?: AbortSignal;
+		encode?: boolean;
+		onModeShortcut?: (data: string) => boolean;
+		title?: DialogTitle;
+		fresh?: boolean;
+	} = {},
 ) {
 	let component: Component | undefined;
 	let finishes = 0;
@@ -55,6 +69,8 @@ async function open(
 	const result = permissionDialog(ctx, options.title ?? TITLE, preview, OPTIONS, undefined, undefined, options.onModeShortcut);
 	await new Promise((r) => setImmediate(r));
 	assert.ok(component !== undefined);
+	// past the Enter guard, unless the test is about it
+	if (options.fresh !== true) now += 1000;
 	return { component, result, finishes: () => finishes };
 }
 
@@ -101,6 +117,7 @@ test("scrolls the preview and selects with arrows, j/k and Enter", async () => {
 	second.component.handleInput("j");
 	second.component.handleInput("j");
 	second.component.handleInput("k");
+	now += 500; // j and k are also typing (UI-5)
 	second.component.handleInput(KEYS.enter);
 	assert.equal(await second.result, OPTIONS[1]);
 });
@@ -132,6 +149,7 @@ test("a mode shortcut the handler does not consume leaves the normal keys workin
 	component.handleInput(KEYS.altM);
 	assert.deepEqual(seen, [KEYS.altM]);
 	component.handleInput(KEYS.down);
+	now += 500; // a key nobody consumed counts as typing (UI-5)
 	component.handleInput(KEYS.enter);
 	assert.equal(await result, "No");
 });
@@ -281,12 +299,12 @@ test('commandColors "shell-highlight" without pi-shell-highlight falls back to d
 	registry[HIGHLIGHTER_KEY] = {
 		highlightCommand: (text: string, lang: string | undefined, style: unknown) => {
 			seen.push({ text, lang, style });
-			return ["⟦remote⟧" + text + "⟦/⟧"];
+			return [remote(text)];
 		},
 	};
 	try {
 		const raw = await paintedWith("shell-highlight", preview);
-		assert.ok(raw.includes("⟦remote⟧git status⟦/⟧"), "the registered highlighter's lines are shown");
+		assert.ok(raw.includes(remote("git status")), "the registered highlighter's lines are shown");
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];
 	}
@@ -329,9 +347,9 @@ test("an unset commandColors is shell-highlight while the highlighter is loaded,
 	const preview: Preview = { kind: "text", text: "git status", lang: "bash" };
 	const registry = globalThis as unknown as Record<symbol, unknown>;
 	assert.ok((await paintedWith(undefined, preview)).includes("⟦dim⟧git status"), "dim when the package is not loaded");
-	registry[HIGHLIGHTER_KEY] = { highlightCommand: (text: string) => [`⟦remote⟧${text}⟦/⟧`] };
+	registry[HIGHLIGHTER_KEY] = { highlightCommand: (text: string) => [remote(text)] };
 	try {
-		assert.ok((await paintedWith(undefined, preview)).includes("⟦remote⟧git status⟦/⟧"), "shell-highlight once the package is loaded");
+		assert.ok((await paintedWith(undefined, preview)).includes(remote("git status")), "shell-highlight once the package is loaded");
 		assert.ok((await paintedWith("dim", preview)).includes("⟦dim⟧git status"), "an explicit dim is respected");
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];
@@ -346,7 +364,7 @@ test("the command in the title is painted by the shell highlighter when the conf
 		...commandLines("  bash: ", "git status", "bash"),
 	]);
 	const registry = globalThis as unknown as Record<symbol, unknown>;
-	registry[HIGHLIGHTER_KEY] = { highlightCommand: (text: string) => [`⟦title⟧${text}⟦/⟧`] };
+	registry[HIGHLIGHTER_KEY] = { highlightCommand: (text: string) => [titlePaint(text)] };
 	try {
 		setPreviewTextColor("shell-highlight");
 		const opened = await open(undefined, { encode: true, title });
@@ -354,7 +372,7 @@ test("the command in the title is painted by the shell highlighter when the conf
 		opened.component.handleInput(KEYS.escape);
 		assert.equal(await opened.result, undefined);
 		assert.ok(raw.includes("⟦muted⟧  bash: "), "the label stays muted");
-		assert.ok(raw.includes("⟦title⟧git status⟦/⟧"), "the command is colored, not flat yellow");
+		assert.ok(raw.includes(titlePaint("git status")), "the command is colored, not flat yellow");
 		assert.ok(!raw.includes("⟦warning⟧git status"), "no longer the flat command color");
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];
@@ -369,7 +387,7 @@ test("a title without a language, and every non-syntax setting, keep the flat co
 	registry[HIGHLIGHTER_KEY] = {
 		highlightCommand: (text: string) => {
 			asked++;
-			return [`⟦title⟧${text}⟦/⟧`];
+			return [titlePaint(text)];
 		},
 	};
 	try {
@@ -396,6 +414,103 @@ test("a title without a language, and every non-syntax setting, keep the flat co
 	} finally {
 		delete registry[HIGHLIGHTER_KEY];
 		setPreviewTextColor("dim");
+	}
+});
+
+const NOT_READY = "enter ignored";
+const shown = (component: Component): string => component.render(80).map(strip).join("\n");
+
+test("UI-5: Enter is ignored until 500 ms after the dialog opened, and says so", async () => {
+	const { component, result, finishes } = await open(bigDiff, { fresh: true });
+	assert.ok(!shown(component).includes(NOT_READY));
+	component.handleInput(KEYS.enter);
+	assert.equal(finishes(), 0);
+	assert.ok(shown(component).includes(NOT_READY), "a swallowed Enter is not silent");
+	now += 499;
+	component.handleInput(KEYS.enter);
+	assert.equal(finishes(), 0);
+	now += 500;
+	component.handleInput(KEYS.enter);
+	assert.equal(await result, "Yes", "a later Enter works");
+
+	const second = await open(undefined, { fresh: true });
+	now += 500;
+	second.component.handleInput(KEYS.enter);
+	assert.equal(await second.result, "Yes", "exactly 500 ms after opening is enough");
+});
+
+test("UI-5: typing into the dialog holds Enter off until 500 ms after the last such key", async () => {
+	// j and k also move the selection, but they are letters of a message being typed
+	for (const key of ["a", " ", "1", "j", "k", "\x7f", "\t"]) {
+		const { component, result, finishes } = await open(bigDiff);
+		component.handleInput(key);
+		now += 499;
+		component.handleInput(KEYS.enter);
+		assert.equal(finishes(), 0, JSON.stringify(key));
+		now += 500;
+		component.handleInput(KEYS.enter);
+		assert.ok((await result) !== undefined, JSON.stringify(key));
+	}
+});
+
+test("UI-5: a swallowed Enter counts as a key too, so a repeating Enter approves nothing", async () => {
+	const { component, result, finishes } = await open(bigDiff, { fresh: true });
+	for (let i = 0; i < 100; i++) {
+		now += 30;
+		component.handleInput(KEYS.enter);
+	}
+	assert.equal(finishes(), 0);
+	now += 500;
+	component.handleInput(KEYS.enter);
+	assert.equal(await result, "Yes");
+});
+
+test("UI-5: navigation and mode shortcuts do not hold Enter off, and Esc is never delayed", async () => {
+	const navigation = [KEYS.down, "\x1b[A", KEYS.pageDown, KEYS.pageUp, KEYS.end, "\x1b[H", "\x1b[1;2A", "\x1b[1;2B", KEYS.altM];
+	const { component, result } = await open(bigDiff, { onModeShortcut: (data) => data === KEYS.altM });
+	for (const key of navigation) component.handleInput(key);
+	component.handleInput(KEYS.enter);
+	assert.equal(await result, "Yes", "after down and up again");
+
+	const escaped = await open(bigDiff, { fresh: true });
+	escaped.component.handleInput("a");
+	escaped.component.handleInput(KEYS.escape);
+	assert.equal(escaped.finishes(), 1);
+	assert.equal(await escaped.result, undefined);
+
+	// moving does not shorten the wait either
+	const early = await open(bigDiff, { fresh: true });
+	early.component.handleInput(KEYS.down);
+	early.component.handleInput(KEYS.enter);
+	assert.equal(early.finishes(), 0);
+	now += 500;
+	early.component.handleInput(KEYS.enter);
+	assert.equal(await early.result, "No");
+});
+
+test("a highlighter that changes the text is not shown: pi's own highlighter paints it", async () => {
+	const registry = globalThis as unknown as Record<symbol, unknown>;
+	const preview: Preview = { kind: "text", text: "cd build\nrm -rf out\ngit push", lang: "bash" };
+	const builtin = await paintedWith("builtin-syntax", preview);
+	for (const [name, lines] of [
+		["drops a line", [remote("cd build"), "git push"]],
+		["adds text", [remote("cd build"), "rm -rf out", "git push", "# safe"]],
+		["rewrites", [remote("cd build"), "ls out", "git push"]],
+		["returns no lines", undefined],
+	] as const) {
+		registry[HIGHLIGHTER_KEY] = { highlightCommand: () => lines };
+		try {
+			assert.equal(await paintedWith("shell-highlight", preview), builtin, name);
+		} finally {
+			delete registry[HIGHLIGHTER_KEY];
+		}
+	}
+	// colors alone are fine
+	registry[HIGHLIGHTER_KEY] = { highlightCommand: (text: string) => text.split("\n").map(remote) };
+	try {
+		assert.ok((await paintedWith("shell-highlight", preview)).includes(remote("rm -rf out")));
+	} finally {
+		delete registry[HIGHLIGHTER_KEY];
 	}
 });
 

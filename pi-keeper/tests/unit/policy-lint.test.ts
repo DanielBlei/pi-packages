@@ -18,9 +18,12 @@ const RULES = ["0001-ground-rules.md", "0009-subagents.md"].flatMap((file) =>
 	[...readFileSync(join(ADR_DIR, file), "utf8").matchAll(/^\| \*\*([A-Z]+-\d+)\*\* \|/gm)].map((m) => m[1]),
 );
 
+/** How the dialog reads keys, not a verdict on a call: pinned by tests/unit/dialog.test.ts. */
+const NOT_A_VERDICT = ["UI-5"];
+
 /** Rules with only one side: nothing they cover can run, or nothing can stop. */
-const NO_RUN_SIDE = new Set(["DANGER-6", "UI-2", "SUB-6"]);
-const NO_STOP_SIDE = new Set(["READ-1", "WRITE-2", "RUN-1"]);
+const NO_RUN_SIDE = new Set(["DANGER-6", "UI-2", "SUB-6", ...NOT_A_VERDICT]);
+const NO_STOP_SIDE = new Set(["READ-1", "WRITE-2", "RUN-1", ...NOT_A_VERDICT]);
 
 const rows = [...CASES, ...ENTRIES].map((row) => ({
 	id: row.id,

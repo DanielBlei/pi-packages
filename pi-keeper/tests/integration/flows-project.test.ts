@@ -6,7 +6,7 @@ import { describe, before, it, after } from "node:test";
 import { startPi, type Harness, restoreBell } from "../mocks/pi.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { sandboxed, PERMISSION, telemetry, PACKAGE_ROOT, notes, writeRules, rulesFile, trustStore } from "../mocks/flows.ts";
 
 after(() => restoreBell());
@@ -63,6 +63,25 @@ describe("flow 2: trust review of a hand-edited rules file", () => {
 		assert.equal((await h.tool("bash", { command: "make test" })).blocked, false);
 		assert.equal(h.dialogs.length, 3, "reviewed at the prompt, then silent");
 		h.assertNoPendingAnswers();
+	});
+});
+
+describe("flow 2b: a rules file that cannot be read", () => {
+	const sb = sandboxed();
+	before(() => writeRules(sb, { deny: ["Bash(npm publish *)"] }));
+
+	it("/permissions add says it was not saved and leaves the file alone", { skip: process.getuid?.() === 0 }, async () => {
+		const h = await startPi({ sandbox: sb });
+		await h.session();
+		const content = readFileSync(rulesFile(sb), "utf8");
+		chmodSync(rulesFile(sb), 0o000);
+		try {
+			await h.command("permissions", "add ask git push *");
+		} finally {
+			chmodSync(rulesFile(sb), 0o600);
+		}
+		assert.match(notes(h).join("\n"), /Could not save to .*cannot be read \(EACCES\); not overwriting it/);
+		assert.equal(readFileSync(rulesFile(sb), "utf8"), content);
 	});
 });
 
