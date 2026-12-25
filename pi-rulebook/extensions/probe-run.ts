@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getPackageDir } from "@earendil-works/pi-coding-agent";
-import type { ProbeResult } from "./probe.ts";
+import type { ProbeResult, Sample } from "./probe.ts";
 
 /** The child is killed after this: a catastrophic regex cannot block the turn for longer (RB-25). Legit checks need jiti startup and a cold cache, so this leaves room for a loaded machine. */
 const PROBE_DEADLINE_MS = 5_000;
@@ -53,7 +53,7 @@ export function boundedProbe(
 	kind: "user" | "project",
 	oldText: string | undefined,
 	newText: string,
-	answers: readonly string[],
+	samples: readonly Sample[],
 	deadline = PROBE_DEADLINE_MS,
 	runtime = process.execPath,
 ): BoundedProbe {
@@ -62,7 +62,7 @@ export function boundedProbe(
 		const register = jitiRegister();
 		const child = join(HERE, "probe-child.ts");
 		const run = spawnSync(runtime, register === undefined ? [child] : ["--import", register, child], {
-			input: JSON.stringify({ file, kind, oldText, newText, answers }),
+			input: JSON.stringify({ file, kind, oldText, newText, samples }),
 			timeout: deadline,
 			killSignal: "SIGKILL",
 			maxBuffer: PROBE_MAX_BUFFER,

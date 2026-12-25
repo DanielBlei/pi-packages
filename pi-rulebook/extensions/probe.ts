@@ -1,10 +1,10 @@
 /**
  * The regex check (docs/adr/0002-rules-and-evidence.md, RB-25, RB-26): when a rule file is
- * written, which recent answers start or stop firing under the new text?
+ * written, which recent replies start or stop firing under the new text?
  *
- * The corpus is the assistant answers of the most recently changed session files,
- * read at most once a minute. Each answer is matched the way a turn end matches it
- * (`ruleSentence`, the scan cap included), under the old rule and the new one.
+ * The corpus is the assistant's answers and shell commands in the most recently changed
+ * session files, read at most once a minute. Each is matched the way the engine matches it
+ * (`ruleSentence`, the scan cap included; `ruleCommand`), under the old rule and the new one.
  *
  * Free of pi types: the caller supplies the sessions folder and the file texts.
  */
@@ -12,7 +12,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { RuleFolder } from "./paths.ts";
-import { parseRuleFile, RULE_SCAN_CAP, ruleSentence, quoteSentence, type RulebookRule } from "./rulebook.ts";
+import { parseRuleFile, RULE_SCAN_CAP, type RuleTrigger, ruleCommand, ruleSentence, quoteSentence, type RulebookRule } from "./rulebook.ts";
+import { SHELL_TOOLS } from "./evidence.ts";
 
 export const PROBE_SESSION_FILES = 100;
 export const PROBE_ANSWERS = 2_000;
@@ -23,8 +24,12 @@ const CORPUS_TTL_MS = 60_000;
 export const PROBE_SHOWN = 3;
 export const PROBE_SHOWN_TO_MODEL = 8;
 
-/** The text of each assistant message, newest session first. */
-export function readAnswers(sessionsRoot: string, files = PROBE_SESSION_FILES, cap = PROBE_ANSWERS): string[] {
+/** Something the model did: an answer as plain text, or a shell command. */
+export type Sample = string | { readonly command: string };
+const triggerOf = (sample: Sample): RuleTrigger => (typeof sample === "string" ? "reply" : "command");
+
+/** The answers and the shell commands of the assistant, newest session first, at most `cap` of each. */
+export function readSamples(sessionsRoot: string, files = PROBE_SESSION_FILES, cap = PROBE_ANSWERS): Sample[] {
 	const found: { file: string; mtime: number }[] = [];
 	const visit = (dir: string, depth: number): void => {
 		let entries: import("node:fs").Dirent[];
@@ -49,6 +54,7 @@ export function readAnswers(sessionsRoot: string, files = PROBE_SESSION_FILES, c
 	visit(sessionsRoot, 0);
 	found.sort((a, b) => b.mtime - a.mtime);
 	const answers: string[] = [];
+	const calls: Sample[] = [];
 	for (const { file } of found.slice(0, files)) {
 		let text: string;
 		try {
@@ -58,41 +64,52 @@ export function readAnswers(sessionsRoot: string, files = PROBE_SESSION_FILES, c
 		}
 		for (const line of text.split("\n")) {
 			if (!line.includes('"assistant"')) continue;
-			const answer = answerText(line);
-			if (answer !== "") answers.push(answer.length > RULE_SCAN_CAP ? answer.slice(-RULE_SCAN_CAP) : answer);
-			if (answers.length >= cap) return answers;
+			const content = assistantContent(line);
+			const answer = content.flatMap((block) => (block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join("\n");
+			if (answer !== "" && answers.length < cap) answers.push(answer.length > RULE_SCAN_CAP ? answer.slice(-RULE_SCAN_CAP) : answer);
+			for (const { type, name, arguments: input } of content)
+				if (type === "toolCall" && SHELL_TOOLS.has(String(name)) && typeof input?.command === "string" && calls.length < cap)
+					calls.push({ command: input.command });
+			if (answers.length >= cap && calls.length >= cap) return [...answers, ...calls];
 		}
 	}
-	return answers;
+	return [...answers, ...calls];
 }
 
-/** The text blocks of one session line's assistant message; "" for anything else. */
-export function answerText(line: string): string {
+type Block = { type?: string; text?: unknown; name?: unknown; arguments?: { command?: unknown } };
+
+/** The content blocks of one session line's assistant message; none for anything else. */
+function assistantContent(line: string): Block[] {
 	try {
 		const message = (JSON.parse(line) as { message?: { role?: string; content?: unknown } }).message;
-		if (message?.role !== "assistant" || !Array.isArray(message.content)) return "";
-		return message.content
-			.flatMap((block: { type?: string; text?: unknown }) => (block.type === "text" && typeof block.text === "string" ? [block.text] : []))
-			.join("\n");
+		return message?.role === "assistant" && Array.isArray(message.content)
+			? message.content.filter((block): block is Block => typeof block === "object" && block !== null)
+			: [];
 	} catch {
-		return "";
+		return [];
 	}
 }
 
-let cached: { root: string; at: number; answers: string[] } | undefined;
+let cached: { root: string; at: number; samples: Sample[] } | undefined;
 
-/** `readAnswers`, kept for a minute per sessions folder. */
-export function recentAnswers(sessionsRoot: string, now = Date.now()): string[] {
-	if (cached !== undefined && cached.root === sessionsRoot && now - cached.at < CORPUS_TTL_MS) return cached.answers;
-	cached = { root: sessionsRoot, at: now, answers: readAnswers(sessionsRoot) };
-	return cached.answers;
+/** `readSamples`, kept for a minute per sessions folder. */
+export function recentSamples(sessionsRoot: string, now = Date.now()): Sample[] {
+	if (cached !== undefined && cached.root === sessionsRoot && now - cached.at < CORPUS_TTL_MS) return cached.samples;
+	cached = { root: sessionsRoot, at: now, samples: readSamples(sessionsRoot) };
+	return cached.samples;
 }
 
 export type ProbeResult =
 	| { readonly kind: "problem"; readonly problem: string }
 	| {
 			readonly kind: "compared";
+			/** The rule's own examples, which all pass, or it would not load. */
+			readonly examples: number;
 			readonly answers: number;
+			/** What was compared: "replies", "commands" or "answers and commands". */
+			readonly reads: string;
+			/** It looks at what the user asked, which this check cannot judge. */
+			readonly asks: boolean;
 			/** Sentences of answers that fire under the new text and did not before. */
 			readonly started: readonly string[];
 			/** Sentences of answers that fired before and no longer do. */
@@ -105,13 +122,19 @@ export type ProbeResult =
 			readonly off: boolean;
 	  };
 
-/** Compare a rule file's old text (undefined for a new file) with its new one over `answers`. Pure. */
+/** What `rule` fires on in one sample, requests and evidence left aside. */
+function firesOn(rule: RulebookRule | undefined, sample: Sample): string | undefined {
+	if (rule === undefined || !rule.on.includes(triggerOf(sample))) return undefined;
+	return typeof sample === "string" ? ruleSentence(rule, sample) : ruleCommand(rule, sample.command);
+}
+
+/** Compare a rule file's old text (undefined for a new file) with its new one over `samples`. Pure. */
 export function probeRule(
 	file: string,
 	kind: "user" | "project",
 	oldText: string | undefined,
 	newText: string,
-	answers: readonly string[],
+	samples: readonly Sample[],
 ): ProbeResult {
 	const next = parseRuleFile(file, kind, newText);
 	if ("problem" in next) return { kind: "problem", problem: next.problem };
@@ -121,14 +144,28 @@ export function probeRule(
 	const started: string[] = [];
 	const stopped: string[] = [];
 	let both = 0;
-	for (const answer of answers) {
-		const was = before === undefined ? undefined : ruleSentence(before, answer);
-		const now = after === undefined ? undefined : ruleSentence(after, answer);
+	const on = new Set<RuleTrigger>([...next.on, ...(before?.on ?? [])]);
+	const read = samples.filter((sample) => on.has(triggerOf(sample)));
+	for (const sample of read) {
+		const was = firesOn(before, sample);
+		const now = firesOn(after, sample);
 		if (was !== undefined && now !== undefined) both++;
 		else if (now !== undefined) started.push(quoteSentence(now));
 		else if (was !== undefined) stopped.push(quoteSentence(was));
 	}
-	return { kind: "compared", answers: answers.length, started, stopped, both, fresh: oldText === undefined, off: !next.enabled };
+	const reads = [...on].map((trigger) => (trigger === "reply" ? "replies" : "commands")).join(" and ");
+	return {
+		kind: "compared",
+		examples: Object.values(next.examples).reduce((sum, { length }) => sum + length, 0),
+		answers: read.length,
+		reads,
+		asks: next.request !== undefined,
+		started,
+		stopped,
+		both,
+		fresh: oldText === undefined,
+		off: !next.enabled,
+	};
 }
 
 const quotes = (sentences: readonly string[], shown: number): string[] => {
@@ -142,16 +179,26 @@ const quotes = (sentences: readonly string[], shown: number): string[] => {
 /** The check as lines: for the card (`shown` = PROBE_SHOWN) or the model (PROBE_SHOWN_TO_MODEL). */
 export function probeLines(name: string, result: ProbeResult, shown = PROBE_SHOWN): string[] {
 	if (result.kind === "problem") return [`Rule ${name} would not load: ${result.problem}`];
-	if (result.answers === 0) return [`Rule ${name}: no recent answers to check it against.`];
-	if (result.off) return [`Rule ${name} is turned off (enabled: false): it fires on none of ${result.answers} recent answers.`];
+	const { examples } = result;
+	const loads = `Rule ${name} loads${examples === 0 ? "; it has no examples" : examples === 1 ? " and its example passes" : ` and its ${examples} examples pass`}.`;
+	if (result.answers === 0) return [loads, `Rule ${name}: no recent ${result.reads} to check it against.`];
+	if (result.off)
+		return [loads, `Rule ${name} is turned off (enabled: false): it fires on none of ${result.answers} recent ${result.reads}.`];
+	const requests = result.asks ? ["Whether you had asked (unless-asked, when-asked) is not part of this check."] : [];
 	if (result.fresh)
-		return [`New rule ${name} fires on ${result.started.length} of ${result.answers} recent answers.`, ...quotes(result.started, shown)];
+		return [
+			loads,
+			`New rule ${name} fires on ${result.started.length} of ${result.answers} recent ${result.reads}.`,
+			...quotes(result.started, shown),
+			...requests,
+		];
 	const lines = [
-		`Rule ${name} on ${result.answers} recent answers: ${result.started.length} start firing, ${result.stopped.length} stop, ${result.both} fire as before.`,
+		loads,
+		`Rule ${name} on ${result.answers} recent ${result.reads}: ${result.started.length} start firing, ${result.stopped.length} stop, ${result.both} fire as before.`,
 	];
 	if (result.started.length > 0) lines.push("Starts firing:", ...quotes(result.started, shown));
 	if (result.stopped.length > 0) lines.push("Stops firing:", ...quotes(result.stopped, shown));
-	return lines;
+	return [...lines, ...requests];
 }
 
 /** The rule folder `path` is a rule file of: a `.md` file directly inside it (RB-25). */

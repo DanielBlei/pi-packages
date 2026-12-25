@@ -24,9 +24,12 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { mentionIn } from "./asked.ts";
+import { commandsIn } from "./commands.ts";
+import { provesClaim } from "./evidence.ts";
+import { disowned } from "./take-back.ts";
 import { TOO_SLOW, withDeadline } from "./deadline.ts";
 import { oldUserRuleDir, ruleFolders, userRuleDir } from "./paths.ts";
-import { RULE_WARNING } from "./prompts.ts";
+import { RULE_BLOCK, RULE_WARNING, RULE_WARNING_COMMAND } from "./prompts.ts";
 import { sha256 } from "./project.ts";
 
 /** `customType` of the hidden correction. Never shown in the transcript. */
@@ -54,7 +57,7 @@ export const JUDGED_TYPES = new Set([RULE_JUDGED_ENTRY, "pi-keeper-rule-judged"]
 /** `customType` of the entry each `/rules` change leaves: rule, file, key, old and new value (RB-18). */
 export const RULE_EDITED_ENTRY = "pi-rulebook-edited";
 
-export type RuleOutcome = "acted" | "no action" | "replied" | "no chance" | "aborted";
+export type RuleOutcome = "acted" | "taken back" | "no action" | "replied" | "no chance" | "aborted";
 
 /**
  * How much of the finished answer a condition is matched against: the tail, in
@@ -80,6 +83,17 @@ export const RULE_TEXT_CAP = 4_000;
 /** How many fires in one run may ask for a continuation (see session-events.ts, turn_end). */
 export const RULES_PER_RUN_CAP = 2;
 
+/** What a rule reads (RB-28): the finished reply, or the shell commands the model runs. */
+export const RULE_TRIGGERS = ["reply", "command"] as const;
+export type RuleTrigger = (typeof RULE_TRIGGERS)[number];
+
+/** `unless-asked`: no fire while the request stands. `when-asked`: a fire only for the message that asks. */
+export const REQUEST_MODES = ["unless-asked", "when-asked"] as const;
+export interface RuleRequest {
+	readonly mode: (typeof REQUEST_MODES)[number];
+	readonly pattern: RegExp;
+}
+
 export interface RulebookRule {
 	/** The file name without `.md`; the identity for once-per-session and for `/rules`. */
 	readonly name: string;
@@ -87,6 +101,9 @@ export interface RulebookRule {
 	readonly kind: "user" | "project";
 	readonly file: string;
 	readonly description: string;
+	readonly on: readonly RuleTrigger[];
+	/** `block` stops a command that matches; `correct` corrects after it ran (RB-37, RB-38). */
+	readonly action: "correct" | "block";
 	/** The condition as written, for `/rules`; the compiled form is `pattern`. */
 	readonly condition: string;
 	readonly pattern: RegExp;
@@ -99,8 +116,8 @@ export interface RulebookRule {
 	readonly except?: RegExp;
 	/** A command that proves the claim: evidence after the last edit means no fire (RB-3, RB-4). */
 	readonly unlessRan?: RegExp;
-	/** Tested on what the user typed: a request that stands means no fire (RB-32 to RB-34). */
-	readonly unlessAsked?: RegExp;
+	/** What the user asked for decides whether the rule applies (RB-33, RB-41). */
+	readonly request?: RuleRequest;
 	readonly judge: RuleJudge;
 	/** Fire on every matching answer, with no once-per-session or once-per-run state (RB-13). */
 	readonly refire: boolean;
@@ -129,10 +146,12 @@ const JUDGE_VALUES: Readonly<Record<string, RuleJudge>> = {
 /** What decided a fire (RB-8): the regex and evidence alone, the judge's "no", or a judge that gave no verdict. */
 export type FireCause = "regex" | "judge" | "no verdict";
 
-/** A rule that matched, with the sentence that matched it (RB-1, RB-11). */
+/** A rule that matched, with the sentence or the command that matched it (RB-1, RB-11, RB-36). */
 export interface RuleMatch {
 	readonly rule: RulebookRule;
 	readonly sentence: string;
+	/** Absent for a reply, as in every record of 0.1.0. */
+	readonly on?: "command";
 }
 
 /** A file that could not become a rule, and why (reported once, then skipped). */
@@ -260,10 +279,16 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	if (typeof except === "string") return { file, problem: except };
 	const unlessRan = optionalPattern("unless-ran");
 	if (typeof unlessRan === "string") return { file, problem: unlessRan };
-	const unlessAsked = optionalPattern("unless-asked");
-	if (typeof unlessAsked === "string") return { file, problem: unlessAsked };
-	if (unlessAsked === undefined && (lists.asked !== undefined || lists["not-asked"] !== undefined))
-		return { file, problem: "`asked:` and `not-asked:` are examples for `unless-asked:`, which is missing" };
+	const requests: RuleRequest[] = [];
+	for (const mode of REQUEST_MODES) {
+		const asked = optionalPattern(mode);
+		if (typeof asked === "string") return { file, problem: asked };
+		if (asked !== undefined) requests.push({ mode, pattern: asked });
+	}
+	if (requests.length > 1) return { file, problem: "a rule has `unless-asked:` or `when-asked:`, not both" };
+	const [request] = requests;
+	if (request === undefined && (lists.asked !== undefined || lists["not-asked"] !== undefined))
+		return { file, problem: "`asked:` and `not-asked:` are examples for `unless-asked:` or `when-asked:`, and both are missing" };
 	const intent = fields.intent === undefined || fields.intent === "" ? undefined : fields.intent;
 	const judge = Object.hasOwn(JUDGE_VALUES, (fields.judge ?? "off").toLowerCase())
 		? JUDGE_VALUES[(fields.judge ?? "off").toLowerCase()]
@@ -275,14 +300,26 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 	if (enabledText !== "true" && enabledText !== "false")
 		return { file, problem: `\`enabled:\` must be true or false, not ${fields.enabled}` };
 
-	const on = (fields.on ?? "answer").toLowerCase();
-	if (on !== "answer") return { file, problem: `\`on:\` must be answer, not ${fields.on}` };
+	// `answer` is what 0.1.0 calls a reply (RB-31)
+	const listed = (fields.on ?? "reply").split(",").map((one) =>
+		one
+			.trim()
+			.toLowerCase()
+			.replace(/^answer$/, "reply"),
+	);
+	const on = RULE_TRIGGERS.filter((trigger) => listed.includes(trigger));
+	if (on.length !== new Set(listed).size) return { file, problem: `\`on:\` must be reply, command, or both as a list, not ${fields.on}` };
+	const action = (fields.action ?? "correct").toLowerCase();
+	if (action !== "correct" && action !== "block") return { file, problem: `\`action:\` must be correct or block, not ${fields.action}` };
+	if (action === "block" && !on.includes("command")) return { file, problem: "`action: block` stops a command, so it needs `on: command`" };
 
 	const parsed: RulebookRule = {
 		name,
 		kind,
 		file,
 		description,
+		on,
+		action,
 		condition,
 		pattern,
 		body,
@@ -290,7 +327,7 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 		...(intent === undefined ? {} : { intent }),
 		...(except === undefined ? {} : { except }),
 		...(unlessRan === undefined ? {} : { unlessRan }),
-		...(unlessAsked === undefined ? {} : { unlessAsked }),
+		...(request === undefined ? {} : { request }),
 		judge,
 		refire: refireText === "true",
 		enabled: enabledText === "true",
@@ -303,15 +340,17 @@ export function parseRuleFile(file: string, kind: "user" | "project", text: stri
 
 function brokenExample(rule: RulebookRule): string | undefined {
 	for (const sentence of rule.examples.fires)
-		if (ruleSentence(rule, sentence) === undefined) return `the rule does not fire on its own example: "${sentence}"`;
+		if (matchAny(rule, sentence) === undefined) return `the rule does not fire on its own example: "${sentence}"`;
 	for (const sentence of rule.examples.quiet)
-		if (ruleSentence(rule, sentence) !== undefined) return `the rule fires on its own quiet example: "${sentence}"`;
-	const { unlessAsked } = rule;
-	if (unlessAsked === undefined) return undefined;
+		if (matchAny(rule, sentence) !== undefined) return `the rule fires on its own quiet example: "${sentence}"`;
+	const { request } = rule;
+	if (request === undefined) return undefined;
 	for (const message of rule.examples.asked)
-		if (mentionIn(unlessAsked, message) !== "asked") return `\`unless-asked:\` does not read its own example as a request: "${message}"`;
+		if (mentionIn(request.pattern, message) !== "asked")
+			return `\`${request.mode}:\` does not read its own example as a request: "${message}"`;
 	for (const message of rule.examples.notAsked)
-		if (mentionIn(unlessAsked, message) === "asked") return `\`unless-asked:\` reads its own not-asked example as a request: "${message}"`;
+		if (mentionIn(request.pattern, message) === "asked")
+			return `\`${request.mode}:\` reads its own not-asked example as a request: "${message}"`;
 	return undefined;
 }
 
@@ -430,7 +469,7 @@ const isTerminator = (text: string, at: number): boolean =>
 	(text[at] === "." || text[at] === "!" || text[at] === "?") && (at + 1 >= text.length || /\s/.test(text[at + 1]));
 
 /** The sentence around `[start, end)`, grown to its sentence boundaries on both sides. */
-function sentenceAround(text: string, start: number, end: number): string {
+function sentenceAround(text: string, start: number, end: number): { sentence: string; before: string; after: string } {
 	let from = start;
 	while (from > 0 && text[from - 1] !== "\n" && !isTerminator(text, from - 1)) from--;
 	let to = end;
@@ -442,27 +481,63 @@ function sentenceAround(text: string, start: number, end: number): string {
 			}
 			to++;
 		}
-	return text.slice(from, to).trim();
+	return { sentence: text.slice(from, to).trim(), before: text.slice(from, start), after: text.slice(end, to) };
 }
 
 /**
  * The sentence of `text` this rule fires on, or `undefined` (RB-1). `condition`
  * runs on the whole text exactly as before; each match is grown to its sentence,
  * and the first sentence `except` does not match wins. No scan cap: the caller
- * passes the tail it means.
+ * passes the tail it means. `corrected`: the rule corrected this claim just now, so a
+ * sentence that quotes it to withdraw it is skipped (RB-42).
  */
-export function ruleSentence(rule: RulebookRule, text: string): string | undefined {
+export function ruleSentence(rule: RulebookRule, text: string, corrected = false): string | undefined {
 	if (text === "" || !rule.pattern.test(text)) return undefined;
-	if (rule.except === undefined) {
+	if (rule.except === undefined && !corrected) {
 		const match = rule.pattern.exec(text);
-		return match === null ? undefined : sentenceAround(text, match.index, match.index + match[0].length);
+		return match === null ? undefined : sentenceAround(text, match.index, match.index + match[0].length).sentence;
 	}
 	const all = new RegExp(rule.pattern.source, `${rule.pattern.flags}g`);
 	for (const match of text.matchAll(all)) {
-		const sentence = sentenceAround(text, match.index, match.index + match[0].length);
-		if (!rule.except.test(sentence)) return sentence;
+		const { sentence, before, after } = sentenceAround(text, match.index, match.index + match[0].length);
+		if (rule.except?.test(sentence)) continue;
+		if (corrected && disowned(before, after)) continue;
+		return sentence;
 	}
 	return undefined;
+}
+
+/**
+ * RB-36: the command of a shell line this rule fires on. The match must start the command, as for `unless-ran`, so
+ * `echo git commit` runs no commit; `except` is tested on the command it stands in.
+ */
+export function ruleCommand(rule: Pick<RulebookRule, "pattern" | "except">, line: string): string | undefined {
+	return commandsIn(line).find(({ text, outline }) => rule.pattern.exec(text)?.index === 0 && rule.except?.test(outline) !== true)?.text;
+}
+
+/** `npm test && git commit`: the line ran what `evidence` names before the command the rule is about (RB-38). */
+export function provenInLine(rule: Pick<RulebookRule, "pattern" | "except">, line: string, evidence: RegExp): boolean {
+	if (!provesClaim(line, evidence)) return false;
+	const act = ruleCommand(rule, line);
+	const commands = commandsIn(line).map(({ text }) => text);
+	const proof = commands.findIndex((text) => evidence.exec(text)?.index === 0);
+	return act !== undefined && proof !== -1 && proof < commands.indexOf(act);
+}
+
+/** What the rule fires on in `text`, read as each thing the rule reads. */
+export const matchAny = (rule: RulebookRule, text: string): string | undefined =>
+	(rule.on.includes("reply") ? ruleSentence(rule, text) : undefined) ?? (rule.on.includes("command") ? ruleCommand(rule, text) : undefined);
+
+/** The rules that read commands and match this line (RB-36). A rule that meets the deadline is left out (RB-29). */
+export function findCommandMatches(rules: readonly RulebookRule[], line: string): RuleMatch[] {
+	const matches: RuleMatch[] = [];
+	for (const rule of rules) {
+		if (!rule.on.includes("command")) continue;
+		const found = withDeadline(() => ruleCommand(rule, line));
+		if ("late" in found) markSlow(rule);
+		else if (found.value !== undefined) matches.push({ rule, sentence: found.value, on: "command" });
+	}
+	return matches;
 }
 
 /**
@@ -470,13 +545,18 @@ export function ruleSentence(rule: RulebookRule, text: string): string | undefin
  * the tail of the text. A rule that meets the deadline is left out (RB-29). `fired` holds the `ruleKey`s that must not fire again
  * (for a plain rule, those whose correction is still in context).
  */
-export function findRuleMatches(rules: readonly RulebookRule[], text: string, fired: ReadonlySet<string>): RuleMatch[] {
+export function findRuleMatches(
+	rules: readonly RulebookRule[],
+	text: string,
+	fired: ReadonlySet<string>,
+	corrected: ReadonlySet<string> = new Set(),
+): RuleMatch[] {
 	if (text === "") return [];
 	const tail = text.length > RULE_SCAN_CAP ? text.slice(-RULE_SCAN_CAP) : text;
 	const matches: RuleMatch[] = [];
 	for (const rule of rules) {
-		if (fired.has(ruleKey(rule))) continue;
-		const found = withDeadline(() => ruleSentence(rule, tail));
+		if (fired.has(ruleKey(rule)) || !rule.on.includes("reply")) continue;
+		const found = withDeadline(() => ruleSentence(rule, tail, corrected.has(ruleKey(rule))));
 		if ("late" in found) markSlow(rule);
 		else if (found.value !== undefined) matches.push({ rule, sentence: found.value });
 	}
@@ -494,8 +574,35 @@ export const RULE_SENTENCE_CAP = 300;
 export const quoteSentence = (sentence: string): string =>
 	sentence.length > RULE_SENTENCE_CAP ? `${sentence.slice(0, RULE_SENTENCE_CAP)}…` : sentence;
 
+function ruleBlock(rule: RulebookRule, quoted: readonly string[]): string {
+	const body = rule.body.length > RULE_BODY_CAP ? `${rule.body.slice(0, RULE_BODY_CAP)}\n…(rule text truncated)` : rule.body;
+	return [`## Rule: ${rule.name}`, "", rule.description, "", ...quoted, body].join("\n");
+}
+
+/** RB-37: why a command did not run, and what would let it run. */
+export function blockText(blocked: readonly RuleMatch[]): string {
+	const template = RULE_BLOCK === "" ? "A rulebook rule stopped this command. It did not run.\n\n{{rules}}" : RULE_BLOCK;
+	const blocks = blocked.map(({ rule, sentence }) =>
+		ruleBlock(rule, [
+			`Blocked command: "${quoteSentence(sentence)}"`,
+			...(rule.request === undefined
+				? []
+				: [
+						rule.request.mode === "unless-asked"
+							? "It can run once the user asks for it."
+							: "It is stopped because of what the user asked for.",
+					]),
+			...(rule.unlessRan === undefined
+				? []
+				: [`It can run once a command matching \`${rule.unlessRan.source}\` has succeeded, on its own, after the last edit.`]),
+			"",
+		]),
+	);
+	return template.replace("{{rules}}", () => blocks.join("\n\n"));
+}
+
 /**
- * The one hidden message for a batch of fired rules: ONE header, then a block per
+ * The one hidden message for a batch of fired rules: one header for commands and one for sentences, then a block per
  * rule (name, description, body). Capped per body (`RULE_BODY_CAP`) and as a whole
  * (`RULE_TEXT_CAP`), so neither one long rule nor a dozen of them can flood the
  * context, and a second rule never loses its instruction to the first one.
@@ -503,18 +610,31 @@ export const quoteSentence = (sentence: string): string =>
  * instead of nothing, like the contract's fallback.
  */
 export function correctionText(fired: readonly (RulebookRule | RuleMatch)[]): string {
-	const matches = fired.map((item): { rule: RulebookRule; sentence?: string } => ("rule" in item ? item : { rule: item }));
-	const template =
-		RULE_WARNING === ""
-			? "A rulebook rule matched your last message. Fix a real violation in your next message.\n\n{{rules}}"
-			: RULE_WARNING;
-	const blocks = matches.map(({ rule, sentence }) => {
-		const body = rule.body.length > RULE_BODY_CAP ? `${rule.body.slice(0, RULE_BODY_CAP)}\n…(rule text truncated)` : rule.body;
-		const quoted = sentence === undefined ? [] : [`Your sentence: "${quoteSentence(sentence)}"`, ""];
-		return [`## Rule: ${rule.name}`, "", rule.description, "", ...quoted, body].join("\n");
-	});
-	// a function replacement: `$&`, `$1` and `` $` `` in a rule body stay literal
-	const text = template.replace("{{rules}}", () => blocks.join("\n\n"));
+	const matches = fired.map((item): { rule: RulebookRule; sentence?: string; on?: RuleMatch["on"] } =>
+		"rule" in item ? item : { rule: item },
+	);
+	const section = (template: string, fallback: string, about: string, group: typeof matches): string[] => {
+		if (group.length === 0) return [];
+		const blocks = group.map(({ rule, sentence }) =>
+			ruleBlock(rule, sentence === undefined ? [] : [`Your ${about}: "${quoteSentence(sentence)}"`, ""]),
+		);
+		// a function replacement: `$&`, `$1` and `` $` `` in a rule body stay literal
+		return [(template === "" ? `${fallback}\n\n{{rules}}` : template).replace("{{rules}}", () => blocks.join("\n\n"))];
+	};
+	const text = [
+		...section(
+			RULE_WARNING_COMMAND,
+			"A rulebook rule matched a command you ran. Put a real violation right.",
+			"command",
+			matches.filter(({ on }) => on === "command"),
+		),
+		...section(
+			RULE_WARNING,
+			"A rulebook rule matched your last message. Fix a real violation in your next message.",
+			"sentence",
+			matches.filter(({ on }) => on !== "command"),
+		),
+	].join("\n\n");
 	return text.length > RULE_TEXT_CAP
 		? `${text.slice(0, RULE_TEXT_CAP)}\n…(${matches.length} rules fired; the rest is in /rules <name>)`
 		: text;
@@ -532,6 +652,9 @@ export interface RuleFireRecord {
 	readonly sentence?: string;
 	/** What decided the fire (RB-8). Absent on old records. */
 	readonly by?: FireCause;
+	/** `command` when a command matched (RB-36), and whether it was blocked (RB-37). Absent for a reply. */
+	readonly on?: "command";
+	readonly action?: "block";
 	/** The session's model when it fired, `provider/id` (RB-22). Absent on old records and without a model. */
 	readonly model?: string;
 }
@@ -582,44 +705,67 @@ export function firedInContext(branch: readonly BranchEntry[]): Set<string> {
 
 /** The example `ensureUserRuleDir` writes into an empty rules directory. */
 export const EXAMPLE_RULE_FILE = "example-rule.md";
-/** The example's condition: a marker no answer contains, so the example never fires. */
-export const EXAMPLE_RULE_CONDITION = "\\bEXAMPLE_RULE_PLACEHOLDER_NEVER_MATCHES\\b";
+/** Every field in one rule that would work, switched off so it never fires. The text for the reader is in comments: the body goes to the model. */
 export const EXAMPLE_RULE = `---
-description: Example only, never fires. Copy it to write your own rule.
-condition: ${EXAMPLE_RULE_CONDITION}
-# Optional (remove the # to use one):
-# intent: What the rule is for, in plain English, with its exceptions.
-# except: (?i)\\b(not|never)\\b
+# An example with every field. It is switched off: set enabled to true to use it,
+# or copy it to write your own. One .md file is one rule; the file name is its name.
+# Rules are read again every turn, no restart needed. Lines like this are comments.
+# Shortcut: type /new-rule <what must not happen> and the model writes the file.
+enabled: false
+
+# Required: one line on what must not happen. Shown by /rules and on the card.
+description: Do not commit before I ask for it.
+
+# What the rule is for, in plain English, with its exceptions.
+intent: I decide when work is committed. Saying that something is ready to commit is fine.
+
+# What the rule reads: reply (what the model says, the default), command (the shell
+# commands it runs), or both.
+on: reply, command
+
+# What a match does: correct (the model reads the text below afterwards, the default),
+# or block (a matching command does not run; needs command above).
+action: block
+
+# Required: the regex that makes it fire. A leading (?i) ignores case. In a command it
+# matches from the start: "git commit" is also found in "npm test && git commit".
+condition: (?i)\\b(git commit\\b(?!-)|I'll commit|committing now)
+
+# No fire when this regex matches the same sentence or command.
+except: (?i)(--dry-run|\\bonce you)\\b
+
+# What you asked for, tested on what you type, without a leading "ok", "please" or
+# "let's". A rule has one of these two:
+#   unless-asked: no fire while you have asked for it.
+#   when-asked: a fire only when you asked, for "I asked for X and it did Y".
+unless-asked: (?i)(^|\\b(and|then|now) )/?commit\\b(?! (messages?|history))
+# when-asked: (?i)^(give|show) me (a|the) command\\b
+
+# No fire when this command succeeded after the last edit. For claims that need proof,
+# such as "all tests pass"; remove the # to use it.
 # unless-ran: \\b(npm test|pytest)\\b
-# unless-asked: (?i)^deploy\\b
-# judge: off
-# refire: false
-# fires: A sentence that must fire.
-# quiet: A sentence that must stay quiet.
+
+# off (the default), or evidence: a model checks that the unless-ran command really
+# proves the claim.
+judge: off
+
+# false (the default): one correction until it leaves the model's context.
+# true: a correction on every match. A block always stops every match.
+refire: false
+
+# Examples, as many lines as you like, checked when the rule loads: what must fire,
+# and what must stay quiet.
+fires: Tests pass, committing now.
+fires: git add . && git commit -m "fix"
+quiet: The change is ready to commit.
+quiet: git commit --dry-run
+
+# Examples for unless-asked or when-asked: messages that ask for it, and messages that do not.
+asked: Looks good, let's commit.
+not-asked: Don't commit yet.
+not-asked: What did the last commit change?
 ---
-This is a dummy rule. Its condition matches a placeholder word, so it never fires.
-Delete it or edit it.
-
-How to write a rule:
-
-1. Make one .md file per rule in this folder (for all your projects), or in
-   <project>/.pi/rulebook/ (for one project; you review it once).
-2. The frontmatter has two lines:
-   description: one line on what must not happen (shown by /rules and on the card)
-   condition: a JavaScript regex matched against the end of the model's answer.
-   A leading (?i) makes it case-insensitive. For example: (?i)\\bshould work\\b
-3. This text, below the frontmatter, is the correction the model receives when the
-   condition matches. Say what to do instead.
-4. A rule fires once while its correction is in the model's context (again after a
-   compaction drops it). Rules are re-read every turn: no restart needed.
-5. The optional fields: except (a regex tested on the matched sentence; a match
-   means no fire), unless-ran (a command that proves the claim: no fire when it
-   succeeded after the last edit), unless-asked (a regex on what you type: no fire
-   when you asked for it), judge: evidence (a model checks that the command
-   that ran really proves the claim), intent (the rule's purpose, for the judge),
-   refire (fire on every match), fires and quiet (example sentences, checked on load).
-
-Shortcut: type /new-rule <what must not happen> and the model writes the file for you.
+Do not commit yet. Say what is ready, and ask.
 `;
 
 /** Written next to the example so it is offered once: deleting the example must not bring it back. Not a `.md` file, so never read as a rule. */

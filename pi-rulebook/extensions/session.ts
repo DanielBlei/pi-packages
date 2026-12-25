@@ -2,7 +2,7 @@
 
 import { type RulebookConfig, parseConfig } from "./config.ts";
 import { TypedText } from "./asked.ts";
-import { type FireCause, firedFromBranch, firedInContext } from "./rulebook.ts";
+import { type FireCause, firedFromBranch, firedInContext, type RuleMatch } from "./rulebook.ts";
 
 /** What the rules that fired did, and what the user reviewed. */
 export interface Session {
@@ -12,6 +12,11 @@ export interface Session {
 	inContext: Set<string>;
 	/** `unless-ran` rules fired in this run (RB-3): at most one fire per run. Reset by a user prompt. */
 	runFired: Set<string>;
+	/** Rules that blocked a command in this run (its first block is the fire) and in this turn (RB-37, RB-40). */
+	runBlocked: Set<string>;
+	turnBlocked: Set<string>;
+	/** Commands of this turn that ran and broke a rule: corrected when the turn ends (RB-38). */
+	due: RuleMatch[];
 	/** Fires of this run waiting for their outcome (RB-6): settled at `agent_settled`. */
 	pending: Array<{
 		rule: string;
@@ -19,6 +24,8 @@ export interface Session {
 		unlessRan?: RegExp;
 		ranAt: number;
 		turnsAfter: number;
+		/** The model withdrew the claim after this fire (RB-42). */
+		takenBack?: boolean;
 		by: FireCause;
 		/** Matches the outcome to the fire in the statistics (RB-22). */
 		id: string;
@@ -45,6 +52,9 @@ export const createSession = (): Session => ({
 	fired: new Set(),
 	inContext: new Set(),
 	runFired: new Set(),
+	runBlocked: new Set(),
+	turnBlocked: new Set(),
+	due: [],
 	pending: [],
 	reviewKey: undefined,
 	ignoredKey: undefined,
@@ -62,6 +72,9 @@ export function restoreSession(session: Session, branch: Parameters<typeof fired
 	session.fired = firedFromBranch(branch);
 	session.inContext = firedInContext(branch);
 	session.runFired.clear();
+	session.runBlocked.clear();
+	session.turnBlocked.clear();
+	session.due = [];
 	session.pending = [];
 	session.runFires = 0;
 	session.reviewKey = undefined;

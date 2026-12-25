@@ -114,6 +114,25 @@ describe("RB-32: what counts as typed", () => {
 		assert.equal(fires(h), 1);
 	});
 
+	// RB-41
+	it("an extension's new work ends a when-asked request; its text is not kept", async () => {
+		for (const [source, want] of [
+			["extension", 0],
+			[undefined, 1],
+		] as const) {
+			const sb = sandboxed();
+			writeRule(sb, "show.md", "description: d\ncondition: (?i)\\bI ran it\\b\nwhen-asked: (?i)give me a command", "Show it.");
+			const h = await start(sb);
+			await h.session();
+			await h.say("Give me a command for the open ports");
+			await h.answers("ss -tl");
+			if (source !== undefined) await h.say("run the nightly check", { source });
+			await h.answers("I ran it.");
+			assert.equal(fires(h), want);
+			assert.equal(JSON.stringify(h.records(ASKED_ENTRY)).includes("nightly"), false);
+		}
+	});
+
 	it("nothing is recorded without a rule that reads it", async () => {
 		const sb = sandboxed();
 		writeRule(sb, "plain.md", "description: d\ncondition: should work", "Run it.");

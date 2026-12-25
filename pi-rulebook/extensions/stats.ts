@@ -20,7 +20,7 @@ import { findProjectRoot, sha256 } from "./project.ts";
 export const RECENT_FIRES = 10;
 
 export const FIRE_CAUSES = ["regex", "judge", "no verdict"] as const;
-export const OUTCOMES = ["acted", "no action", "replied", "no chance", "aborted"] as const;
+export const OUTCOMES = ["acted", "taken back", "no action", "replied", "no chance", "aborted"] as const;
 export const JUDGE_ANSWERS = ["yes", "no", "timeout", "error", "unclear", "no model", "aborted"] as const;
 
 export interface RecentFire {
@@ -230,7 +230,9 @@ export function statsLines(stats: RuleStats | undefined, options: { readonly unl
 	];
 	const settled = Object.values(stats.outcomes).reduce((sum, n) => sum + n, 0);
 	if (settled > 0) {
-		const acted = options.unlessRan ? ` · acted share${pct(stats.outcomes.acted ?? 0, settled)}` : "";
+		const acted = options.unlessRan
+			? ` · acted or taken back${pct((stats.outcomes.acted ?? 0) + (stats.outcomes["taken back"] ?? 0), settled)}`
+			: "";
 		lines.push(`Outcomes: ${listed(stats.outcomes, OUTCOMES)}${acted}`);
 	}
 	const calls = Object.values(stats.judge).reduce((sum, n) => sum + n, 0);

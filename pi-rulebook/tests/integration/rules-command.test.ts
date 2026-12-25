@@ -40,7 +40,7 @@ describe("/rules renders the rulebook", () => {
 		assert.equal(existsSync(join(userRules(sb), "example-rule.md")), true);
 	});
 
-	it("on a fresh install /rules creates the folder, seeds the dummy example and lists it", async () => {
+	it("on a fresh install /rules creates the folder, seeds the example, switched off, and lists it", async () => {
 		const sb = sandboxed();
 		const dir = userRules(sb);
 		assert.equal(existsSync(dir), false);
@@ -52,7 +52,7 @@ describe("/rules renders the rulebook", () => {
 		const panel = h.dialogs.at(-1);
 		assert.equal(panel?.kind, "custom", "something is shown, not nothing");
 		assert.match(panel?.title ?? "", /example-rule/);
-		assert.match(panel?.title ?? "", /not fired/);
+		assert.match(panel?.title ?? "", /example-rule · user · off/);
 	});
 
 	// RB-21
@@ -70,7 +70,7 @@ describe("/rules renders the rulebook", () => {
 		assert.match(titles[1] ?? "", /Settings/);
 		assert.match(titles[1] ?? "", /Enabled +on/);
 		assert.match(titles[1] ?? "", /Judge model +default \(the session's model\)/);
-		assert.deepEqual(h.dialogs[1]?.options.slice(0, 4), ["Enabled", "Judge", "Judge model", "Refire"]);
+		assert.deepEqual(h.dialogs[1]?.options.slice(0, 7), ["Enabled", "Reads", "On a match", "My request", "Judge", "Judge model", "Refire"]);
 	});
 
 	it("without a TUI, /rules <name> prints that one rule; an unknown name says so", async () => {
@@ -202,8 +202,8 @@ describe("/rules changes a rule", () => {
 		const h = await start(sb);
 		h.answer(/Load .*rulebook rule/, "Load them");
 		await h.session();
-		// Refire is the fourth row
-		h.answer(/Rule no-claims \(project\)/, { keys: [KEY.down, KEY.down, KEY.down, KEY.enter, KEY.escape] });
+		// Refire is the seventh row
+		h.answer(/Rule no-claims \(project\)/, { keys: [...Array(6).fill(KEY.down), KEY.enter, KEY.escape] });
 		await h.command("rules", "no-claims");
 		assert.match(readFileSync(file, "utf8"), /refire: true/);
 		await h.prompt("go");
@@ -222,10 +222,37 @@ describe("/rules changes a rule", () => {
 		const before = readFileSync(file, "utf8");
 		const h = await start(sb);
 		await h.session();
-		h.answer(/Rule no-claims/, { keys: [KEY.down, KEY.enter, KEY.escape] });
+		h.answer(/Rule no-claims/, { keys: [...Array(4).fill(KEY.down), KEY.enter, KEY.escape] });
 		await h.command("rules", "no-claims");
 		assert.equal(readFileSync(file, "utf8"), before);
 		assert.deepEqual(edited(h), []);
+	});
+
+	// RB-18
+	it("Reads is picked from a list, then a match can block", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const h = await start(sb);
+		await h.session();
+		h.answer(/Rule no-claims/, { keys: [KEY.down, KEY.enter, KEY.down, KEY.enter, KEY.down, KEY.enter, KEY.escape] });
+		await h.command("rules", "no-claims");
+		assert.match(readFileSync(file, "utf8"), /on: command\naction: block\n---/);
+	});
+
+	// RB-41
+	it("My request switches the mode, and is refused on a rule without a request regex", async () => {
+		const sb = sandboxed();
+		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}\nunless-asked: ^claim`, NO_CLAIMS[2]);
+		const plain = writeRule(sb, "plain.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
+		const before = readFileSync(plain, "utf8");
+		const h = await start(sb);
+		await h.session();
+		for (const name of ["no-claims", "plain"]) {
+			h.answer(new RegExp(`Rule ${name}`), { keys: [KEY.down, KEY.down, KEY.down, KEY.enter, KEY.escape] });
+			await h.command("rules", name);
+		}
+		assert.match(readFileSync(file, "utf8"), /\nwhen-asked: \^claim\n/);
+		assert.equal(readFileSync(plain, "utf8"), before);
 	});
 
 	// RB-17
@@ -241,7 +268,7 @@ describe("/rules changes a rule", () => {
 		h.knownModels.push({ provider: "acme", id: "tiny-judge" });
 		await h.session();
 		// Judge model row, open the picker, filter, pick
-		h.answer(/Rule no-claims/, { keys: [KEY.down, KEY.down, KEY.enter, ..."tiny", KEY.enter, KEY.escape] });
+		h.answer(/Rule no-claims/, { keys: [...Array(5).fill(KEY.down), KEY.enter, ..."tiny", KEY.enter, KEY.escape] });
 		await h.command("rules", "no-claims");
 		const config = JSON.parse(readFileSync(join(sb.agentDir, "pi-rulebook.json"), "utf8")) as { ruleJudgeModels: Record<string, string> };
 		assert.deepEqual(config.ruleJudgeModels, { [file]: "acme/tiny-judge" });
@@ -273,14 +300,14 @@ describe("/rules changes a rule", () => {
 	});
 
 	// RB-20
-	it("Change the match hands the user's words to the model, fenced, after the run when one is going", async () => {
+	it("Rewrite the match hands the user's words to the model, fenced, after the run when one is going", async () => {
 		const sb = sandboxed();
 		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
 		const h = await start(sb);
 		await h.session();
 		h.idle = false;
-		// up wraps to the last row, Change the match
-		h.answer(/Rule no-claims/, { keys: [KEY.up, KEY.enter, ..."fires on ```not yet```", KEY.enter] });
+		// the first row of the second tab
+		h.answer(/Rule no-claims/, { keys: ["\t", KEY.enter, ..."fires on ```not yet```", KEY.enter] });
 		await h.command("rules", "no-claims");
 		const sent = h.userMessages.at(-1);
 		assert.equal(sent?.options?.deliverAs, "followUp");
@@ -306,8 +333,8 @@ describe("/rules changes a rule", () => {
 });
 
 // RB-23, RB-27
-describe("Review…", () => {
-	it("Review… hands the model the rule's figures and last fires, and asks it to wait", async () => {
+describe("Review the rule…", () => {
+	it("it hands the model the rule's figures and last fires, and asks it to wait", async () => {
 		const sb = sandboxed();
 		const file = writeRule(sb, "no-claims.md", `${NO_CLAIMS[0]}\n${NO_CLAIMS[1]}`, NO_CLAIMS[2]);
 		const h = await start(sb);
@@ -315,10 +342,10 @@ describe("Review…", () => {
 		await h.prompt("go");
 		await h.turnEnd(BREAKS);
 		await h.settle();
-		// up twice from the top: past Change the match onto Review…
-		h.answer(/Rule no-claims/, { keys: [KEY.up, KEY.up, KEY.enter] });
+		// the second row of the second tab
+		h.answer(/Rule no-claims/, { keys: ["\t", KEY.down, KEY.enter] });
 		await h.command("rules", "no-claims");
-		assert.match(h.dialogs.at(-1)?.title ?? "", /Settings \/ Rule \/ Stats/);
+		assert.match(h.dialogs.at(-1)?.title ?? "", /Settings \/ Ask the model \/ Rule \/ Stats/);
 		const text = String(h.userMessages.at(-1)?.content);
 		assert.match(text, new RegExp(`Review the rulebook rule "no-claims" in ${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}`));
 		assert.match(text, /1 fire · regex 1/);
@@ -342,8 +369,8 @@ describe("the four rule folders", () => {
 		h.answer(/Load 2 rulebook rules/, "Load them");
 		await h.session();
 		for (const [i, file] of files.entries()) {
-			// Refire is the fourth row
-			h.answer(new RegExp(`Rule rule-${i}`), { keys: [KEY.down, KEY.down, KEY.down, KEY.enter, KEY.escape] });
+			// Refire is the seventh row
+			h.answer(new RegExp(`Rule rule-${i}`), { keys: [...Array(6).fill(KEY.down), KEY.enter, KEY.escape] });
 			await h.command("rules", `rule-${i}`);
 			assert.match(readFileSync(file, "utf8"), /refire: true/, file);
 		}

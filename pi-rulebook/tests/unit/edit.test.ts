@@ -69,7 +69,7 @@ test("a value must be one plain line that reads back as itself", () => {
 	assert.match(valueProblem(rule, "intent", "bell\u0007") ?? "", /one line/);
 	assert.match(valueProblem(rule, "description", "") ?? "", /needs a description/);
 	assert.match(valueProblem(rule, "description", " padded") ?? "", /no spaces/);
-	assert.match(valueProblem({ unlessRan: undefined }, "judge", "evidence") ?? "", /needs unless-ran/);
+	assert.match(valueProblem({ ...rule, unlessRan: undefined }, "judge", "evidence") ?? "", /needs unless-ran/);
 	assert.equal(valueProblem(rule, "judge", "evidence"), undefined);
 });
 
@@ -198,4 +198,27 @@ test("editRuleFile refuses a .pi folder that is a link; a check before the renam
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// RB-18
+test("on and action are set like the other fields, and never leave a block that reads no command", () => {
+	const rule = parsed(RULE);
+	assert.match(valueProblem(rule, "action", "block") ?? "", /set Reads to commands first/);
+	assert.match(valueProblem(rule, "on", "calls") ?? "", /reply, command/);
+	const reads = parsed(setRuleField(RULE, "on", "reply, command") ?? "");
+	assert.deepEqual(reads.on, ["reply", "command"]);
+	const blocks = parsed(setRuleField(setRuleField(RULE, "on", "command") ?? "", "action", "block") ?? "");
+	assert.equal(blocks.action, "block");
+	assert.match(valueProblem(blocks, "on", "reply") ?? "", /set On a match to correct first/);
+	assert.equal(setRuleField(RULE, "on", "reply"), RULE, "the default needs no line");
+});
+
+// RB-41
+test("the request mode changes the key and keeps the regex; a rule without one is refused", () => {
+	const text = RULE.replace("fires:", "Unless-asked : (?i)^test\\b # kept\nfires:");
+	const next = setRuleField(text, "request", "when-asked") ?? "";
+	assert.equal(next, text.replace("Unless-asked :", "when-asked:"));
+	assert.equal(parsed(next).request?.mode, "when-asked");
+	assert.equal(valueProblem(parsed(next), "request", "unless-asked"), undefined);
+	assert.match(valueProblem(parsed(RULE), "request", "when-asked") ?? "", /Rewrite the match/);
 });

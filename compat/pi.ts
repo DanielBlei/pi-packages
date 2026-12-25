@@ -202,9 +202,10 @@ export async function openPi(at: Home, options: PiOptions) {
 			return pi.types.filter((type) => type === "pi-keeper-rule" || type === "pi-rulebook-correction").length;
 		},
 		/** Send a prompt; the model gives these answers, then "ok". */
-		async say(...answers: Array<string | FauxContentBlock>): Promise<void> {
+		say: (...answers: Array<string | FauxContentBlock>): Promise<void> => pi.ask("go", ...answers),
+		async ask(prompt: string, ...answers: Array<string | FauxContentBlock>): Promise<void> {
 			faux.setResponses([...answers, "ok", "ok", "ok"].map((answer) => fauxAssistantMessage(answer)));
-			await runtime.session.prompt("go");
+			await runtime.session.prompt(prompt);
 		},
 		commands: (): string[] =>
 			runtime.session.extensionRunner

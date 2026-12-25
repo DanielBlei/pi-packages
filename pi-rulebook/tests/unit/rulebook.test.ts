@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
 	compileCondition,
 	ensureUserRuleDir,
+	EXAMPLE_RULE,
 	EXAMPLE_RULE_FILE,
 	correctionText,
 	firedFromBranch,
@@ -436,13 +437,9 @@ test("ensureUserRuleDir creates the folder with one example that parses, and lea
 		assert.equal(dir, userRuleDir(agentDir));
 		const book = loadRulebook({ cwd: agentDir, agentDir, trustedHash: () => undefined });
 		assert.deepEqual(book.problems, []);
-		assert.equal(book.rules.length, 1);
-		assert.equal(book.rules[0]?.file.endsWith(EXAMPLE_RULE_FILE), true);
-		assert.equal(
-			matchRules(book.rules, "This should work now. All tests pass. EXAMPLE rule.", new Set()).length,
-			0,
-			"the example is a dummy",
-		);
+		assert.deepEqual(book.rules, []);
+		assert.equal(book.disabled[0]?.file.endsWith(EXAMPLE_RULE_FILE), true);
+		assert.equal(matchRules(book.rules, "This should work now. All tests pass. EXAMPLE rule.", new Set()).length, 0, "the example is off");
 		rmSync(join(dir, EXAMPLE_RULE_FILE));
 		writeFileSync(join(dir, "mine.md"), "---\ndescription: d\ncondition: x\n---\nbody");
 		ensureUserRuleDir(agentDir);
@@ -506,7 +503,7 @@ test("the seeded example rule never fires on an ordinary answer", () => {
 	try {
 		ensureUserRuleDir(agentDir);
 		const book = loadRulebook({ cwd: agentDir, agentDir, trustedHash: () => undefined });
-		const example = book.rules.find((r) => r.file.endsWith(EXAMPLE_RULE_FILE));
+		const example = book.disabled.find((r) => r.file.endsWith(EXAMPLE_RULE_FILE));
 		assert.ok(example !== undefined, "the example parses as a rule");
 		const answers = [
 			"",
@@ -526,13 +523,13 @@ test("the seeded example rule never fires on an ordinary answer", () => {
 });
 
 // RB-28
-test("on: answer is the default and the only value", () => {
+test("on: reply is the default, and answer still means it", () => {
 	const parse = (on: string) => parseRuleFile("/rules/x.md", "user", ruleFile(`description: x\ncondition: bad claim${on}`, "Fix it."));
-	for (const on of ["", "\non: answer", "\non: Answer"]) assert.ok(!("problem" in parse(on)), on);
+	for (const on of ["", "\non: answer", "\non: Answer", "\non: reply"]) assert.ok(!("problem" in parse(on)), on);
 	for (const on of ["\non: input", "\non:"]) {
 		const parsed = parse(on);
 		assert.ok("problem" in parsed, on);
-		assert.match(parsed.problem, /`on:` must be answer/);
+		assert.match(parsed.problem, /`on:` must be reply/);
 	}
 });
 
@@ -594,4 +591,47 @@ test("the entries pi-keeper wrote still count as fired and as in context", () =>
 	];
 	assert.deepEqual([...firedInContext(branch)].sort(), ["a", "b", "c", "d"]);
 	assert.deepEqual([...firedFromBranch(branch)].sort(), ["b", "d"]);
+});
+
+test("the example shows every field, and works once it is switched on", () => {
+	const known = [
+		"description",
+		"intent",
+		"condition",
+		"except",
+		"on",
+		"action",
+		"unless-ran",
+		"unless-asked",
+		"when-asked",
+		"judge",
+		"refire",
+		"enabled",
+	];
+	for (const field of [...known, "fires", "quiet", "asked", "not-asked"])
+		assert.match(EXAMPLE_RULE, new RegExp(`^(# )?${field}: `, "m"), field);
+	const on = parseRuleFile("/r/x.md", "user", EXAMPLE_RULE.replace("enabled: false", "enabled: true"));
+	assert.ok(!("problem" in on), JSON.stringify(on));
+	assert.equal(on.enabled, true);
+	assert.doesNotMatch(on.body, /example/i, "the body is only the correction");
+	const proof = parseRuleFile(
+		"/r/x.md",
+		"user",
+		EXAMPLE_RULE.replace("# unless-ran:", "unless-ran:").replace("judge: off", "judge: evidence"),
+	);
+	assert.ok(!("problem" in proof), JSON.stringify(proof));
+});
+
+// RB-38
+test("a command that ran is corrected in words about the command, next to a sentence in its own", () => {
+	const parsed = parseRuleFile("/r/a.md", "user", ruleFile("description: d\ncondition: x+y", "Do it."));
+	assert.ok(!("problem" in parsed));
+	const command = correctionText([{ rule: parsed, sentence: "sed -i x", on: "command" }]);
+	assert.match(command, /matched a command you ran/);
+	assert.doesNotMatch(command, /your last message/);
+	const both = correctionText([
+		{ rule: parsed, sentence: "sed -i x", on: "command" },
+		{ rule: parsed, sentence: "xy" },
+	]);
+	assert.match(both, /a command you ran[\s\S]*Your command: "sed -i x"[\s\S]*your last message[\s\S]*Your sentence: "xy"/);
 });

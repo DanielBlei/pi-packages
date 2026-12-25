@@ -15,16 +15,19 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { sha256 } from "./project.ts";
-import { parseRuleFile, type RulebookRule } from "./rulebook.ts";
+import { parseRuleFile, REQUEST_MODES, RULE_TRIGGERS, type RulebookRule } from "./rulebook.ts";
 import { writeFileAtomic } from "./files.ts";
 
 /** The fields `/rules` changes, in panel order. */
-export const RULE_EDIT_KEYS = ["enabled", "judge", "refire", "description", "intent"] as const;
+export const RULE_EDIT_KEYS = ["enabled", "on", "action", "request", "judge", "refire", "description", "intent"] as const;
 export type RuleEditKey = (typeof RULE_EDIT_KEYS)[number];
 
 /** A field's value when its line is missing: no line is written to say the default. */
 const DEFAULTS: Readonly<Record<RuleEditKey, string | undefined>> = {
 	enabled: "true",
+	on: "reply",
+	action: "correct",
+	request: "",
 	judge: "off",
 	refire: "false",
 	description: undefined,
@@ -35,20 +38,38 @@ const DEFAULTS: Readonly<Record<RuleEditKey, string | undefined>> = {
 export function ruleFieldValue(rule: RulebookRule, key: RuleEditKey): string {
 	if (key === "enabled") return String(rule.enabled);
 	if (key === "refire") return String(rule.refire);
+	if (key === "on") return rule.on.join(", ");
+	if (key === "action") return rule.action;
+	if (key === "request") return rule.request?.mode ?? "";
 	if (key === "judge") return rule.judge;
 	if (key === "description") return rule.description;
 	return rule.intent ?? "";
 }
 
 /** Why a value cannot be written, or undefined. A value is one plain line that reads back as itself. */
-export function valueProblem(rule: Pick<RulebookRule, "unlessRan">, key: RuleEditKey, value: string): string | undefined {
+export function valueProblem(
+	rule: Pick<RulebookRule, "unlessRan" | "on" | "action" | "request">,
+	key: RuleEditKey,
+	value: string,
+): string | undefined {
 	if (/[\u0000-\u001f\u007f]/.test(value)) return "one line of plain text only";
 	if (value !== value.trim()) return "no spaces at the start or end";
 	if (key === "description" && value === "") return "a rule needs a description";
 	if ((key === "enabled" || key === "refire") && value !== "true" && value !== "false") return `${key} is true or false`;
+	const reads = value.split(", ");
+	if (key === "on" && RULE_TRIGGERS.filter((one) => reads.includes(one)).join(", ") !== value)
+		return "on is reply, command, or reply, command";
+	if (key === "on" && rule.action === "block" && !reads.includes("command"))
+		return "action: block stops a command, so the rule must read commands; set On a match to correct first";
+	if (key === "action" && value !== "correct" && value !== "block") return "action is correct or block";
+	if (key === "action" && value === "block" && !rule.on.includes("command"))
+		return "action: block stops a command, so the rule must read commands; set Reads to commands first";
+	if (key === "request" && rule.request === undefined)
+		return "the rule has no regex for your request yet: use Rewrite the match… and say what you would type";
+	if (key === "request" && !REQUEST_MODES.some((mode) => mode === value)) return "a request is unless-asked or when-asked";
 	if (key === "judge" && value !== "off" && value !== "evidence") return "judge is off or evidence";
 	if (key === "judge" && value === "evidence" && rule.unlessRan === undefined)
-		return "judge: evidence needs unless-ran (the judge only checks a command that ran); ask the model to add one with Change the match";
+		return "judge: evidence needs unless-ran (the judge only checks a command that ran); add one with Rewrite the match…";
 	return undefined;
 }
 
@@ -56,7 +77,7 @@ export function valueProblem(rule: Pick<RulebookRule, "unlessRan">, key: RuleEdi
  * `text` with `key` set to `value`: the first frontmatter line with that key (in
  * any case, as the parser reads it) is replaced; a missing key gets a line before
  * the closing `---`, unless the value is the default; an empty value removes the
- * line. Comments, examples, the body, the line endings and a BOM are kept.
+ * line. `request` keeps its regex and changes the key in front of it. Comments, examples, the body, the line endings and a BOM are kept.
  * `undefined` when the text has no frontmatter to change.
  */
 export function setRuleField(text: string, key: RuleEditKey, value: string): string | undefined {
@@ -70,8 +91,15 @@ export function setRuleField(text: string, key: RuleEditKey, value: string): str
 	const at = lines.findIndex((line, index) => {
 		if (index === 0 || index >= close || line.trimStart().startsWith("#")) return false;
 		const colon = line.indexOf(":");
-		return colon > 0 && line.slice(0, colon).trim().toLowerCase() === key;
+		if (colon < 1) return false;
+		const name = line.slice(0, colon).trim().toLowerCase();
+		return key === "request" ? REQUEST_MODES.some((mode) => mode === name) : name === key;
 	});
+	if (key === "request") {
+		if (at === -1) return undefined;
+		lines[at] = `${value}${lines[at].slice(lines[at].indexOf(":"))}`;
+		return bom + lines.join("\n");
+	}
 	const remove = value === "" && key !== "description";
 	const line = `${key}: ${value}`;
 	if (at !== -1) {

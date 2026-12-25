@@ -16,7 +16,7 @@ import {
 	updateRuleStats,
 	ruleStatsFile,
 } from "../../extensions/stats.ts";
-import { probeLines, probeRule, readAnswers, ruleFolderOf } from "../../extensions/probe.ts";
+import { probeLines, probeRule, readSamples, ruleFolderOf } from "../../extensions/probe.ts";
 import { boundedProbe } from "../../extensions/probe-run.ts";
 
 const fire = (n: number, by = "regex", model = "acme/tiny") => ({
@@ -42,7 +42,7 @@ test("stats count fires by cause and model, judge answers and time, outcomes; th
 	assert.equal(stats.recent[0]?.outcome, "acted");
 	const lines = statsLines(stats, { unlessRan: true }).join("\n");
 	assert.match(lines, /Since 2026-12-16: 12 fires · regex 8 · judge 4/);
-	assert.match(lines, /Outcomes: acted 1 · acted share \(100%\)/);
+	assert.match(lines, /Outcomes: acted 1 · acted or taken back \(100%\)/);
 	assert.match(lines, /Judge: 2 calls · no 1 · timeout 1 · average 5\.5 s · longest 10\.0 s/);
 	assert.match(lines, /Models: acme\/tiny 8 · acme\/big 4/);
 	assert.match(lines, /“All tests pass 11\.” · regex · acted/);
@@ -95,18 +95,27 @@ test("the regex check lists the answers that start and stop firing, and how many
 	assert.deepEqual(result.stopped, ["Not all tests pass yet."]);
 	assert.equal(result.both, 1);
 	const lines = probeLines("claims", result).join("\n");
-	assert.match(lines, /on 4 recent answers: 1 start firing, 1 stop, 1 fire as before/);
+	assert.match(lines, /^Rule claims loads; it has no examples\./);
+	assert.match(lines, /on 4 recent replies: 1 start firing, 1 stop, 1 fire as before/);
 	assert.match(lines, /Starts firing:\n {2}“Everything works now\.”/);
 });
 
 test("the regex check: a new rule, a rule turned off, and a text that would not load", () => {
 	const fresh = probeRule("/r/claims.md", "user", undefined, RULE("(?i)\\btests pass\\b"), ANSWERS);
-	assert.match(probeLines("claims", fresh).join("\n"), /New rule claims fires on 2 of 4 recent answers/);
+	assert.match(probeLines("claims", fresh).join("\n"), /New rule claims fires on 2 of 4 recent replies/);
+	const tried = probeRule(
+		"/r/claims.md",
+		"user",
+		undefined,
+		RULE("(?i)\\btests pass\\b", "fires: All tests pass.\nquiet: Done.\n"),
+		ANSWERS,
+	);
+	assert.match(probeLines("claims", tried)[0] ?? "", /loads and its 2 examples pass/);
 	const off = probeRule("/r/claims.md", "user", RULE("(?i)\\btests pass\\b"), RULE("(?i)\\btests pass\\b", "enabled: false\n"), ANSWERS);
 	assert.match(probeLines("claims", off).join("\n"), /turned off .* fires on none of 4/);
 	const broken = probeRule("/r/claims.md", "user", undefined, RULE("(?i)["), ANSWERS);
 	assert.match(probeLines("claims", broken).join("\n"), /would not load: the condition does not compile/);
-	assert.match(probeLines("claims", probeRule("/r/c.md", "user", undefined, RULE("x+y"), [])).join("\n"), /no recent answers/);
+	assert.match(probeLines("claims", probeRule("/r/c.md", "user", undefined, RULE("x+y"), [])).join("\n"), /no recent replies/);
 });
 
 test("rule files are .md files directly in one of the rule folders", () => {
@@ -119,13 +128,13 @@ test("rule files are .md files directly in one of the rule folders", () => {
 		assert.equal(ruleFolderOf(path, folders), undefined, path);
 });
 
-test("recent answers: the assistant text of the newest session files, across project folders", () => {
+test("recent replies: the assistant text of the newest session files, across project folders", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pk-probe-"));
 	try {
 		mkdirSync(join(dir, "p1"));
 		const line = (role: string, text: string) => JSON.stringify({ type: "message", message: { role, content: [{ type: "text", text }] } });
 		writeFileSync(join(dir, "p1", "s.jsonl"), [line("user", "do it"), line("assistant", "All tests pass."), "not json"].join("\n"));
-		assert.deepEqual(readAnswers(dir), ["All tests pass."]);
+		assert.deepEqual(readSamples(dir), ["All tests pass."]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

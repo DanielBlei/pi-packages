@@ -54,6 +54,11 @@ test("judge settings are checked: an unknown model, a model without credentials,
 		judgeWarnings([{ name: "lonely", file: "/rules/lonely.md", judge: "evidence" }], ctx, undefined).join("\n"),
 		/lonely: judge: evidence has no effect without unless-ran/,
 	);
+	assert.match(
+		judgeWarnings([{ ...judged, on: ["command"] }], ctx, undefined).join("\n"),
+		/claims: judge: evidence has no effect on commands/,
+	);
+	assert.deepEqual(judgeWarnings([{ ...judged, on: ["reply", "command"] }], ctx, undefined), []);
 	assert.deepEqual(
 		judgeWarnings([{ name: "plain", file: "/rules/plain.md", judge: "off" }], ctx, "nobody/knows"),
 		[],

@@ -84,10 +84,12 @@ export function fireText(count: number, fired: boolean, acted?: number): string 
 /** The optional fields of a rule, one `name: value` line each, for the detail views. */
 export function ruleFieldLines(rule: RulebookRule): string[] {
 	const lines: string[] = [];
+	if (rule.on.join() !== "reply") lines.push(`on: ${rule.on.join(", ")}`);
+	if (rule.action !== "correct") lines.push(`action: ${rule.action}`);
 	if (rule.intent !== undefined) lines.push(`intent: ${rule.intent}`);
 	if (rule.except !== undefined) lines.push(`except: ${rule.except.source}`);
 	if (rule.unlessRan !== undefined) lines.push(`unless-ran: ${rule.unlessRan.source}`);
-	if (rule.unlessAsked !== undefined) lines.push(`unless-asked: ${rule.unlessAsked.source}`);
+	if (rule.request !== undefined) lines.push(`${rule.request.mode}: ${rule.request.pattern.source}`);
 	if (rule.judge !== "off") lines.push(`judge: ${rule.judge}`);
 	if (rule.refire) lines.push("refire: true");
 	const examples = rule.examples.fires.length + rule.examples.quiet.length;
@@ -197,7 +199,7 @@ export function renderRuleDetail(
 }
 
 function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: number, width: number): string[] {
-	const header = `${theme.bold(theme.fg("text", "Rulebook rules"))}${theme.fg("dim", " · behaviour rules that fire on the model's answer")}`;
+	const header = `${theme.bold(theme.fg("text", "Rulebook rules"))}${theme.fg("dim", " · behaviour rules for what the model says and runs")}`;
 	const empty = rows.some((row) => row.kind !== "new")
 		? []
 		: [
@@ -215,7 +217,7 @@ function listScreen(theme: RulesTheme, rows: readonly RulesRow[], selected: numb
 
 /** The plain-text form for a session without a TUI: same facts, no colours. */
 export function rulesText(input: RulesViewInput): string {
-	const lines = ["Rulebook rules (behaviour rules that fire on the model's answer):"];
+	const lines = ["Rulebook rules (behaviour rules for what the model says and runs):"];
 	for (const row of rulesRows(input)) {
 		if (row.kind === "new") continue;
 		if (row.kind === "untrusted") lines.push(`  ${baseName(row.file)} · project · needs review (asked on the next prompt)`);

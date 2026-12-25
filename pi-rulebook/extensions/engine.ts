@@ -4,8 +4,13 @@
  */
 
 import { getAgentDir, type ExtensionContext, type SessionBoundaryDraft, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { takesBack } from "./take-back.ts";
 import {
+	findCommandMatches,
 	findRuleMatches,
+	blockText,
+	ruleCommand,
+	type RuleMatch,
 	quoteSentence,
 	RULE_MESSAGE,
 	correctionText,
@@ -20,6 +25,7 @@ import {
 	type FireCause,
 	RULES_PER_RUN_CAP,
 	markSlow,
+	provenInLine,
 	firedFromBranch,
 	firedInContext,
 } from "./rulebook.ts";
@@ -28,7 +34,17 @@ import { ASKED_ENTRY, capped, requestStands } from "./asked.ts";
 import { withDeadline } from "./deadline.ts";
 import { recordRuleActed, recordRuleFire } from "./fires.ts";
 import { updateRuleStats } from "./stats.ts";
-import { RAN_ENTRY, evidenceRecords, provesClaim, ranFromBranch, ranRecord } from "./evidence.ts";
+import { sanitizeForTerminal } from "./terminal.ts";
+import {
+	RAN_ENTRY,
+	evidenceRecords,
+	evidenceSince,
+	provesClaim,
+	ranFromBranch,
+	type RanRecord,
+	ranRecord,
+	SHELL_TOOLS,
+} from "./evidence.ts";
 import { JUDGE_OUTPUT_CHARS, judgeModelFor, verdictEvidence } from "./verdict.ts";
 
 export interface EngineDeps {
@@ -64,6 +80,7 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 	const newRun = (): void => {
 		session.runFires = 0;
 		session.runFired.clear();
+		session.runBlocked.clear();
 	};
 	pi.on("before_agent_start", (event) => {
 		if ((event as { messageType?: string }).messageType !== "custom") newRun();
@@ -74,26 +91,150 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 		newRun();
 		const typed = session.typed.delivered(contentText(event.message.content));
 		// RB-32: kept only while a rule reads it
-		if (typed === undefined || !runs(ctx) || !readRules(ctx).rules.some((rule) => rule.unlessAsked !== undefined)) return;
-		pi.appendEntry(ASKED_ENTRY, { text: capped(typed) });
+		if (typed === undefined || !runs(ctx)) return;
+		const modes = new Set(readRules(ctx).rules.map(({ request }) => request?.mode));
+		if (typed.text !== undefined && (modes.has("unless-asked") || modes.has("when-asked")))
+			pi.appendEntry(ASKED_ENTRY, { text: capped(typed.text), ...(typed.steer ? { steer: true } : {}) });
+		// RB-41: an extension's new work ends what the user asked for before it
+		else if (typed.text === undefined && !typed.steer && modes.has("when-asked")) pi.appendEntry(ASKED_ENTRY, { typed: false });
 	});
 	pi.on("input", (event) => {
 		session.typed.input(event);
 		return undefined;
 	});
 
-	/** RB-33: the user asked for what this rule is about. A pattern that meets the deadline leaves the rule out, as in RB-29. */
+	/** Whether a command is one the rule is about: asked again for the whole branch at every check, so remembered. */
+	const used = new WeakMap<RulebookRule, Map<string, boolean>>();
+	const TOO_LATE = Symbol("deadline");
+	/** What the user asked for keeps this rule quiet (RB-33, RB-41). A pattern that meets the deadline leaves the rule out, as in RB-29. */
 	const excused = (rule: RulebookRule, ctx: ExtensionContext): boolean => {
-		const { unlessAsked } = rule;
-		if (unlessAsked === undefined) return false;
-		const stands = withDeadline(() => requestStands(branchOf(ctx), unlessAsked));
-		if ("late" in stands) markSlow(rule);
-		return "late" in stands || stands.value;
+		const { request } = rule;
+		if (request === undefined) return false;
+		const timed = <T>(run: () => T): T => {
+			const result = withDeadline(run);
+			if ("late" in result) throw TOO_LATE;
+			return result.value;
+		};
+		const known = used.get(rule) ?? new Map<string, boolean>();
+		used.set(rule, known);
+		const uses = (command: string): boolean => {
+			const use = known.get(command) ?? timed(() => ruleCommand(rule, command) !== undefined);
+			known.set(command, use);
+			return use;
+		};
+		try {
+			return requestStands(branchOf(ctx), request, uses, timed) === (request.mode === "unless-asked");
+		} catch (error) {
+			if (error !== TOO_LATE) throw error;
+			markSlow(rule);
+			return true;
+		}
 	};
 
 	// RB-2: a compaction that drops a correction re-arms its rule
 	pi.on("session_compact", (_event, ctx) => {
 		session.inContext = firedInContext(branchOf(ctx));
+	});
+
+	type Stat = Parameters<typeof updateRuleStats>[2][number];
+	/** Marks one fire in this session, and returns its record and its statistics (RB-22). */
+	const noteFire = (
+		ctx: ExtensionContext,
+		{ rule, sentence, on }: RuleMatch,
+		by: FireCause,
+		fire: { at: string; ranAt: number; turnsAfter: number; judge?: string; action?: "block" },
+	): { data: RuleFireRecord; stat: Stat } => {
+		const { at, ranAt, turnsAfter, judge, action } = fire;
+		const name = ruleKey(rule);
+		const model = ctx.model === undefined ? {} : { model: `${ctx.model.provider}/${ctx.model.id}` };
+		const id = `${at}#${name}`;
+		// marking before the caller returns keeps a retry of this turn from firing it twice
+		session.fired.add(name);
+		session.inContext.add(name);
+		if (rule.unlessRan !== undefined) session.runFired.add(name);
+		session.pending.push({
+			rule: name,
+			kind: rule.kind,
+			...(rule.unlessRan === undefined ? {} : { unlessRan: rule.unlessRan }),
+			ranAt,
+			turnsAfter,
+			by,
+			id,
+		});
+		recordRuleFire(getAgentDir(), ctx.cwd, rule.kind, name); // the lifetime count; a failed save never fails the fire
+		const quoted = { sentence: quoteSentence(sentence), by, ...model };
+		return {
+			data: {
+				rule: name,
+				kind: rule.kind,
+				description: rule.description,
+				at,
+				...quoted,
+				...(on === undefined ? {} : { on }),
+				...(action === undefined ? {} : { action }),
+			},
+			stat: {
+				kind: rule.kind,
+				name,
+				update: { type: "fire", fire: { id, at, ...quoted, ...(judge === undefined ? {} : { judge }) } },
+			},
+		};
+	};
+
+	/** The rules a shell line breaks now: matched, not asked for, and without evidence. `ran`: it finished, so it can hold its own. */
+	const brokenBy = (line: string, action: RulebookRule["action"], ctx: ExtensionContext, ran?: RanRecord): RuleMatch[] => {
+		const proven = (rule: RulebookRule, evidence: RegExp): boolean =>
+			evidenceSince(ranFromBranch(branchOf(ctx)), evidence) ||
+			(ran?.ok === true && !ran.edit && ran.cut !== true && provenInLine(rule, line, evidence));
+		const rules = readRules(ctx).rules.filter((rule) => rule.action === action);
+		return findCommandMatches(rules, line).filter(
+			({ rule }) => !excused(rule, ctx) && (rule.unlessRan === undefined || !proven(rule, rule.unlessRan)),
+		);
+	};
+	const shellLine = (event: { toolName: string; input: unknown }): string | undefined => {
+		const command = (event.input as { command?: unknown }).command;
+		return SHELL_TOOLS.has(event.toolName) && typeof command === "string" ? command : undefined;
+	};
+
+	// RB-37: checked on every call, whatever fired before
+	const block = (line: string, ctx: ExtensionContext): { block: true; reason: string } | undefined => {
+		const stopped = brokenBy(line, "block", ctx);
+		if (stopped.length === 0) return undefined;
+		const at = new Date().toISOString();
+		const stats: Stat[] = [];
+		for (const match of stopped) {
+			session.turnBlocked.add(ruleKey(match.rule));
+			if (session.runBlocked.has(ruleKey(match.rule))) continue;
+			// the turn this call is in ends after the fire, and is no turn the model had to act in
+			const { data, stat } = noteFire(ctx, match, "regex", {
+				at,
+				ranAt: ranFromBranch(branchOf(ctx)).length,
+				turnsAfter: -1,
+				action: "block",
+			});
+			stats.push(stat);
+			pi.appendEntry(RULE_FIRED_ENTRY, data);
+			session.runBlocked.add(ruleKey(match.rule));
+		}
+		updateRuleStats(getAgentDir(), ctx.cwd, stats);
+		return { block: true, reason: blockText(stopped) };
+	};
+	let checkFailed = false;
+	pi.on("tool_call", (event, ctx) => {
+		const line = shellLine(event);
+		if (line === undefined) return undefined;
+		try {
+			return runs(ctx) ? block(line, ctx) : undefined;
+		} catch (error) {
+			// pi blocks a call whose handler throws, so a failure here would stop every command (BASE-3)
+			if (!checkFailed && ctx.hasUI)
+				ctx.ui.notify(
+					sanitizeForTerminal(`pi-rulebook could not check a command: ${error instanceof Error ? error.message : String(error)}`),
+					"warning",
+				);
+			checkFailed = true;
+			return undefined;
+		}
 	});
 
 	// `turn_end` carries the finished answer and lets us append the hidden correction and the fired record atomically;
@@ -102,10 +243,21 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 	pi.on("turn_end", async (event, ctx) => {
 		if (!runs(ctx)) return;
 		for (const fire of session.pending) fire.turnsAfter++;
+		const due = session.due.splice(0);
+		const stopped = new Set(session.turnBlocked);
+		session.turnBlocked.clear();
 		if (event.outcome !== "completed") return;
 		const text = assistantText(event.message);
-		if (text === "") return;
+		if (text === "" && due.length === 0) return;
 		const book = readRules(ctx);
+		// RB-42: this reply answers a correction, so it may withdraw the claim
+		const answered = session.pending.filter(({ turnsAfter }) => turnsAfter > 0);
+		const corrected = new Set(answered.map(({ rule }) => rule));
+		if (text !== "" && answered.length > 0) {
+			const rules = book.rules.filter((rule) => corrected.has(ruleKey(rule)));
+			const repeated = new Set(findRuleMatches(rules, text, new Set(), corrected).map(({ rule }) => ruleKey(rule)));
+			for (const fire of answered) fire.takenBack = !repeated.has(fire.rule) && (takesBack(text) || fire.takenBack === true);
+		}
 		// a plain rule waits while its correction is in context (RB-2), an unless-ran rule fires once per run (RB-3),
 		// a refire rule has no state at all (RB-13)
 		const blocked = new Set(
@@ -113,7 +265,12 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 				.filter((rule) => !rule.refire && (rule.unlessRan === undefined ? session.inContext : session.runFired).has(ruleKey(rule)))
 				.map(ruleKey),
 		);
-		const matched = findRuleMatches(book.rules, text, blocked);
+		// RB-40: one correction per act: a rule that blocked or corrects a command says nothing about the words around it
+		const commands = due.filter(
+			({ rule }, at) => !blocked.has(ruleKey(rule)) && due.findIndex((one) => one.rule.name === rule.name) === at,
+		);
+		for (const name of [...stopped, ...due.map(({ rule }) => ruleKey(rule))]) blocked.add(name);
+		const matched = [...commands, ...findRuleMatches(book.rules, text, blocked, corrected)];
 		if (matched.length === 0) return;
 		const ran = ranFromBranch(branchOf(ctx));
 		// the regex decided there is a claim; code decides whether there is evidence; the judge, only for a rule
@@ -124,41 +281,51 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 			if (!models.has(rule.file)) models.set(rule.file, judgeModelFor(ctx, rule.file, session.config));
 			return models.get(rule.file);
 		};
-		const fired: Array<{ rule: RulebookRule; sentence: string; by: FireCause }> = [];
+		const fired: Array<RuleMatch & { by: FireCause }> = [];
 		// RB-14: every judge call is logged, a yes that keeps the rule quiet included
 		const judged: SessionBoundaryDraft[] = [];
 		// RB-22: one write of the statistics per turn end
-		const stats: Parameters<typeof updateRuleStats>[2][number][] = [];
+		const stats: Stat[] = [];
 		const judgeAnswers = new Map<string, string>();
-		for (const { rule, sentence } of matched) {
-			if (excused(rule, ctx)) continue;
-			let by: FireCause = "regex";
+		// asked together: a provider that hangs costs one timeout, not one per rule
+		type Check = { match: RuleMatch; verdict?: ReturnType<typeof verdictEvidence>; proofs?: number };
+		const checks = matched.flatMap((match): Check[] => {
+			const { rule, sentence } = match;
+			// a command was checked when it ran
+			if (match.on === "command") return [{ match }];
+			if (excused(rule, ctx)) return [];
 			const proofs = rule.unlessRan === undefined ? [] : evidenceRecords(ran, rule.unlessRan);
-			if (proofs.length > 0) {
-				if (rule.judge !== "evidence") continue;
-				const result = await verdictEvidence(ctx, model(rule), {
-					rule: rule.intent === undefined ? rule.description : `${rule.description} ${rule.intent}`,
-					claim: sentence,
-					proofs: proofs.map((proof) => ({ command: proof.command ?? "", output: proof.output ?? "(not recorded)" })),
-				});
-				judged.push({
-					type: "custom",
-					customType: RULE_JUDGED_ENTRY,
-					data: { rule: ruleKey(rule), kind: rule.kind, model: result.model, answer: result.answer, ms: result.ms, proofs: proofs.length },
-				});
-				stats.push({ kind: rule.kind, name: ruleKey(rule), update: { type: "judged", answer: result.answer, ms: result.ms } });
-				judgeAnswers.set(ruleKey(rule), result.answer);
-				if (result.verdict === true) continue;
-				by = result.verdict === false ? "judge" : "no verdict";
+			if (proofs.length === 0) return [{ match }];
+			if (rule.judge !== "evidence") return [];
+			const verdict = verdictEvidence(ctx, model(rule), {
+				rule: rule.intent === undefined ? rule.description : `${rule.description} ${rule.intent}`,
+				claim: sentence,
+				proofs: proofs.map((proof) => ({ command: proof.command ?? "", output: proof.output ?? "(not recorded)" })),
+			});
+			return [{ match, verdict, proofs: proofs.length }];
+		});
+		const results = await Promise.all(checks.map(({ verdict }) => verdict));
+		for (const [index, { match, proofs }] of checks.entries()) {
+			const result = results[index];
+			if (result === undefined) {
+				fired.push({ ...match, by: "regex" });
+				continue;
 			}
-			fired.push({ rule, sentence, by });
+			const { rule } = match;
+			judged.push({
+				type: "custom",
+				customType: RULE_JUDGED_ENTRY,
+				data: { rule: ruleKey(rule), kind: rule.kind, model: result.model, answer: result.answer, ms: result.ms, proofs },
+			});
+			stats.push({ kind: rule.kind, name: ruleKey(rule), update: { type: "judged", answer: result.answer, ms: result.ms } });
+			judgeAnswers.set(ruleKey(rule), result.answer);
+			if (result.verdict !== true) fired.push({ ...match, by: result.verdict === false ? "judge" : "no verdict" });
 		}
 		if (fired.length === 0) {
 			updateRuleStats(getAgentDir(), ctx.cwd, stats);
 			return judged.length === 0 ? undefined : { entries: [...event.entries, ...judged] };
 		}
 		const at = new Date().toISOString();
-		const sessionModel = ctx.model === undefined ? undefined : `${ctx.model.provider}/${ctx.model.id}`;
 		const entries: SessionBoundaryDraft[] = [
 			...event.entries,
 			{
@@ -170,46 +337,10 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 			},
 			...judged,
 		];
-		for (const { rule, sentence, by } of fired) {
-			// marking before the return keeps a retry of this turn from firing it twice
-			session.fired.add(ruleKey(rule));
-			session.inContext.add(ruleKey(rule));
-			if (rule.unlessRan !== undefined) session.runFired.add(ruleKey(rule));
-			session.pending.push({
-				rule: ruleKey(rule),
-				kind: rule.kind,
-				...(rule.unlessRan === undefined ? {} : { unlessRan: rule.unlessRan }),
-				ranAt: ran.length,
-				turnsAfter: 0,
-				by,
-				id: `${at}#${ruleKey(rule)}`,
-			});
-			const judge = judgeAnswers.get(ruleKey(rule));
-			stats.push({
-				kind: rule.kind,
-				name: ruleKey(rule),
-				update: {
-					type: "fire",
-					fire: {
-						id: `${at}#${ruleKey(rule)}`,
-						at,
-						sentence: quoteSentence(sentence),
-						by,
-						...(sessionModel === undefined ? {} : { model: sessionModel }),
-						...(judge === undefined ? {} : { judge }),
-					},
-				},
-			});
-			recordRuleFire(getAgentDir(), ctx.cwd, rule.kind, ruleKey(rule)); // the lifetime count; a failed save never fails the fire
-			const data: RuleFireRecord = {
-				rule: ruleKey(rule),
-				kind: rule.kind,
-				description: rule.description,
-				at,
-				sentence: quoteSentence(sentence),
-				by,
-				...(sessionModel === undefined ? {} : { model: sessionModel }),
-			};
+		for (const { by, ...match } of fired) {
+			const judge = judgeAnswers.get(ruleKey(match.rule));
+			const { data, stat } = noteFire(ctx, match, by, { at, ranAt: ran.length, turnsAfter: 0, ...(judge === undefined ? {} : { judge }) });
+			stats.push(stat);
 			entries.push({ type: "custom", customType: RULE_FIRED_ENTRY, data });
 		}
 		updateRuleStats(getAgentDir(), ctx.cwd, stats);
@@ -223,7 +354,10 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 	// a nested call (codemode) has its own tool_result.
 	pi.on("tool_result", (event, ctx) => {
 		if (!runs(ctx)) return undefined;
+		const line = shellLine(event);
+		// RB-38: here and not at the call, so a command that a permission extension denied is not corrected
 		let record = ranRecord(event.toolName, event.input, event.isError);
+		if (line !== undefined) session.due.push(...brokenBy(line, "correct", ctx, record));
 		if (record === undefined) return undefined;
 		// keep the output's end only for a command a rule's act judge may read (RB-8); everything else stays small.
 		// A cut command proves nothing (RB-4), so its output is not kept either
@@ -269,7 +403,9 @@ export function registerEngine({ pi, runs, session, readRules }: EngineDeps): vo
 						? "no chance"
 						: fire.unlessRan === undefined
 							? "replied"
-							: "no action";
+							: fire.takenBack === true
+								? "taken back"
+								: "no action";
 			// the fire's id, so the report can match the outcome to its fire (RB-22)
 			pi.appendEntry(RULE_OUTCOME_ENTRY, { rule: fire.rule, kind: fire.kind, outcome, by: fire.by, id: fire.id });
 			if (outcome === "acted") recordRuleActed(getAgentDir(), ctx.cwd, fire.kind, fire.rule);

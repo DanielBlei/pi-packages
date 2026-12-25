@@ -6,7 +6,10 @@
  * Every judgement here fails toward firing: what cannot be read as a request is none.
  */
 
-/** `customType` of one typed message: `{ text }`, appended when pi delivers it. */
+import { ranFromBranch } from "./evidence.ts";
+import type { RuleRequest } from "./rulebook.ts";
+
+/** `customType` of one typed message: `{ text, steer? }`, appended when pi delivers it; `{ typed: false }` for one an extension sent. */
 export const ASKED_ENTRY = "pi-rulebook-asked";
 
 /** Longest typed text kept, half from each end: a request stands at the start or the end of a long paste. */
@@ -23,9 +26,9 @@ const NOT_A_REFUSAL =
 	/\b(?:(?:don't|do not) (?:forget|hesitate|be afraid) to|no need to (?:ask|wait)|why (?:not|don't (?:you|we))|not bad)\b/gi;
 const NEGATION =
 	/\b(?:do not|don't|dont|not|never|no|without|stop|avoid|hold(?: off)?(?: on)?(?: the)?|wait with(?: the)?|\w+n't|cannot)(?=\s|$)/i;
-/** What people put in front of a request; without it the action is the first word. */
+/** What people put in front of a request; without it the action is the first word. Longer phrases first: the first that fits is taken. */
 const OPENER =
-	/^(?:(?:ok|okay|yes|yep|yeah|sure|great|good|alright|cool|now|so|and|then|just|also|first|finally|actually|please|you|we|let's|lets|let us|go|go ahead and|go on and|feel free to|time to|(?:can|could|would|will) you|(?:you|we) (?:can|may|should)|i (?:want|need) you to|i'd like you to)\s+)+/i;
+	/^(?:(?:go ahead and|go on and|feel free to|time to|(?:can|could|would|will) you|(?:you|we) (?:can|may|should)|i (?:want|need) you to|i'd like you to|let us|let's|lets|ok|okay|yes|yep|yeah|sure|great|good|alright|cool|now|so|and|then|just|also|first|finally|actually|please|you|we|go)\s+)+/i;
 
 const CERTAIN_YES =
 	/^(?:yes|yep|yeah|yup|y|go|go ahead|go for it|do it|do that|please do|proceed|approved|absolutely|of course)(?: (?:please|thanks|now|go ahead|do it|do that))*$/i;
@@ -69,13 +72,27 @@ function clauseMention(pattern: RegExp, clause: string): Mention {
 	return readings(affirmed).some((reading) => pattern.test(reading)) ? "refused" : undefined;
 }
 
-/** Whether the end of the model's answer offers the action `pattern` names. */
+/** The actions one sentence offers. */
+const offeredIn = (sentence: string): string[] =>
+	[...sentence.matchAll(OFFER)].map((offer) => sentence.slice(offer.index + offer[0].length).trim());
+
+/**
+ * Whether a bare "yes" to this answer means the action `pattern` names. It replies to the last question, or to the last
+ * offer when no question offers anything after it. A sentence with two offers has to mean the action in both.
+ */
 function offers(pattern: RegExp, answer: string): boolean {
 	const end = plain(answer.slice(-OFFER_CHARS)).replace(/[*_`]/g, "");
-	return [...end.matchAll(OFFER)].some((offer) => {
-		const action = (end.slice(offer.index + offer[0].length).split(/[.!?](?=\s|$)|\n/)[0] ?? "").trim();
-		return readings(action).some((reading) => pattern.test(reading));
-	});
+	const sentences = end.match(/[^\n]+?(?:[.!?]+["')\]]*(?=\s|$)|(?=\n|$))/g) ?? [];
+	let actions: string[] = [];
+	let asked = false;
+	for (const sentence of sentences) {
+		const offered = offeredIn(sentence);
+		const question = /\?["')\]]*$/.test(sentence);
+		// a question takes the "yes" from what came before it, also when it offers nothing; a statement only from a statement
+		if (question || (offered.length > 0 && !asked)) actions = offered;
+		if (question) asked = offered.length > 0;
+	}
+	return actions.length > 0 && actions.every((action) => readings(action).some((reading) => pattern.test(reading)));
 }
 
 /** RB-33 and RB-34: what one typed message says about the action, the last clause that mentions it deciding. */
@@ -104,16 +121,37 @@ function textOf(entry: BranchEntry, role: string): string {
 		.join("\n");
 }
 
-/** RB-33: whether the user's latest word on the action, on this branch, is a request. Compacted entries count too. */
-export function requestStands(branch: readonly BranchEntry[], pattern: RegExp): boolean {
+/**
+ * Whether the user's request stands on this branch. Compacted entries count too. For `unless-asked` their latest word on
+ * the action decides (RB-33); for `when-asked` only the message being worked on, with what steered it since (RB-41).
+ * `uses` names the commands that do what was asked: after one succeeded, the next typed message ends the request (RB-39).
+ * `timed` runs the match on one message, so a deadline holds for one text and not for the whole branch (RB-29).
+ */
+export function requestStands(
+	branch: readonly BranchEntry[],
+	{ mode, pattern }: RuleRequest,
+	uses: (command: string) => boolean,
+	timed: <T>(run: () => T) => T = (run) => run(),
+): boolean {
 	let standing = false;
+	let used = false;
 	let answer = "";
 	for (const entry of branch) {
 		if (entry.type === "custom" && entry.customType === ASKED_ENTRY) {
-			const text = (entry.data as { text?: unknown } | undefined)?.text;
-			const mention = typeof text === "string" ? mentionIn(pattern, text, answer) : undefined;
-			if (mention !== undefined) standing = mention === "asked";
-		} else answer = textOf(entry, "assistant") || answer;
+			const { text, steer } = (entry.data ?? {}) as { text?: unknown; steer?: unknown };
+			// not typed: new work, which ends a `when-asked` request and says nothing about any other
+			if (typeof text !== "string") {
+				if (mode === "when-asked" && steer !== true) standing = false;
+				continue;
+			}
+			const before = answer;
+			const mention = timed(() => mentionIn(pattern, text, before));
+			const lasts: boolean = mode === "when-asked" ? steer === true : !used;
+			standing = mention === undefined ? standing && lasts : mention === "asked";
+			used = false;
+		} else if (entry.type === "custom")
+			used ||= standing && ranFromBranch([entry]).some((record) => record.ok && record.command !== undefined && uses(record.command));
+		else answer = textOf(entry, "assistant") || answer;
 	}
 	return standing;
 }
@@ -123,6 +161,8 @@ interface Waiting {
 	readonly typed: boolean;
 	/** Sent while no run was going: it is the next user message, whatever pi or an extension made of its text. */
 	readonly next: boolean;
+	/** Sent into the running work, not after it. */
+	readonly steer: boolean;
 }
 
 /**
@@ -133,27 +173,34 @@ export class TypedText {
 	#waiting: Waiting[] = [];
 
 	input(event: { readonly text: string; readonly source: string; readonly streamingBehavior?: string | undefined }): void {
-		const next = event.streamingBehavior === undefined;
-		if (next) this.clear();
-		this.#waiting.push({ text: event.text, typed: event.source !== "extension", next });
+		// nothing is dropped here: pi sends what was queued during a compaction at once, each as if no run was going
+		this.#waiting.push({
+			text: event.text,
+			typed: event.source !== "extension",
+			next: event.streamingBehavior === undefined,
+			steer: event.streamingBehavior === "steer",
+		});
 	}
 
-	/** The typed text behind a delivered user message; undefined when an extension wrote it or it cannot be told. */
-	delivered(message: string): string | undefined {
-		let at = this.#waiting.findIndex((one) => one.next || one.text === message);
-		if (at === -1) {
-			// expanded: its text is a skill's or a template's now
-			const expanded = this.#waiting.flatMap((one, index) => (one.typed && one.text.startsWith("/") ? [index] : []));
-			if (expanded.length !== 1) return undefined;
-			at = expanded[0];
+	/** What is behind a delivered user message, and whether it steers the work going on. No `text`: an extension wrote it. Undefined: it cannot be told. */
+	delivered(message: string): { readonly text?: string; readonly steer: boolean } | undefined {
+		const found = this.#behind(message);
+		if (found === undefined) return undefined;
+		this.#waiting.splice(this.#waiting.indexOf(found), 1);
+		return found.typed ? { text: found.text, steer: found.steer } : { steer: found.steer };
+	}
+
+	#behind(message: string): Waiting | undefined {
+		// pi puts notes about resized images below the text of a queued message
+		for (const same of [(text: string) => text === message, (text: string) => text !== "" && message.startsWith(`${text}\n\n`)]) {
+			const found = this.#waiting.filter(({ text }) => same(text));
+			// the same words typed and sent by an extension: the typed one counts last
+			if (found.length > 0) return found.find(({ typed }) => !typed) ?? found[0];
 		}
-		const [found] = this.#waiting.splice(at, 1);
-		return found.typed ? found.text : undefined;
-	}
-
-	/** The typed text of the prompt that starts a run now. */
-	starting(): string | undefined {
-		return this.#waiting.find((one) => one.next && one.typed)?.text;
+		// changed: its text is a skill's or a template's now, or another extension's
+		const next = this.#waiting.filter((one) => one.next);
+		const expanded = (next.length > 0 ? next : this.#waiting).filter(({ typed, text }) => typed && text.startsWith("/"));
+		return expanded.length === 1 ? expanded[0] : next.at(-1);
 	}
 
 	clear(): void {

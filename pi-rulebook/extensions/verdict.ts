@@ -62,7 +62,7 @@ export function judgeModelFor(
  * checked when a rule has a judge. Warnings, never skips: the rules still load and fire.
  */
 export function judgeWarnings(
-	rules: readonly { name: string; file: string; judge: string; unlessRan?: RegExp }[],
+	rules: readonly { name: string; file: string; judge: string; unlessRan?: RegExp; on?: readonly string[] }[],
 	ctx: ExtensionContext,
 	setting: string | undefined,
 	ruleModels: Readonly<Record<string, string>> = {},
@@ -72,6 +72,9 @@ export function judgeWarnings(
 	const lines = judged
 		.filter((rule) => rule.unlessRan === undefined)
 		.map((rule) => `${rule.name}: judge: evidence has no effect without unless-ran (the judge is asked only about a command that ran)`);
+	for (const rule of judged)
+		if (rule.unlessRan !== undefined && rule.on !== undefined && !rule.on.includes("reply"))
+			lines.push(`${rule.name}: judge: evidence has no effect on commands (the judge is asked only about a claim in a reply)`);
 	for (const rule of judged) {
 		const own = ruleModels[rule.file];
 		if (own === undefined) continue;

@@ -2,13 +2,13 @@
 
 ![pi-rulebook: behavior rules for the pi coding agent](https://raw.githubusercontent.com/DanielBlei/pi-packages/main/pi-rulebook/assets/preview.png)
 
-Rules for what [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)'s model says. When a finished answer matches a rule, the model gets one hidden correction and can fix what it said. Nothing is blocked, and a rule that does not match costs no tokens.
+Rules for what [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)'s model says and runs. When a finished answer or a shell command matches a rule, the model gets one hidden correction. A rule can apply unless you asked, or only when you asked, and can block a command until you ask. A rule that does not match costs no tokens.
 
-**Mission:** tell the model, once and out of sight, when its finished answer breaks a rule you wrote, and otherwise stay out of the way ([why](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/adr/0001-ground-rules.md)).
+**Mission:** tell the model, once and out of sight, when what it says or runs breaks a rule you wrote, and otherwise stay out of the way ([why](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/adr/0001-ground-rules.md)).
 
 The exact rules for how it behaves, and the reasons behind them, are in the [decision records](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/adr/README.md).
 
-> A personal project, shared as is. Status 0.x: settings and behavior can change between releases. pi-rulebook corrects what the model says; it does not prevent what the model does.
+> A personal project, shared as is. Status 0.x: settings and behavior can change between releases. pi-rulebook corrects; only a rule with `action: block` stops a command, and that is a guardrail, not security.
 
 ## Install
 
@@ -18,7 +18,7 @@ pi install npm:pi-rulebook
 
 `pi update --extensions` picks up new releases. From a checkout: `pi -e ./pi-rulebook` for one run, or `pi install "$PWD/pi-rulebook"`.
 
-Then describe your first rule: `/new-rule never say "should work" without running it`. The model writes the file, and pi-rulebook tells you how many of your recent answers it would have matched.
+Then describe your first rule: `/new-rule never say "should work" without running it`. The model writes the file, and pi-rulebook tells you how many of your recent replies it would have matched.
 
 ## A rule
 
@@ -33,6 +33,19 @@ Run the tests and quote the result line, or say plainly that you did not run the
 ```
 
 This rule stays quiet when a matching command succeeded after the last edit. Every field is in the [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-rulebook/docs/guide.md#a-rule-file).
+
+This one keeps the model from committing until you say so:
+
+```markdown
+---
+description: Do not commit before the user asks.
+on: reply, command
+condition: (?i)\b(git commit\b(?!-)|I'll commit|committing now)
+unless-asked: (?i)(^|\b(and|then|now) )/?commit\b
+action: block
+---
+Do not commit yet. Say what is ready and ask.
+```
 
 | Rules | Folder |
 |---|---|
@@ -55,7 +68,7 @@ pi-keeper is not required. Neither package depends on the other.
 
 ## Security and limitations
 
-- A rule corrects; it does not prevent. To decide what may run, use a permission extension such as pi-keeper.
+- A rule corrects. `action: block` stops the commands it recognizes, and a script or an alias gets past it. To decide what may run, use a permission extension such as pi-keeper.
 - A regex sees words, not meaning. Expect to tune a rule; `/rules` shows whether it helps.
 - A project rule is text that instructs your model, so read it in the review. Nothing in pi-rulebook stops the model from editing the file that holds your approvals; pi-keeper asks before such a write.
 - `judge: evidence` sends the claim, the commands and the end of their output to the judge model's provider. It is off by default.

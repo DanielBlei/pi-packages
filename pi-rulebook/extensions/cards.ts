@@ -16,7 +16,8 @@ export function registerCards(pi: ExtensionAPI): void {
 				typeof data.description === "string" && data.description !== ""
 					? theme.fg("dim", ` — ${sanitizeForTerminal(data.description)}`)
 					: "";
-			const lines = [`${theme.fg("warning", "⚠ rule fired: ")}${sanitizeForTerminal(data.rule)}${why}`];
+			const head = data.action === "block" ? "⚠ rule blocked a command: " : "⚠ rule fired: ";
+			const lines = [`${theme.fg("warning", head)}${sanitizeForTerminal(data.rule)}${why}`];
 			if (typeof data.sentence === "string" && data.sentence !== "")
 				lines.push(theme.fg("dim", `  “${sanitizeForTerminal(data.sentence)}”`));
 			if (options.expanded)
@@ -24,7 +25,7 @@ export function registerCards(pi: ExtensionAPI): void {
 					theme.fg(
 						"dim",
 						sanitizeForTerminal(
-							`${data.kind ?? "user"} rule · ${typeof data.at === "string" ? data.at : ""} · the correction went to the model as a hidden message (see /rules ${data.rule})`,
+							`${data.kind ?? "user"} rule · ${typeof data.at === "string" ? data.at : ""} · ${data.action === "block" ? "the command did not run, and the model was told why" : "the correction went to the model as a hidden message"} (see /rules ${data.rule})`,
 						),
 					),
 				);

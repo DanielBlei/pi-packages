@@ -1,12 +1,27 @@
 # Changelog
 
-## 0.1.1 - unreleased
+## 0.1.1 - 2026-12-25
 
 Rules written for 0.1.0 work unchanged, and so do its sessions, statistics and approvals.
 
 ### Added
 
-- `unless-asked`: a rule stays quiet while you have asked for the thing it is about. Only what you typed counts, your latest word wins, and "yes" counts as an answer to the model's offer. `asked:` and `not-asked:` lines are example messages, checked when the rule loads.
+- `unless-asked`: a rule stays quiet while you have asked for the thing it is about. Only what you typed counts, your latest word wins, a request ends once it was used, and "yes" counts as an answer to the model's offer. `asked:` and `not-asked:` lines are example messages, checked when the rule loads.
+- `on: command`: a rule reads the shell commands the model runs, also inside pipes, `$(…)`, `bash -c` and behind `sudo` or `git -C`. `on: reply, command` reads both; `reply` is the new name for `answer`, which keeps working.
+- `action: block`: a matching command does not run, and the model reads your rule as the reason. The default, `correct`, corrects after the command ran.
+- `when-asked`: the opposite of `unless-asked`, a rule that applies only when your message asked for something, for "I asked for X and it did Y".
+- `/rules` sets what a rule reads, its action, and whether your request silences it or is needed.
+- The example rule is a real rule with every field, switched off. An example you already have is not replaced.
+- The regex check compares a rule with what it reads: recent replies or commands.
+
+### Changed
+
+- In `/rules`, "Change the match…" and "Review…" are now "Rewrite the match…" and "Review the rule…", in a tab of their own, **Ask the model**. Refire shows "once" or "every match", and Judge "off" or "with a model"; the file keeps its values.
+- When several rules ask a judge about one reply, they ask at the same time.
+- Stats has a new outcome, `taken back`: the model withdrew the claim instead of running the command. It was counted as `no action`.
+- A rule with `refire: true` no longer fires on the sentence that takes its claim back.
+- pi-rulebook warns when `judge: evidence` is set on a rule that reads only commands, where it has no effect.
+- After a rule file is written, the check also says that the rule loads and that its examples pass.
 
 ## 0.1.0 - 2026-12-24
 

@@ -23,5 +23,9 @@ export function loadPrompt(name: string): string {
  * only on a fire — so it costs nothing on a run where no rule matches.
  */
 export const RULE_WARNING = loadPrompt("rule-warning.md");
+/** The same for a command that ran (RB-38). */
+export const RULE_WARNING_COMMAND = loadPrompt("rule-warning-command.md");
+/** What the model reads as the reason when a rule blocks a command (RB-37). */
+export const RULE_BLOCK = loadPrompt("rule-block.md");
 /** The rulebook's evidence judge (docs/adr/0002, RB-8): whether the command that ran proves a claim. */
 export const JUDGE_EVIDENCE = loadPrompt("judge-evidence.md");

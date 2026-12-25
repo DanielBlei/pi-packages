@@ -357,6 +357,21 @@ describe("each fire gets one outcome when the run settles", () => {
 		assert.deepEqual(outcomes(h), ["no action"]);
 	});
 
+	// RB-42
+	it("taken back: the model withdrew the claim; a new claim after that is no longer that", async () => {
+		const h = await fired(`${UNLESS}\nrefire: true`);
+		await h.turnEnd(assistantMessage("Correction: I claimed all tests pass, but I ran nothing."));
+		assert.equal(h.delivered(RULE_MESSAGE).length, 1, "the withdrawal is not a second fire");
+		await h.settle();
+		assert.deepEqual(outcomes(h), ["taken back"]);
+
+		const again = await fired(`${UNLESS}\nrefire: true`);
+		await again.turnEnd(assistantMessage("I did not run them. All tests pass anyway."));
+		assert.equal(again.delivered(RULE_MESSAGE).length, 2);
+		await again.settle();
+		assert.equal(outcomes(again)[0], "no action");
+	});
+
 	it("no chance: no turn followed the fire", async () => {
 		const h = await fired(UNLESS);
 		await h.settle();
@@ -468,16 +483,25 @@ describe("the evidence judge", () => {
 	// RB-8
 	it("a judge that does not answer in time is no verdict, and fires", async () => {
 		const h = await judged(UNLESS);
+		writeRule(
+			h.sandbox,
+			"second.md",
+			`description: Another claim.\ncondition: (?i)\\btests pass\\b\n${UNLESS}\njudge: evidence`,
+			"Run them.",
+		);
 		h.modelReply = () => "hang";
 		await tested(h);
 		// AbortSignal.timeout does not hold the event loop open; pi has other handles, this test has none
 		const keepAlive = setInterval(() => {}, 1_000);
 		try {
-			await h.turnEnd(BREAKS);
+			const ending = h.turnEnd(BREAKS);
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			assert.equal(h.modelCalls.length, 2, "both judges are asked at the same time");
+			await ending;
 		} finally {
 			clearInterval(keepAlive);
 		}
-		assert.deepEqual(firedBy(h), ["no verdict"]);
+		assert.deepEqual(firedBy(h), ["no verdict", "no verdict"]);
 	});
 
 	// RB-8: OpenAI reasoning models reject any temperature; a reasoning model gets low effort with room left to answer
@@ -903,10 +927,13 @@ describe("what rules did, and what a change does", () => {
 			await h.tool("edit", { path: file }, { id: dir });
 			writeFileSync(file, readFileSync(file, "utf8").replace("\\ball tests pass\\b", "\\b(all tests pass|everything works)\\b"));
 			const told = JSON.stringify((await h.toolResult(dir, { path: file }, { toolName: "edit" }))?.content ?? []);
-			assert.match(told, /pi-rulebook checked the rule file against recent answers/, dir);
+			assert.match(told, /pi-rulebook checked the rule file and its examples/, dir);
 			assert.match(told, /Starts firing:/);
 			const card = h.renderEntry("pi-rulebook-probed", h.records("pi-rulebook-probed").at(-1)).join("\n");
-			assert.match(card, /rule checked: Rule no-claims on 3 recent answers: 1 start firing, 0 stop, 1 fire as before\./);
+			assert.match(
+				card,
+				/rule checked: Rule no-claims loads; it has no examples\.\s+Rule no-claims on 3 recent replies: 1 start firing, 0 stop, 1 fire as before\./,
+			);
 			assert.match(card, /“Everything works now\.”/);
 		}
 	});

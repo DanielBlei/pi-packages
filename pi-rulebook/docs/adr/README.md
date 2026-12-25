@@ -10,6 +10,7 @@ is a bug.
 | [0002](0002-rules-and-evidence.md) | The rule format, evidence, the judge, outcomes, `/rules` |
 | [0003](0003-beside-pi-keeper.md) | pi-keeper, subagents, files and the import, the dialog lock |
 | [0004](0004-trust.md) | Project rules and the review |
+| [0005](0005-how-rules-improve.md) | Who makes and changes rules, what a correction rests on, what comes next |
 
 **Changing behaviour**, in this order:
 

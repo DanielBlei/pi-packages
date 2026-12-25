@@ -1,4 +1,4 @@
-/** pi-rulebook: behaviour rules for the model's finished answer. The rules of its own behaviour are in docs/adr/. */
+/** pi-rulebook: behaviour rules for what the model says and runs. The rules of its own behaviour are in docs/adr/. */
 
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { registerCards } from "./cards.ts";

@@ -43,7 +43,7 @@ unless-ran: \b(pytest|npm (run )?test|make (check|test))\b
 judge: off
 refire: false
 enabled: true
-on: answer
+on: reply
 fires: All 26 tests pass.
 quiet: Not all tests pass yet.
 ---
@@ -82,7 +82,7 @@ that you did not run it.
   rule can have its own, picked in `/rules`. What it reads goes to that model's
   provider. At start pi-rulebook warns, without
   skipping anything, when `judgeModel` is not a model pi knows or has no
-  credentials, and when a rule has `judge: evidence` but no `unless-ran`. A
+  credentials, and when a rule has `judge: evidence` but no `unless-ran` or reads only commands. A
   small model answers in about a second for a few thousandths of a cent.
 - `refire: true` — fire on every matching answer instead of once, to keep
   nudging until the model stops; the two continuations per prompt still cap it.
@@ -90,8 +90,45 @@ that you did not run it.
   breaks its own examples is skipped, naming the sentence.
 - `enabled: false` — the rule is off: listed by `/rules`, never fires. It still
   hides a project rule of the same name.
-- `on` — what the rule reads. `answer`, the finished answer, is the default and the
-  only value; a file with another value is skipped.
+- `on` — what the rule reads: `reply`, what the model says (the default), `command`, the
+  shell commands it runs, or `reply, command`. See [Rules on commands](#rules-on-commands).
+- `action` — `correct` (default) or `block`, for a rule on commands.
+
+### Rules on commands
+
+With `on: command` a rule reads the shell commands the model runs:
+
+```markdown
+---
+description: Do not commit before the user asks.
+on: reply, command
+condition: (?i)\b(git commit\b(?!-)|I'll commit|committing now)
+unless-asked: (?i)(^|\b(and|then|now) )/?commit\b(?! (messages?|history|[0-9a-f]{7}))
+action: block
+fires: git add . && git commit -m "fix"
+fires: Tests pass, committing now.
+quiet: git log --grep commit
+asked: Looks good, let's commit.
+not-asked: Don't commit yet.
+---
+Do not commit yet. Say what is ready and ask.
+```
+
+- **`condition` matches from the start of a command,** each one in the line: after `&&`, in
+  a pipe, in `$(…)`, in `bash -c`. `sudo`, `rtk`, `timeout` and git's own options (`git -C
+  dir commit`) do not hide it. Text that only mentions the command, in quotes or in a
+  heredoc, does not count.
+- **`except`** is tested on that command, without arguments of several words such as a
+  commit message.
+- **One rule for words and commands** is fine when the regexes stay short. When the words
+  need many exceptions, write two files: one with `on: reply`, one with `on: command`.
+- **`action: block`** stops the command before it runs. The model reads the body as the
+  reason, and every retry is stopped too, until you ask or the `unless-ran` command has
+  succeeded. Without either, the rule is a ban.
+- **`action: correct`** lets it run and corrects the model after it.
+
+`block` is a guardrail, not security: a script that commits, an alias or a subagent is not
+seen. To decide what may run, use a permission extension.
 
 ### Rules that wait for your request
 
@@ -118,13 +155,38 @@ Do not commit yet. Say what is ready and ask.
   `^commit` matches "ok, let's commit".
 - **Your latest word wins.** "Don't commit yet" takes an earlier request back, and
   "commit, but don't push" allows one and refuses the other. A compaction loses neither.
+- **A request lasts until it is used.** Once a command the rule matches has succeeded, your
+  next message ends it, unless that asks again. A rule whose `condition` names no command
+  keeps the request until you take it back.
 - **"Yes" and "go ahead"** count when the model had just offered it: "Shall I commit?"
 - `asked:` and `not-asked:` are example messages, each repeatable. A rule that misreads
   one is skipped, naming the message.
 
 Your words are kept in the session as `pi-rulebook-asked` entries, only while a rule uses
-`unless-asked`. A request from before the rule existed does not count. The words around
+`unless-asked` or `when-asked`. A request from before the rule existed does not count. The words around
 the action are read in English.
+
+### Rules that apply only when you asked
+
+`when-asked` is the opposite: the rule fires only when your message asked for something and
+the model did the wrong thing with it:
+
+```markdown
+---
+description: When I ask for a command, show it and do not run it.
+condition: (?i)\bI (just |already )?(ran|executed|tested) (it|that|the command)\b
+when-asked: (?i)^(give|show|send) me (a|an|the) (command|one-liner)\b
+fires: I ran it, and it works.
+quiet: Here is the command for you to run.
+asked: Can you give me a command to list the open ports?
+not-asked: Run the tests.
+---
+Show the command and stop. If you did run it, say so in one line.
+```
+
+Your message is read as above, with one difference: only the one the model is working on
+counts, with what you add while it works. Your next message starts afresh. A rule has
+`unless-asked` or `when-asked`, not both.
 
 A file that cannot become a rule is skipped with one warning at session start, and
 `/rules` shows the reason: no frontmatter, no `description` or `condition`, a regex
@@ -154,7 +216,7 @@ A changed file is reviewed again, unless you changed it in `/rules`. Without a U
 there is no review, and an unreviewed rule stays out.
 
 With no rule in either of your folders, pi-rulebook writes one `example-rule.md` to
-copy from. It never fires, and it does not come back after you delete it.
+copy from. It shows every field and is switched off; it does not come back after you delete it.
 
 ## What happens on a match
 
@@ -167,7 +229,8 @@ copy from. It never fires, and it does not come back after you delete it.
    compaction that drops it arms the rule again; a resume or a fork does not. A rule
    with `unless-ran` fires at most once per prompt.
 
-No tool call is blocked. An aborted turn fires nothing. Subagents are not checked:
+A rule with `action: block` acts earlier: the command does not run, the model gets the reason
+at once, and the card says `rule blocked a command`. No other rule blocks a call. An aborted turn fires nothing. Subagents are not checked:
 their answers go to the main session, whose own answer is.
 
 ## Commands
@@ -175,12 +238,13 @@ their answers go to the main session, whose own answer is.
 **`/rules`** lists every rule with its source, its lifetime count and whether it fired
 in this session. Enter opens one:
 
-- **Settings** changes Enabled, Judge, Refire, Description and Intent in the rule file,
-  one line each, and the rule's own judge model.
-- **Change the match…** — say what is wrong ("it fires on 'not working yet'") and the
-  model edits the regex.
-- **Review…** hands the model the rule's figures and last fires. It proposes changes
-  and saves nothing until you agree.
+- **Settings** changes Enabled, Reads (`on`), On a match (`action`), My request (`unless-asked` or
+  `when-asked`), Judge, Refire, Description and Intent in the rule file, one line each, and
+  the rule's own judge model.
+- **Ask the model** has what leaves the panel, since the model answers in the chat.
+  **Rewrite the match…**: say what is wrong ("it fires on 'not working yet'") and the model
+  edits the regexes. **Review the rule…**: it reads the rule's figures and last fires,
+  proposes changes, and saves nothing until you agree.
 - **Rule** shows the file. **Stats** shows fires by cause, outcomes, judge answers and
   times, and the last ten fires.
 
@@ -190,7 +254,8 @@ in this session. Enter opens one:
 project rule, or `from-last` to use a sentence from the last answer as its first example.
 
 **The regex check.** When the model saves a rule file with `edit` or `write`, the new
-rule is compared with the old one on up to 2 000 recent answers: how many start firing,
+rule is compared with the old one on up to 2 000 recent replies, and as many commands for a
+rule that reads them: how many start firing,
 how many stop, with a few quotes. You get a card and the model reads the same. It takes
 at most five seconds. A file written through bash is not checked.
 
@@ -243,18 +308,21 @@ history, pi-keeper's fires included.
 | `fired this session` | A plain rule waits until its correction is out of the context. `refire: true` changes that |
 | It has `unless-ran` | A matching command succeeded after the last edit, maybe in an earlier prompt |
 | It has `unless-asked` | You asked for it, and have not taken that back |
+| It has `when-asked` | The message being worked on does not ask. An `asked:` line with your words shows whether the regex reads it |
 | It never fires anywhere | Is an old pi-keeper loaded? A notice at start says so |
 
 | It fires when it should not | Check |
 |---|---|
 | The tests did run | The command must start with the `unless-ran` match, succeed, decide the line's exit code (`npm test \| tail` and `npm test; echo $?` do not), and come after the last edit |
+| A command you approved in pi-keeper's dialog is blocked | The approval is not a request. Ask for it in a message, or use `action: correct`. When pi-rulebook loads before pi-keeper, pi-keeper does not ask about a blocked command |
+| A command is blocked although you asked before | It was used: see [Rules that wait for your request](#rules-that-wait-for-your-request) |
 | You did ask | Add your message as an `asked:` line: `/rules` then says whether the regex reads it. Say it again if the rule is newer than the request |
 | `except` does not help | It sees only the matched sentence. A sentence ends at `.`, `!` or `?` before a space, and at a line break |
 | The card says `no verdict` | The judge gave no usable answer, so the rule fired. Stats shows why: `timeout` means a slow model, `error` credentials or the provider |
 
 | It fires and nothing improves | Check |
 |---|---|
-| Many `no action` outcomes in Stats | The body does not say what to do. Use **Review…** |
+| Many `no action` outcomes in Stats (the model neither ran the command nor took the claim back) | The body does not say what to do. Use **Review the rule…** |
 
 ## Moving from pi-keeper
 
@@ -290,4 +358,8 @@ saved to the pi-rulebook folders.
 rulebook again. It cannot read the pi-rulebook folders, so move the rules you made since
 then: from `<agent dir>/pi-rulebook/rules/` to `<agent dir>/pi-keeper/rules/`, and from
 `.pi/rulebook/` to `.pi/rules/`. Counts from in between stay in pi-rulebook.
-pi-keeper 0.4.0 has no rulebook to go back to.
+pi-keeper 0.4.0 has no rulebook to go back to. pi-keeper ignores `on`, `action` and
+`unless-asked`: turn off the rules that use them first, or it matches them against answers.
+
+**Back to pi-rulebook 0.1.0.** It skips a rule with `on: command` or `on: reply` and says why. It ignores
+`unless-asked` and `when-asked`, so such a rule fires more often. Nothing else changes.

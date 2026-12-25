@@ -1,5 +1,5 @@
 /**
- * The Review… request (docs/adr/0002-rules-and-evidence.md, RB-27): a rule and what it did,
+ * The Review the rule… request (docs/adr/0002-rules-and-evidence.md, RB-27): a rule and what it did,
  * handed to the model so it can propose a change from evidence rather than guess.
  * The model proposes and waits; the user decides; when the file is written, the
  * regex check (RB-25) shows what starts and stops firing.
@@ -18,8 +18,8 @@ export function reviewPrompt(rule: RulebookRule, stats: RuleStats | undefined): 
 		fenced(figures),
 		"",
 		"Look for fires that should not have happened (a negation, a quote, a question, a claim that was backed) and claims it missed.",
-		"Propose changes to condition, except or unless-ran, and add the sentences you used as fires: or quiet: examples. Give the reason for each change from the fires above.",
-		"Do not save anything yet: show me the proposed frontmatter and wait for my answer. When you save, pi-rulebook shows which recent answers start or stop firing.",
+		"Propose changes to condition, except, unless-ran, unless-asked or when-asked, and add the sentences you used as fires: or quiet: examples. Give the reason for each change from the fires above.",
+		"Do not save anything yet: show me the proposed frontmatter and wait for my answer. When you save, pi-rulebook shows which recent replies start or stop firing.",
 		...(rule.kind === "project" ? ["pi-rulebook will ask me to review the changed project file once."] : []),
 	].join("\n");
 }
