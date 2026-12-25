@@ -207,7 +207,19 @@ const VALUE_OPTIONS: ReadonlyMap<string, { short: string; long: readonly string[
 		"sudo",
 		{
 			short: "CDghpRrtTUu",
-			long: ["--close-from", "--chdir", "--group", "--host", "--prompt", "--chroot", "--role", "--type", "--command-timeout", "--other-user", "--user"],
+			long: [
+				"--close-from",
+				"--chdir",
+				"--group",
+				"--host",
+				"--prompt",
+				"--chroot",
+				"--role",
+				"--type",
+				"--command-timeout",
+				"--other-user",
+				"--user",
+			],
 		},
 	],
 	["doas", { short: "aCu", long: [] }],
@@ -275,7 +287,18 @@ function opensStyle(params: string): boolean {
 	if (params === "") return false; // ESC[m is a reset
 	return params
 		.split(";")
-		.some((part) => part !== "0" && part !== "39" && part !== "49" && part !== "22" && part !== "23" && part !== "24" && part !== "27" && part !== "28" && part !== "29");
+		.some(
+			(part) =>
+				part !== "0" &&
+				part !== "39" &&
+				part !== "49" &&
+				part !== "22" &&
+				part !== "23" &&
+				part !== "24" &&
+				part !== "27" &&
+				part !== "28" &&
+				part !== "29",
+		);
 }
 
 /** Split one highlighted line into escape sequences and text runs, keeping the order. */
@@ -595,9 +618,7 @@ export function heredocBodyLanguage(delimiter: string, openerLine: string, body:
 	return heredocLanguage(delimiter, openerLine) ?? guessHeredocLanguage(body) ?? "bash";
 }
 
-type Segment =
-	| { kind: "shell"; lines: string[] }
-	| { kind: "heredoc"; lang: string; body: string[]; terminator: string };
+type Segment = { kind: "shell"; lines: string[] } | { kind: "heredoc"; lang: string; body: string[]; terminator: string };
 
 /** A line as it is compared with a delimiter; `<<-` strips leading tabs from the terminator, as bash does. */
 function asTerminator(line: string, stripTabs: boolean): string {

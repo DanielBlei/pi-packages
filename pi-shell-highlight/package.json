@@ -29,7 +29,10 @@
 	"scripts": {
 		"test": "node --test \"tests/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit",
-		"prepublishOnly": "npm run typecheck && npm test"
+		"lint": "biome lint .",
+		"format": "biome format --write .",
+		"format:check": "biome format .",
+		"prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm test"
 	},
 	"pi": {
 		"extensions": [
@@ -51,5 +54,8 @@
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "*"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.10"
 	}
 }

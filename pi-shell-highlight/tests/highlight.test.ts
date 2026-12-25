@@ -5,7 +5,16 @@
 import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { highlightCode, initTheme } from "@earendil-works/pi-coding-agent";
-import { MAX_HIGHLIGHT_LINES, guessHeredocLanguage, heredocLanguage, highlightCommand, markAssignments, markCommandNames, onDefaultText, type CommandStyle } from "../highlight.ts";
+import {
+	MAX_HIGHLIGHT_LINES,
+	guessHeredocLanguage,
+	heredocLanguage,
+	highlightCommand,
+	markAssignments,
+	markCommandNames,
+	onDefaultText,
+	type CommandStyle,
+} from "../highlight.ts";
 
 initTheme();
 
@@ -35,12 +44,18 @@ const full: CommandStyle = {
 	precommand: (text) => `⟦m⟧${text}⟦/⟧`,
 	option: (text) => `⟦o⟧${text}⟦/⟧`,
 };
-const rich = (text: string, lang = "bash"): string => highlightCommand(text, lang, full).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+const rich = (text: string, lang = "bash"): string =>
+	highlightCommand(text, lang, full)
+		.join("\n")
+		.replace(/\x1b\[[0-9;]*m/g, "");
 
 const lines = (text: string, lang = "bash"): string[] => highlightCommand(text, lang, style);
 const textOf = (text: string, lang = "bash"): string => lines(text, lang).map(stripAll).join("\n");
 /** Our own markers with pi's colors removed, so an assertion reads like the command. */
-const marked = (text: string, lang = "bash"): string => lines(text, lang).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+const marked = (text: string, lang = "bash"): string =>
+	lines(text, lang)
+		.join("\n")
+		.replace(/\x1b\[[0-9;]*m/g, "");
 
 test("the visible text never changes, on every fixture", () => {
 	const fixtures = [
@@ -115,7 +130,7 @@ test("assignments, redirections, comments and builtins are not recolored", () =>
 
 test("a word inside a colored span is never wrapped", () => {
 	// as the grammar would hand it over: the string "git status" is already colored
-	const example = "\x1b[38;5;2m\"git status\"\x1b[39m";
+	const example = '\x1b[38;5;2m"git status"\x1b[39m';
 	const out = markCommandNames(example, style);
 	assert.ok(out.includes("⟦c⟧") === false, out);
 	assert.equal(stripAll(out), '"git status"');
@@ -159,7 +174,7 @@ test("a body is read for what it looks like when nothing names its language", ()
 		[["#!/bin/bash", "set -eu"], "bash"],
 		[["#!/usr/bin/env node", "const x = 1"], "javascript"],
 		[["if [ -f x ]; then", "  echo hi", "fi"], "bash"],
-		[["for f in *.ts; do", "  echo \"$f\"", "done"], "bash"],
+		[["for f in *.ts; do", '  echo "$f"', "done"], "bash"],
 		[["package main", "func main() {"], "go"],
 		[["fn main() {", "}"], "rust"],
 		[["select id from users"], "sql"],
@@ -252,7 +267,9 @@ test("a single line of prose with no separator colors only the first word", () =
 
 test("a python assignment target is colored, because the grammar leaves it plain", () => {
 	// the numbers keep the grammar's own color, so compare with pi's codes removed
-	const shown = lines("python3 - <<PY\nrows = [1, 2]\ntotal: int = len(rows)\nif total == 3:\n    print(rows)\nPY").map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
+	const shown = lines("python3 - <<PY\nrows = [1, 2]\ntotal: int = len(rows)\nif total == 3:\n    print(rows)\nPY").map((line) =>
+		line.replace(/\x1b\[[0-9;]*m/g, ""),
+	);
 	assert.match(shown[1] ?? "", /⟦v⟧rows⟦\/⟧ = \[1, 2\]/);
 	assert.match(shown[2] ?? "", /⟦v⟧total⟦\/⟧: int = /);
 	assert.doesNotMatch(shown[3] ?? "", /⟦v⟧/, "a comparison is not an assignment");
@@ -336,7 +353,10 @@ test("H1: the default-text prefix is swapped only when there is one to swap", ()
 test("H1: text that carries its own escape sequences is passed through byte for byte", () => {
 	const source = "printf '\x1b[39m' && git log \x1b[39m";
 	const identity: CommandStyle = { command: (text) => text, plain: (text) => text };
-	assert.equal(highlightCommand(source, "bash", identity).join("\n").split("\x1b[39m").join(""), highlightCode(source, "bash").join("\n").split("\x1b[39m").join(""));
+	assert.equal(
+		highlightCommand(source, "bash", identity).join("\n").split("\x1b[39m").join(""),
+		highlightCode(source, "bash").join("\n").split("\x1b[39m").join(""),
+	);
 });
 
 test("H2: a heredoc opener with no terminator line is shell, so the lines after it keep their command names", () => {
@@ -458,7 +478,41 @@ test("H6: a very long body line does not stall the language guess", () => {
 });
 
 test("seeded mixes of shell pieces never change the visible text", () => {
-	const pieces = ["git", "sudo", "-u", "root", "rm", " ", " ", "\n", '"', "'", "$(", ")", "((", "<<", "<<-", "<<<", "EOF", "PY", "\n", "|", "&&", ";", "#", "\\", "{}", "=", "rows", "é", "\t", "`", "<", ">", "\uE000"];
+	const pieces = [
+		"git",
+		"sudo",
+		"-u",
+		"root",
+		"rm",
+		" ",
+		" ",
+		"\n",
+		'"',
+		"'",
+		"$(",
+		")",
+		"((",
+		"<<",
+		"<<-",
+		"<<<",
+		"EOF",
+		"PY",
+		"\n",
+		"|",
+		"&&",
+		";",
+		"#",
+		"\\",
+		"{}",
+		"=",
+		"rows",
+		"é",
+		"\t",
+		"`",
+		"<",
+		">",
+		"\uE000",
+	];
 	let seed = 7;
 	const next = (): number => (seed = (seed * 48271) % 2147483647);
 	for (let i = 0; i < 300; i++) {
@@ -468,5 +522,6 @@ test("seeded mixes of shell pieces never change the visible text", () => {
 });
 
 test("a command that holds our own marker character still shows it", () => {
-	for (const text of ["echo \uE000 && rm -rf w", "echo '<<X\uE000'\nrm -rf w", "cat <<\uE000X\nhi"]) assert.equal(textOf(text), text, JSON.stringify(text));
+	for (const text of ["echo \uE000 && rm -rf w", "echo '<<X\uE000'\nrm -rf w", "cat <<\uE000X\nhi"])
+		assert.equal(textOf(text), text, JSON.stringify(text));
 });
