@@ -262,6 +262,24 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   `git --work-tree . push` is a push. Skipping hooks counts too: `--no-verify`,
   `git commit -n`, and a `git -c` that sets `core.hooksPath` or a program to run.
   `git restore --staged .` only unstages, so it is not dangerous.
+  - Also dangerous: publishing and deploying (`mvn deploy`, `helm push`,
+    `docker buildx build --push`, `firebase deploy`, `vercel --prod`), removing
+    volumes, and user-wide installs and global uninstalls (`pipx`, `uv tool`,
+    `cargo install`, `gem`, `brew`, `npm -g`). `cargo install --path` and
+    `go install ./...` run.
+  - Cluster changes are a closed list, `kubectl set` and `oc adm policy`
+    included. `label`, `annotate`, `run`, `cp`, `start-build`, `import-image`
+    and a `--dry-run` run, and so does `oc adm prune` without `--confirm`.
+    The list is in DANGER-4 of
+    [ADR 0001](adr/0001-ground-rules.md).
+  - The verb decides, not a name that looks like one: `kubectl logs apply` and
+    `npm view publish` run.
+  - The command after `docker exec <container>` or `kubectl exec <pod> --` is
+    judged too, so `docker exec db dropdb x` asks. Installs, `chmod` and
+    service changes there only change the container and run.
+  - `npx`, `pnpm dlx` and the like are judged as the command they launch, and
+    `npm publish --dry-run` runs.
+  - For a command of your own, add a project `ask` rule.
 - **Removals** (`rm`, `git rm`, ...) are never remembered. Commands that run
   other programs (sed's `e`, `tar --to-command`, `git -c`, `find -exec`, ...) are
   never covered by a rule.

@@ -5,7 +5,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { SAFETY_OFF_FLAGS } from "../modes/command-names.ts";
-import { DANGEROUS_COMMANDS, DANGEROUS_ROOT_PREFIXES, pipModuleArgs } from "../modes/dangerous.ts";
+import { DANGEROUS_COMMANDS, DANGEROUS_ROOT_PREFIXES, LOCAL_MACHINE_ROOTS, containerCommand, pipModuleArgs } from "../modes/dangerous.ts";
 import {
 	gitRepoRootOf,
 	isInside,
@@ -17,7 +17,7 @@ import {
 	scratchOf,
 } from "./paths.ts";
 import { stripPrefixes } from "./prefix.ts";
-import { EXEC_FLAGS, rtkInnerUnits, runnerInner, type PathContext } from "./scan.ts";
+import { EXEC_FLAGS, rtkInnerUnits, runnerInner, scanUnits, shellWord, type PathContext } from "./scan.ts";
 import { findRoots, lexLine } from "./lexer.ts";
 import { fileWriterTargets } from "./option-targets.ts";
 import {
@@ -34,6 +34,30 @@ import {
 	type DirState,
 } from "./walk.ts";
 import { segmentBlocker, targetProblem } from "./segment.ts";
+
+/**
+ * A root and arguments the catalogue asks about, as typed, as what a package launcher runs, or inside the container it
+ * execs into. `depth` counts containers: inside one, what only changes that machine runs.
+ */
+function isCatalogued(root: string, args: string[], depth = 0): boolean {
+	const inContainer = depth > 0;
+	const unit = [root, ...args];
+	const launched = pastPackageRunner(unit);
+	if (launched !== unit) {
+		const [name = "", ...rest] = launched;
+		if (isCatalogued(basename(name), rest, depth)) return true;
+	}
+	if (DANGEROUS_ROOT_PREFIXES.some((p) => root.startsWith(p))) return true;
+	if (!(inContainer && LOCAL_MACHINE_ROOTS.has(root))) {
+		if (DANGEROUS_COMMANDS[root]?.(args, inContainer) === true) return true;
+		const pip = pipModuleArgs(root, args);
+		if (!inContainer && pip !== undefined && DANGEROUS_COMMANDS.pip?.(pip) === true) return true;
+	}
+	const inside = containerCommand(root, args);
+	if (inside === undefined || depth >= 3) return false;
+	// its own wrappers and `sh -c` scripts are read; rm and find paths are not host paths
+	return scanUnits(inside.map(shellWord).join(" ")).some(([inner = "", ...rest]) => isCatalogued(basename(inner), rest, depth + 1));
+}
 
 /**
  * `cwd` is the directory the unit runs in: the session cwd, changed by an
@@ -54,10 +78,7 @@ export function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | 
 		return isDangerousRm(args, ctx.cwd, cwd, ctx.scratchDir);
 	}
 	if (root === "find" && args.includes("-delete")) return isDangerousFindDelete(args, ctx.cwd, cwd);
-	if (DANGEROUS_ROOT_PREFIXES.some((p) => root.startsWith(p))) return true;
-	if (DANGEROUS_COMMANDS[root]?.(args) === true) return true;
-	const pip = pipModuleArgs(root, args);
-	if (pip !== undefined && DANGEROUS_COMMANDS.pip?.(pip) === true) return true;
+	if (isCatalogued(root, args)) return true;
 	// rtk proxies the command after it (`rtk kubectl apply`, `rtk git push`)
 	if (root === "rtk" && depth < 3) {
 		const inner = rtkInnerUnits(args, depth).map(
@@ -282,13 +303,35 @@ export function inRunDir(word: string, ctx: PathContext, dir: string | null | un
 /** Commands that delete what their operands name. */
 export const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred", "rimraf", "del", "del-cli"]);
 
-/** `npx rimraf d`, `pnpm dlx rimraf d`: the package runner's words before the tool it runs. */
+/** The words after which a package manager runs a package's command. */
+const LAUNCH_WORDS: Record<string, readonly string[]> = { npm: ["exec", "x"], pnpm: ["dlx", "exec"], yarn: ["dlx", "exec"] };
+
+/** Launcher options that take a separate value. */
+const LAUNCHER_VALUE_FLAGS = new Set(["-p", "--package", "-w", "--workspace", "--filter", "-F", "-C", "--dir", "--prefix", "--registry"]);
+
+/** Packages whose command has another name. */
+const PACKAGE_COMMANDS: Record<string, string> = { "firebase-tools": "firebase", "netlify-cli": "netlify", "aws-cdk": "cdk" };
+
+/**
+ * `npx rimraf d`, `pnpm exec wrangler@latest deploy`: the command the launcher runs, from its name on. The same array
+ * when the unit launches nothing.
+ */
 function pastPackageRunner(unit: readonly string[]): readonly string[] {
 	const head = basename(unit[0] ?? "");
-	let k = head === "npx" || head === "bunx" ? 1 : (head === "pnpm" || head === "yarn") && unit[1] === "dlx" ? 2 : 0;
-	if (k === 0) return unit;
-	while (k < unit.length && (unit[k] ?? "").startsWith("-")) k++;
-	return unit.slice(k);
+	let k = 1;
+	const skipOptions = (): void => {
+		while ((unit[k] ?? "").startsWith("-")) k += LAUNCHER_VALUE_FLAGS.has(unit[k] as string) ? 2 : 1;
+	};
+	if (head !== "npx" && head !== "bunx") {
+		skipOptions();
+		if (!LAUNCH_WORDS[head]?.includes(unit[k] ?? "")) return unit;
+		k++;
+	}
+	skipOptions();
+	const [spelled, ...rest] = unit.slice(k);
+	if (spelled === undefined) return unit;
+	const name = spelled.replace(/(?<=.)@[^/]*$/, "");
+	return [PACKAGE_COMMANDS[name] ?? name, ...rest];
 }
 
 /** The operands of a command line: words that aren't flags, and everything after `--`. */

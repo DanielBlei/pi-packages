@@ -8,6 +8,14 @@
 - `git checkout -f`, `git switch -f` and `--discard-changes`, `git restore ./` and `git branch --delete --force` now ask, like their other spellings.
 - `git commit -n`, and a `git -c` or `--config-env` that sets `core.hooksPath` or a program to run, now ask.
 - `git restore --staged .` no longer asks: it only unstages.
+- A resource or file named like a dangerous verb no longer asks: `kubectl logs apply`, `kubectl auth can-i create pods`, `helm get values install`, `terraform plan -out apply`, `npm view publish`, `aws s3 ls remove-me`.
+- `--dry-run` (client or server) with `kubectl`, `oc` or `helm` no longer asks, nor does `--dry-run` with `npm`, `pnpm`, `yarn npm` or `cargo publish`.
+- More cluster changes now ask: `set`, `autoscale`, `expose`, `uncordon`, `certificate approve`/`deny`, `oc new-app`, `tag`, `secrets link`, `adm prune --confirm`, `adm policy` and `policy add-*`/`remove-*`.
+- More publishing and deploying now asks: `uv publish`, `mvn deploy`, `gradle publish`, `helm push`, `docker buildx build --push`, `git subtree push`, `git lfs push`, `gh repo create --push`, `vercel --prod`, and `deploy` with `firebase`, `netlify`, `fly`, `wrangler` or `serverless`.
+- User-wide installs (`pipx`, `uv tool`, `cargo install`, `go install x@version`, `gem`, `brew`) and global uninstalls now ask. `cargo install --path` and `go install ./...` run.
+- `docker volume remove`, `podman volume remove` and `docker-compose down -v` now ask.
+- The command run by `docker exec`, `compose exec` or `kubectl exec … --` is now judged too, so `docker exec db dropdb x` asks. Installs, permissions and services inside a container still run.
+- A package launcher (`npx`, `bunx`, `npm exec`, `pnpm dlx`/`exec`, `yarn dlx`/`exec`) is judged as the command it launches, so `npx wrangler deploy` asks.
 - A command that runs outside the project through a tool's own flag now asks: `npm -C`, `go -C`, `cargo -C`, `uv --directory`, `poetry -C`, `terraform -chdir`, `gradle -p`, `mvn -f`, `bun --cwd`, `git --git-dir`, `--work-tree`, `GIT_DIR` and `GIT_WORK_TREE`. A remembered command no longer covers these.
 
 ## 0.3.0 - 2026-12-24

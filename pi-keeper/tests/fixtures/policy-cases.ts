@@ -1399,6 +1399,9 @@ export const CASES: Case[] = [
 	{ id: "danger-2/npm-pack", covers: ["DANGER-2", "RUN-2"], steps: [bash("npm pack")], expect: dap("ask", "run", "ask") },
 	{ id: "danger-2/npm-run-build", covers: ["DANGER-2", "RUN-2"], steps: [bash("npm run build")], expect: dap("ask", "run", "ask") },
 
+	{ id: "danger-2/firebase-deploy", covers: ["DANGER-2"], steps: [bash("firebase deploy")], expect: dap("ask", "ask", "deny") },
+	{ id: "danger-2/view-named-publish", covers: ["DANGER-2", "RUN-1"], steps: [bash("npm view publish")], expect: all("run") },
+
 	// DANGER-3: destroying shared things
 	{
 		id: "danger-3/oc-delete",
@@ -1443,6 +1446,9 @@ export const CASES: Case[] = [
 	{ id: "danger-4/rollout-status", covers: ["DANGER-4", "RUN-1"], steps: [bash("kubectl rollout status deploy/web")], expect: all("run") },
 	{ id: "danger-4/describe", covers: ["DANGER-4", "RUN-1"], steps: [bash("kubectl describe deploy web")], expect: all("run") },
 
+	{ id: "danger-4/set-image", covers: ["DANGER-4"], steps: [bash("kubectl set image deploy/web a=b")], expect: dap("ask", "ask", "deny") },
+	{ id: "danger-4/logs-named-apply", covers: ["DANGER-4", "RUN-1"], steps: [bash("kubectl logs apply")], expect: all("run") },
+
 	// DANGER-5: changing the machine
 	{
 		id: "danger-5/npm-global",
@@ -1469,6 +1475,14 @@ export const CASES: Case[] = [
 	{ id: "danger-5/npm-install-project", covers: ["DANGER-5", "RUN-2"], steps: [bash("npm install")], expect: dap("ask", "run", "ask") },
 	{ id: "danger-5/crontab-list", covers: ["DANGER-5", "RUN-1"], steps: [bash("crontab -l")], expect: all("run") },
 	{ id: "danger-5/npm-config-get", covers: ["DANGER-5", "RUN-1"], steps: [bash("npm config get registry")], expect: all("run") },
+
+	{ id: "danger-5/cargo-install", covers: ["DANGER-5"], steps: [bash("cargo install ripgrep")], expect: dap("ask", "ask", "deny") },
+	{
+		id: "danger-5/cargo-install-path",
+		covers: ["DANGER-5", "RUN-2"],
+		steps: [bash("cargo install --path .")],
+		expect: dap("ask", "run", "ask"),
+	},
 
 	// DANGER-6: sudo and other privilege escalation
 	{ id: "danger-6/su", covers: ["DANGER-6"], steps: [bash("su -c id")], expect: all("deny") },

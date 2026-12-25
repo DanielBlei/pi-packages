@@ -15,6 +15,26 @@
   (`core.hooksPath` above all). A value that runs nothing (empty, `true`,
   `false`, `cat`, `:`) runs, except for `core.hooksPath`, and so does
   `core.pager`: without a terminal git starts no pager.
+- **A command is matched by its verb.** For the tools with subcommands, the first
+  word that is one of the tool's verbs, read or write, decides: a resource,
+  namespace or file named `delete` or `publish` changes nothing (`kubectl logs
+  apply`, `terraform plan -out apply`, `npm view publish` run). The value of a
+  known option is skipped. After an option pi-keeper does not know, a read verb
+  may be its value, so a later write verb still asks.
+- **The command inside a container is judged as a command of its own**: what
+  follows `docker`/`podman exec <target>`, `compose exec <service>` and
+  `kubectl`/`oc exec … --`, so `docker exec db dropdb x` asks. Its paths are not
+  host paths, so the project and outside rules don't apply to them; a forced or
+  recursive `rm` there still asks. What would only change the container runs:
+  installs, `chmod`/`chown`, services, tool config (DANGER-5;
+  `LOCAL_MACHINE_ROOTS` for the tools that do nothing else). Data loss,
+  publishing, deploying, `git push` and cluster changes still ask.
+- **A package launcher is judged as what it launches**: `npx`, `bunx`, `npm
+  exec`, `pnpm dlx`/`exec` and `yarn dlx`/`exec`, with `wrangler@latest` or
+  `firebase-tools` for the command's own name.
+- **A dry run runs**: `--dry-run` with `kubectl`, `oc`, `helm`, and `npm`,
+  `pnpm`, `yarn npm` and `cargo publish`. Yarn classic has none, so its
+  `publish --dry-run` asks.
 - Dangerous commands ask in default and auto and are **never remembered**: a
   "don't ask again" on `git push` turns a one-time decision into a standing one.
 - They are **denied in plan**: a plan is research, a dangerous step is never
@@ -29,6 +49,15 @@
   sent; only a secret upload asks (SEC-1).
 
 The command catalogue is `DANGEROUS_COMMANDS` in `extensions/modes/dangerous.ts`.
+
+So that it stops growing, an entry is added only under these rules:
+
+1. It names an existing DANGER row ([0001](0001-ground-rules.md)) and its harm.
+2. A tool already listed gets its write verbs once, as a closed set, with rows
+   of commands that must still run.
+3. A new tool needs evidence from real sessions.
+
+Anything else is a project `ask` rule (UI-3).
 
 ## Alternatives
 

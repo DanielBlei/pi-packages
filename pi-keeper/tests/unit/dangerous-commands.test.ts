@@ -185,3 +185,339 @@ test("DANGER-1: skipping hooks asks, a message that mentions -n does not", () =>
 		"git -c credential.helper= fetch",
 	]);
 });
+
+test("DANGER-4: the first verb decides, not a word that is only named like one", () => {
+	runs([
+		"kubectl auth can-i create pods",
+		"kubectl logs apply",
+		"kubectl get deploy scale",
+		"kubectl get pods -n edit",
+		"kubectl -n delete get pods",
+		"kubectl --context apply get pods",
+		"oc explain rollout",
+		"oc adm policy who-can create pods",
+		"oc policy can-i delete pods",
+		"helm get values install",
+		"helm -n upgrade list",
+		"helm diff upgrade app ./chart",
+		"terraform plan -out apply",
+		"terraform workspace select destroy",
+		"npm view publish",
+		"npm install publish",
+		"aws s3 ls remove-me",
+		"aws ec2 describe-instances --filters delete",
+		"gcloud compute instances describe delete-me",
+		"az vm show --name delete",
+		"pulumi stack select up",
+		"cdk diff deploy",
+	]);
+	asks([
+		"kubectl -n get delete pod x",
+		"kubectl --unknown-flag get delete pod x",
+		"kubectl -n web delete pod get",
+		"kubectl apply -f get",
+		"oc --loglevel get apply -f x.yaml",
+		"helm -n list uninstall app",
+		"helm plugin install https://example.com/p",
+		"terraform -chdir=infra apply",
+		"terragrunt run-all plan",
+		"npm --registry view publish",
+		"pnpm -r publish",
+		"npm -g install x",
+		"npm exec -- npm publish",
+		"yarn npm publish",
+		"aws --profile get s3 rm s3://b/k",
+		"aws s3 sync . s3://b --delete",
+		"gcloud --project list compute instances delete vm1",
+	]);
+});
+
+test("DANGER-4: the cluster writes on the closed list ask, the exempt verbs run", () => {
+	asks([
+		"kubectl set image deploy/x a=b",
+		"kubectl -n web set env deploy/x A=1",
+		"kubectl autoscale deploy/x --max=3",
+		"kubectl expose deploy/x --port=80",
+		"kubectl uncordon node1",
+		"kubectl certificate approve x",
+		"kubectl certificate deny x",
+		"oc adm certificate approve x",
+		"oc new-app nodejs~.",
+		"oc tag a:latest b:latest",
+		"oc secrets link default s",
+		"oc adm prune builds --confirm",
+		"oc adm policy add-cluster-role-to-user cluster-admin x",
+		"oc policy add-role-to-user view x",
+		"oc policy remove-role-from-user view x",
+		"oc adm drain node1",
+		"oc adm taint node n a=b:NoSchedule",
+		"rtk oc set image deploy/x a=b",
+	]);
+	runs([
+		"kubectl label pod x app=y",
+		"kubectl annotate pod x note=delete",
+		"kubectl run tmp --image=busybox",
+		"kubectl cp ./delete web/x:/tmp/a",
+		"oc start-build app",
+		"oc import-image app:latest",
+		"kubectl certificate --help",
+		"oc secrets --help",
+		"oc adm top nodes",
+		"oc new-app --search php",
+		"kubectl config set-context x",
+		"kubectl auth whoami",
+	]);
+});
+
+test("DANGER-4: a dry run changes nothing", () => {
+	runs([
+		"kubectl create deploy x --image=y --dry-run=client -o yaml",
+		"kubectl apply -f x.yaml --dry-run=server",
+		"kubectl delete pod x --dry-run",
+		"oc new-app nodejs~. --dry-run=client",
+		"helm install x y --dry-run",
+		"helm upgrade --install x y --dry-run=server",
+	]);
+	asks([
+		"kubectl apply -f x.yaml --dry-run=none",
+		"kubectl apply -f x.yaml --dry-run=client --dry-run=none",
+		"helm install x y --dry-run=false",
+		"helm upgrade --install x y",
+		"kubectl apply --dry-run=client -f x.yaml -o yaml | kubectl apply -f -",
+		"kubectl create job x --image=y -- sh --dry-run",
+	]);
+});
+
+test("DANGER-2: publishing and deploying ask, building and reading run", () => {
+	asks([
+		"npm publish",
+		"uv publish",
+		"mvn deploy",
+		"mvn -B clean deploy",
+		"./mvnw deploy:deploy-file -Dfile=a.jar",
+		"gradle publish",
+		"./gradlew :app:publish",
+		"./gradlew publishReleasePublicationToSonatypeRepository",
+		"helm push chart.tgz oci://registry.example.com/c",
+		"docker buildx build --push -t x .",
+		"docker build --push .",
+		"docker buildx bake --push",
+		"git subtree push --prefix=dist origin pages",
+		"git subtree --prefix dist push origin pages",
+		"git lfs push origin main",
+		"gh repo create x --source . --push",
+		"firebase deploy",
+		"firebase --project demo deploy --only hosting",
+		"netlify deploy --prod",
+		"fly deploy",
+		"flyctl deploy -a web",
+		"wrangler deploy",
+		"wrangler pages deploy dist",
+		"serverless deploy",
+		"sls deploy --stage prod",
+		"vercel --prod",
+		"vercel deploy --prod",
+	]);
+	runs([
+		"mvn package",
+		"mvn -f deploy test",
+		"./gradlew build publishToMavenLocal",
+		"./gradlew build -x publish",
+		"helm package chart",
+		"docker buildx build --load -t x .",
+		"docker build --push=false .",
+		"docker run img build --push",
+		"git subtree pull --prefix=dist origin pages",
+		"git subtree split --prefix push -b out",
+		"git lfs pull",
+		"gh repo create x --public",
+		"firebase emulators:start",
+		"netlify dev",
+		"fly logs -a deploy",
+		"wrangler tail deploy",
+		"serverless package",
+		"vercel",
+		"vercel build --prod",
+		"vercel env pull --prod",
+		"skopeo copy docker://a docker://b",
+	]);
+});
+
+test("DANGER-3: the other spellings of removing volumes", () => {
+	asks(["docker volume remove v", "podman volume remove v", "docker-compose down -v", "podman-compose -f c.yaml down --volumes"]);
+	runs(["docker-compose down", "podman-compose up -d", "docker volume inspect remove", "kind delete cluster", "minikube delete"]);
+});
+
+test("DANGER-5: user-wide installs and global uninstalls ask, project installs run", () => {
+	asks([
+		"pipx install x",
+		"pipx uninstall x",
+		"uv tool install ruff",
+		"uv tool uninstall ruff",
+		"cargo install ripgrep",
+		"cargo uninstall ripgrep",
+		"go install example.com/cmd/x@latest",
+		"go -C tools install example.com/x@v1.2.3",
+		"gem install rake",
+		"gem uninstall rake",
+		"brew install jq",
+		"brew uninstall jq",
+		"brew remove jq",
+		"npm uninstall -g x",
+		"npm rm -g x",
+		"pnpm remove --global x",
+		"yarn global remove x",
+		"pip uninstall --break-system-packages x",
+	]);
+	runs([
+		"cargo install --path .",
+		"cargo install --path=crates/x",
+		"cargo install --list",
+		"go install ./...",
+		"go install -ldflags '-X main.to=a@b' ./cmd/x",
+		"pipx list",
+		"pipx run install",
+		"uv tool run ruff",
+		"uv add ruff",
+		"gem list install",
+		"brew info install",
+		"npm uninstall x",
+		"npm ls -g",
+		"pip uninstall -y x",
+	]);
+});
+
+test("DANGER: the command inside a container is judged as a command of its own", () => {
+	asks([
+		'docker exec db psql -c "DROP TABLE users"',
+		"docker exec db dropdb prod",
+		"docker exec -it -u postgres db dropdb prod",
+		"docker exec -itu postgres -w /srv db dropdb prod",
+		"docker exec --env A=1 --user=postgres db dropdb prod",
+		"docker --context x container exec db dropdb prod",
+		"podman exec --latest dropdb prod",
+		'docker compose -f c.yaml exec -T db psql -c "DROP TABLE users"',
+		"docker-compose exec db dropdb prod",
+		"kubectl exec db-0 -- dropdb prod",
+		"kubectl -n web exec -it db-0 -c pg -- sh -c \"psql -c 'drop table users'\"",
+		"oc exec db-0 -- timeout 5 redis-cli FLUSHALL",
+		"kubectl exec pod -- kubectl delete pod y",
+		"docker exec app git push",
+		"docker exec app rm -rf /data",
+	]);
+	runs([
+		"docker exec app npm test",
+		"docker exec app ls",
+		'docker exec db psql -c "select 1"',
+		"docker exec -u dropdb app ls",
+		"docker exec dropdb ls",
+		"docker compose exec -e dropdb app ls",
+		"kubectl exec db-0 -- cat app.log",
+		"kubectl exec deploy/dropdb -- ls",
+		"docker exec app rm /tmp/a.txt",
+		"docker exec app find /tmp/cache -name '*.tmp' -delete",
+		"docker run --rm app ls",
+	]);
+});
+
+test("DANGER-5: inside a container, changes to that container run; data loss, publishing and the cluster ask", () => {
+	runs([
+		"docker exec app npm install -g x",
+		"docker exec app npm config set registry http://x",
+		"docker exec app pnpm add -g x",
+		"docker exec app yarn global add x",
+		"docker exec app pip install --user x",
+		"docker exec app python3 -m pip install --user x",
+		"docker exec app uv tool install x",
+		"docker exec app cargo install x",
+		"docker exec app gem install x",
+		"docker exec app brew install x",
+		"docker exec app go install example.com/x@latest",
+		"docker exec app apt-get install -y x",
+		"docker exec app chown -R node /app",
+		"kubectl exec web -- chmod -R 777 /app",
+		"docker exec app systemctl restart nginx",
+		"docker exec app git config --global safe.directory /app",
+	]);
+	asks([
+		"docker exec app npm publish",
+		"docker exec app cargo publish",
+		"docker exec app uv publish",
+		"docker exec app gem push x.gem",
+		"docker exec app npx wrangler deploy",
+		"docker exec app redis-cli FLUSHALL",
+		"docker exec app kubectl delete pod y",
+		"docker exec app git push",
+		"docker exec app git reset --hard",
+	]);
+});
+
+test("DANGER-4: oc adm prune only previews without --confirm", () => {
+	runs(["oc adm prune builds", "oc adm prune images --confirm=false", "oc adm prune deployments --keep-complete=2"]);
+	asks(["oc adm prune images --confirm", "oc adm prune builds --confirm=true"]);
+});
+
+test("DANGER-4: a known option without a value doesn't turn a read into a write", () => {
+	runs([
+		"kubectl -A get deploy scale",
+		"kubectl --all-namespaces get pods edit",
+		"kubectl --insecure-skip-tls-verify logs apply",
+		"helm --debug get values install",
+		"npm -s view publish",
+		"pnpm -r view publish",
+		"terraform -no-color plan -out apply",
+		"aws --no-cli-pager s3 ls remove-me",
+		"gcloud --quiet compute instances describe delete-me",
+	]);
+	asks(["kubectl -A delete pods --all", "helm --debug upgrade a b", "aws --debug s3 rm s3://b/k"]);
+});
+
+test("DANGER-2: a publish dry run uploads nothing", () => {
+	runs([
+		"npm publish --dry-run",
+		"npm publish --dry-run=true",
+		"pnpm -r publish --dry-run",
+		"yarn npm publish --dry-run",
+		"cargo publish --dry-run",
+	]);
+	asks([
+		"npm publish --dry-run=false",
+		"cargo publish --dry-run=false",
+		// yarn classic has no dry run: it would publish
+		"yarn publish --dry-run",
+		// the script gets to run
+		"npm run publish --dry-run",
+		"npm unpublish x --dry-run",
+	]);
+});
+
+test("DANGER-2: a package launcher is judged as the command it launches", () => {
+	asks([
+		"npx wrangler deploy",
+		"npx firebase deploy",
+		"npx vercel --prod",
+		"npx terraform apply",
+		"npx -y wrangler@latest deploy",
+		"npx --yes firebase-tools deploy",
+		"npx -p firebase-tools firebase deploy",
+		"npx --package=netlify-cli netlify deploy",
+		"pnpm dlx vercel@latest --prod",
+		"pnpm exec wrangler deploy",
+		"pnpm --filter web exec wrangler deploy",
+		"yarn dlx netlify-cli deploy",
+		"bunx wrangler deploy",
+		"npm exec wrangler deploy",
+		"npm exec -- firebase deploy",
+		"npm x -- wrangler deploy",
+	]);
+	runs([
+		"npx tsc",
+		"npx wrangler dev",
+		"npx -y wrangler@latest dev",
+		"npx vitest run deploy",
+		"pnpm exec tsc --noEmit",
+		"yarn dlx firebase-tools emulators:start",
+		"npm exec -- eslint .",
+		"npx rimraf dist",
+	]);
+});

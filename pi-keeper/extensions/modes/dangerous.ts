@@ -12,11 +12,29 @@ function execRemoves(args: string[]): boolean {
 
 /** `push`, and what deletes images, volumes or data (`system prune`, `volume rm`, `compose down -v`). */
 function isDangerousContainer(args: string[], valueFlags: Parameters<typeof fromSubcommand>[1]): boolean {
-	const [first, second] = fromSubcommand(args, valueFlags);
-	if (hasAny(fromSubcommand(args, valueFlags).slice(0, 2), ["push"])) return true;
+	const words = fromSubcommand(args, valueFlags);
+	const [first, second] = words;
+	if (hasAny(words.slice(0, 2), ["push"])) return true;
 	if (second === "prune" || execRemoves(args)) return true;
-	if (first === "volume" && second === "rm") return true;
-	return args.includes("compose") && args.includes("down") && hasAny(args, ["-v", "--volumes"]);
+	if (first === "volume" && (second === "rm" || second === "remove")) return true;
+	if (buildsAndPushes(words)) return true;
+	return args.includes("compose") && removesComposeVolumes(args);
+}
+
+/** `build --push`, also as `buildx build`, `buildx bake` and `image build`. */
+function buildsAndPushes(words: string[]): boolean {
+	const [first, ...rest] = words;
+	const builds =
+		first === "build" || (["buildx", "builder", "image"].includes(first ?? "") && rest.some((a) => a === "build" || a === "bake"));
+	return builds && hasAny(words, ["--push", "--push=true"]);
+}
+
+function removesComposeVolumes(args: string[]): boolean {
+	return args.includes("down") && hasAny(args, ["-v", "--volumes"]);
+}
+
+function isDangerousCompose(args: string[]): boolean {
+	return removesComposeVolumes(args) || fromSubcommand(args, COMPOSE_VALUE_FLAGS)[0] === "push" || execRemoves(args);
 }
 
 /** A literal statement that drops or empties data. */
@@ -29,32 +47,50 @@ function runsDestructiveSql(args: string[]): boolean {
  * (after stripping wrappers/env) and inside `sh -c` / `eval` scripts.
  * `args` excludes the root. Accident guard, not a security boundary.
  */
-export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
-	git: (args) => isDangerousGit(args),
-	npm: (args) =>
-		hasAny(args, ["publish", "unpublish", "deprecate"]) ||
-		isGlobalInstall(args) ||
-		(args[0] === "config" && (args[1] === "set" || args[1] === "delete")),
-	pnpm: (args) => hasAny(args, ["publish"]) || isGlobalInstall(args),
-	yarn: (args) => hasAny(args, ["publish"]) || (args[0] === "global" && args[1] === "add"),
-	cargo: (args) => hasAny(fromSubcommand(args, CARGO_GLOBAL_VALUE_FLAGS, true).slice(0, 1), ["publish", "yank"]),
-	gem: (args) => hasAny(fromSubcommand(args, GEM_GLOBAL_VALUE_FLAGS).slice(0, 1), ["push", "yank"]),
+export const DANGEROUS_COMMANDS: Record<string, (args: string[], inContainer?: boolean) => boolean> = {
+	git: (args, inContainer) => isDangerousGit(args, inContainer),
+	npm: (args, inContainer) => isDangerousNodePackage("npm", args, inContainer),
+	pnpm: (args, inContainer) => isDangerousNodePackage("pnpm", args, inContainer),
+	yarn: (args, inContainer) => isDangerousNodePackage("yarn", args, inContainer),
+	cargo: (args, inContainer) => isDangerousCargo(fromSubcommand(args, CARGO_GLOBAL_VALUE_FLAGS, true), inContainer),
+	gem: (args, inContainer) => {
+		const sub = fromSubcommand(args, GEM_GLOBAL_VALUE_FLAGS)[0] ?? "";
+		return sub === "push" || sub === "yank" || (!inContainer && (sub === "install" || sub === "uninstall"));
+	},
 	poetry: (args) => hasAny(fromSubcommand(args, POETRY_GLOBAL_VALUE_FLAGS).slice(0, 1), ["publish"]),
 	twine: (args) => hasAny(fromSubcommand(args, TWINE_GLOBAL_VALUE_FLAGS).slice(0, 1), ["upload"]),
+	pipx: (args) => ["install", "uninstall", "uninstall-all"].includes(fromSubcommand(args, NO_VALUE_FLAGS)[0] ?? ""),
+	brew: (args) => ["install", "reinstall", "uninstall", "remove", "rm"].includes(fromSubcommand(args, NO_VALUE_FLAGS)[0] ?? ""),
+	go: (args) => isDangerousGo(fromSubcommand(args, GO_GLOBAL_VALUE_FLAGS)),
+	mvn: (args) => runsMavenDeploy(args),
+	mvnw: (args) => runsMavenDeploy(args),
+	gradle: (args) => runsGradlePublish(args),
+	gradlew: (args) => runsGradlePublish(args),
 	docker: (args) => isDangerousContainer(args, DOCKER_GLOBAL_VALUE_FLAGS),
 	podman: (args) => isDangerousContainer(args, PODMAN_GLOBAL_VALUE_FLAGS),
+	"docker-compose": (args) => isDangerousCompose(args),
+	"podman-compose": (args) => isDangerousCompose(args),
 	gh: (args) => isDangerousGh(args),
-	terraform: (args) => hasAny(args, ["apply", "destroy"]),
-	tofu: (args) => hasAny(args, ["apply", "destroy"]),
-	terragrunt: (args) => hasAny(args, ["apply", "destroy", "run-all"]),
-	pulumi: (args) => hasAny(args, ["up", "destroy"]),
-	cdk: (args) => hasAny(args, ["deploy", "destroy"]),
+	terraform: (args) => isDangerousTerraform(args),
+	tofu: (args) => isDangerousTerraform(args),
+	terragrunt: (args) => isDangerousTerraform(args),
+	pulumi: (args) => decidingVerb(args, PULUMI_VERBS) !== undefined,
+	cdk: (args) => decidingVerb(args, CDK_VERBS) !== undefined,
+	firebase: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	netlify: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	fly: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	flyctl: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	wrangler: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	serverless: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	sls: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	vercel: (args) => deploysToVercelProduction(args),
+	vc: (args) => deploysToVercelProduction(args),
 	kubectl: (args) => writesCluster(args) || execRemoves(args),
 	oc: (args) => writesCluster(args) || execRemoves(args),
-	helm: (args) => hasAny(args, ["install", "upgrade", "uninstall", "delete", "rollback"]),
-	aws: (args) => args.some((a) => /^(delete|remove|terminate|destroy)/.test(a) || a === "rm" || a === "rb") || args.includes("--delete"),
-	gcloud: (args) => args.some((a) => /^(delete|remove)/.test(a)),
-	az: (args) => args.some((a) => /^(delete|remove)/.test(a)),
+	helm: (args) => !dryRuns(args) && decidingVerb(args, HELM_VERBS) !== undefined,
+	aws: (args) => decidingVerb(args, AWS_VERBS) !== undefined || args.includes("--delete"),
+	gcloud: (args) => decidingVerb(args, CLOUD_VERBS) !== undefined,
+	az: (args) => decidingVerb(args, CLOUD_VERBS) !== undefined,
 	ngrok: () => true,
 	cloudflared: (args) => args.includes("tunnel"),
 	ssh: (args) => args.some((a) => /^-[a-zA-Z]*R/.test(a)),
@@ -78,8 +114,7 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	sqlite3: (args) => runsDestructiveSql(args),
 	pip: (args) => pipChangesMachine(args),
 	pip3: (args) => pipChangesMachine(args),
-	// `uv pip …`, global flags before `pip` included
-	uv: (args) => args.includes("pip") && pipChangesMachine(args.slice(args.indexOf("pip") + 1)),
+	uv: (args, inContainer) => isDangerousUv(args, inContainer),
 	// installing or removing a pi extension changes what runs in every later session
 	pi: (args) => ["install", "remove", "uninstall", "update"].includes(args[0] ?? ""),
 	dd: () => true,
@@ -94,6 +129,14 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[]) => boolean> = {
 	crontab: (args) =>
 		args.length === 0 || args.includes("-") || args.some((a) => /^-[a-zA-Z]*[re]/.test(a)) || args.some((a) => !a.startsWith("-")),
 };
+
+/**
+ * Roots whose only harm is to the machine they run on: installs, permissions and services (DANGER-5). Inside a
+ * container that machine is the container, so they run there. A tool that also publishes checks `inContainer` itself.
+ */
+export const LOCAL_MACHINE_ROOTS = new Set(
+	"brew chmod chown crontab go halt pi pip pip3 pipx poweroff reboot shutdown systemctl".split(" "),
+);
 
 /** Roots matched by prefix (mkfs, mkfs.ext4, ...). */
 export const DANGEROUS_ROOT_PREFIXES = ["mkfs"];
@@ -165,6 +208,25 @@ const TWINE_GLOBAL_VALUE_FLAGS = new Set(["--config-file"]);
 /** gh options that take a value; `-R` is accepted before the group and between group and action. */
 const GH_VALUE_FLAGS = new Set(["-R", "--repo", "-H", "--hostname"]);
 
+const NO_VALUE_FLAGS = new Set<string>();
+
+const GO_GLOBAL_VALUE_FLAGS = new Set(["-C"]);
+
+const UV_GLOBAL_VALUE_FLAGS = new Set(["--directory", "--project", "--cache-dir", "--config-file", "--python", "-p", "--color"]);
+
+const COMPOSE_VALUE_FLAGS = new Set([
+	"-f",
+	"--file",
+	"-p",
+	"--project-name",
+	"--profile",
+	"--env-file",
+	"--project-directory",
+	"--ansi",
+	"--parallel",
+	"--progress",
+]);
+
 /**
  * The words from the subcommand on: leading options are skipped, and so is the
  * separate value of each option in `valueFlags` (`-H tcp://x`). `--flag=value`
@@ -178,30 +240,321 @@ function fromSubcommand(args: string[], valueFlags: Set<string>, skipToolchain =
 	return args.slice(i);
 }
 
-/** The non-option words of a gh command, so the group and action can follow options. */
-function ghWords(args: string[]): string[] {
+/** The non-option words, without the values of `valueFlags`: a group and its action can have options between them. */
+function fromSubcommandWords(args: string[], valueFlags: Set<string>): string[] {
 	const words: string[] = [];
 	for (let i = 0; i < args.length; i++) {
 		if (!args[i].startsWith("-")) words.push(args[i]);
-		else if (GH_VALUE_FLAGS.has(args[i])) i++;
+		else if (valueFlags.has(args[i])) i++;
 	}
 	return words;
 }
 
-const KUBE_WRITE_VERBS = ["apply", "create", "delete", "replace", "patch", "edit", "scale", "drain", "cordon", "rollout", "taint"];
+/** A tool's verbs: `write` ones are dangerous, `read` ones are not, and either kind ends the search. */
+interface Verbs {
+	write: Pick<Set<string>, "has">;
+	read: Pick<Set<string>, "has">;
+	/** Options that take a separate value, which is skipped. */
+	valueFlags: Set<string>;
+	/** Common options that take none, so the word after one is not its value. */
+	switches?: Set<string>;
+}
 
-/** A kubectl or oc verb that changes the cluster; `rollout status` and `rollout history` only print. */
+function verbs(write: string, read: string, valueFlags = "", switches = ""): Verbs {
+	return { write: wordSet(write), read: wordSet(read), valueFlags: wordSet(valueFlags), switches: wordSet(switches) };
+}
+
+function wordSet(words: string): Set<string> {
+	return new Set(words.split(" ").filter(Boolean));
+}
+
+/**
+ * The first word that is one of the tool's verbs, when it is a write; a resource or file named like a verb comes
+ * later and decides nothing. After an option that is not listed, a read verb may be its value, so the search goes on.
+ */
+function decidingVerb(args: string[], { write, read, valueFlags, switches }: Verbs): { verb: string; rest: string[] } | undefined {
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i] as string;
+		if (a.startsWith("-")) {
+			if (valueFlags.has(a)) i++;
+			continue;
+		}
+		if (write.has(a)) return { verb: a, rest: args.slice(i + 1) };
+		const before = args[i - 1] ?? "";
+		const mayBeValue = before.startsWith("-") && !before.includes("=") && !switches?.has(before);
+		if (read.has(a) && !mayBeValue) return undefined;
+	}
+	return undefined;
+}
+
+const KUBE_VERBS = verbs(
+	"apply create delete replace patch edit scale autoscale set expose drain cordon uncordon rollout taint new-app tag certificate secrets secret adm policy",
+	// `label` to `import-image` are exempt by name (DANGER-4)
+	"get describe logs top explain version api-resources api-versions cluster-info auth config diff wait events port-forward proxy attach exec completion options kustomize help whoami project projects status login logout new-project rsync extract process observe label annotate run cp start-build import-image",
+	"-n --namespace --context --cluster --user --kubeconfig -s --server --as --as-group --token --request-timeout --cache-dir --certificate-authority --client-certificate --client-key --tls-server-name --username --password -v --v --loglevel",
+	"-A --all-namespaces --insecure-skip-tls-verify --match-server-version --warnings-as-errors --disable-compression",
+);
+
+/** A kubectl or oc command that changes the cluster. */
 function writesCluster(args: string[]): boolean {
-	let at = 0;
-	while (args[at]?.startsWith("-"))
-		at += /^(-n|--namespace|--context|--cluster|--user|--kubeconfig|-s|--server)$/.test(args[at] ?? "") ? 2 : 1;
-	if (args[at] === "rollout" && READ_ONLY_KUBECTL_PAIRS.has(`rollout ${args[at + 1] ?? ""}`)) return false;
-	return hasAny(args, KUBE_WRITE_VERBS);
+	if (dryRuns(args)) return false;
+	const found = decidingVerb(args, KUBE_VERBS);
+	if (found === undefined) return false;
+	const [next, after] = fromSubcommandWords(found.rest, KUBE_VERBS.valueFlags);
+	switch (found.verb) {
+		case "rollout":
+			return !READ_ONLY_KUBECTL_PAIRS.has(`rollout ${next ?? ""}`);
+		case "certificate":
+			return next === "approve" || next === "deny";
+		case "secrets":
+		case "secret":
+			return next === "link";
+		case "policy":
+			return /^(add|remove)-/.test(next ?? "");
+		case "new-app":
+			return !hasAny(found.rest, ["--search", "-S", "--list", "-L"]);
+		case "adm":
+			if (next === "certificate") return after === "approve" || after === "deny";
+			if (next === "policy") return !/^(who-can|scc-review|scc-subject-review)?$/.test(after ?? "");
+			// prune only previews without --confirm
+			if (next === "prune") return hasAny(beforePaths(args), ["--confirm", "--confirm=true"]);
+			return ["drain", "cordon", "uncordon", "taint"].includes(next ?? "");
+		default:
+			return true;
+	}
+}
+
+/** `--dry-run`, client or server, before any `--`; the last one counts. */
+function dryRuns(args: string[]): boolean {
+	const own = beforePaths(args);
+	const at = own.reduce((last, a, k) => (a === "--dry-run" || a.startsWith("--dry-run=") ? k : last), -1);
+	if (at === -1) return false;
+	const value = own[at] === "--dry-run" ? own[at + 1] : own[at]?.slice("--dry-run=".length);
+	return own[at] === "--dry-run" ? value !== "none" && value !== "false" : /^(client|server|true)$/.test(value ?? "");
+}
+
+// `plugin` is left out so that `helm plugin install` still asks: it downloads and runs code
+const HELM_VERBS = verbs(
+	"install upgrade uninstall delete del un rollback push",
+	"get list ls status history show inspect search repo template lint pull package dependency env version verify create completion diff help registry test",
+	"-n --namespace --kube-context --kubeconfig --kube-apiserver --kube-token --kube-as-user --kube-ca-file --registry-config --repository-config --repository-cache",
+	"--debug --kube-insecure-skip-tls-verify -A --all-namespaces",
+);
+
+const TERRAFORM_VERBS = verbs(
+	"apply destroy run-all",
+	"plan init validate fmt output show state workspace providers graph console test get refresh import login logout version modules metadata",
+	"",
+	"-no-color -json",
+);
+
+function isDangerousTerraform(args: string[]): boolean {
+	return decidingVerb(args, TERRAFORM_VERBS) !== undefined;
+}
+
+const PULUMI_VERBS = verbs(
+	"up destroy",
+	"preview stack config logs about whoami version login logout new plugin policy state",
+	"-s --stack",
+	"-y --yes --non-interactive --json",
+);
+
+const CDK_VERBS = verbs(
+	"deploy destroy",
+	"synth synthesize diff ls list bootstrap doctor init context metadata docs import",
+	"",
+	"-v --verbose --debug --no-color --json",
+);
+
+const HOSTED_VERBS = verbs(
+	"deploy",
+	"logs log tail status list ls dev build package serve init login logout open help emulators:start config info",
+	"-a --app -c --config -P --project -e --env -s --stage --site --token --cwd",
+	"--debug --json --verbose -y --yes",
+);
+
+const VERCEL_VERBS = verbs("deploy promote", "ls list logs inspect env pull build dev link whoami");
+
+/** `vercel --prod` deploys; `vercel build --prod`, `pull` and the listings don't. */
+function deploysToVercelProduction(args: string[]): boolean {
+	if (!args.includes("--prod")) return false;
+	if (decidingVerb(args, VERCEL_VERBS) !== undefined) return true;
+	return !args.some((a) => VERCEL_VERBS.read.has(a));
+}
+
+const AWS_READS = /^(ls|list|describe|get|head)(-|$)|^(cp|mv|sync|presign|mb|help|wait)$/;
+const AWS_VERBS: Verbs = {
+	write: matching(/^(delete|remove|terminate|destroy)|^(rm|rb)$/),
+	read: matching(AWS_READS),
+	valueFlags: new Set(["--profile", "--region", "--output", "--endpoint-url", "--query"]),
+	switches: wordSet("--debug --no-cli-pager --no-paginate --no-verify-ssl --no-sign-request"),
+};
+
+/** gcloud and az. */
+const CLOUD_VERBS: Verbs = {
+	write: matching(/^(delete|remove)/),
+	read: matching(/^(list|describe|show|get|read)(-|$)/),
+	valueFlags: new Set([
+		"--project",
+		"--zone",
+		"--region",
+		"--account",
+		"--format",
+		"--filter",
+		"--configuration",
+		"--subscription",
+		"--query",
+	]),
+	switches: wordSet("-q --quiet --debug --verbose --only-show-errors"),
+};
+
+/** A verb set given by a pattern, for tools whose verbs are compound names (`delete-bucket`). */
+function matching(pattern: RegExp): Verbs["write"] {
+	return { has: (word) => pattern.test(word) };
+}
+
+const NODE_PACKAGE_VALUE_FLAGS =
+	"--registry --prefix -C --userconfig --cache --loglevel -w --workspace --filter -F --dir --cwd --otp --tag --access";
+const INSTALLS = ["i", "install", "add", "uninstall", "remove", "rm", "un", "r", "unlink"];
+// no `run` or `exec`: what a script or a launched command is named still counts
+const NODE_PACKAGE_READS =
+	"view info show v list ls outdated search test t start stop restart ci init pack audit fund explain why ping whoami doctor help cache prune dedupe link diff docs get update up";
+
+const NODE_PACKAGE_SWITCHES =
+	"-s --silent -q --quiet -d --verbose -r --recursive -g --global --json -y --yes -l --long --all -a --no-color";
+
+/**
+ * Publishing, a global install or uninstall, and writing the package manager's config (npm, pnpm, yarn). Inside a
+ * container only publishing counts.
+ */
+function isDangerousNodePackage(tool: "npm" | "pnpm" | "yarn", args: string[], inContainer = false): boolean {
+	const global =
+		hasAny(args, ["-g", "--global", "--location=global"]) || args.some((a, k) => a === "--location" && args[k + 1] === "global");
+	const found = decidingVerb(
+		args,
+		verbs(
+			`publish unpublish deprecate config global ${global ? INSTALLS.join(" ") : ""}`,
+			`${NODE_PACKAGE_READS} ${global ? "" : INSTALLS.join(" ")}`,
+			NODE_PACKAGE_VALUE_FLAGS,
+			NODE_PACKAGE_SWITCHES,
+		),
+	);
+	if (found === undefined) return false;
+	const [next] = fromSubcommandWords(found.rest, NO_VALUE_FLAGS);
+	switch (found.verb) {
+		case "publish":
+			return !publishesNothing(tool, args);
+		case "unpublish":
+		case "deprecate":
+			return true;
+		case "config":
+			return !inContainer && (next === "set" || next === "delete");
+		// yarn's `global add` and `global remove`
+		case "global":
+			return !inContainer && (next === "add" || next === "remove");
+		default:
+			return !inContainer;
+	}
+}
+
+/** A publish dry run. Not a script named publish, which runs, and not yarn classic, which has no dry run. */
+function publishesNothing(tool: string, args: string[]): boolean {
+	if (!dryRuns(args) || hasAny(args, ["run", "exec"])) return false;
+	return tool !== "yarn" || args.includes("npm");
+}
+
+function isDangerousCargo([sub, ...rest]: string[], inContainer = false): boolean {
+	if (sub === "publish") return !dryRuns(rest);
+	if (sub === "yank") return true;
+	if (inContainer) return false;
+	// a local path install runs; `--list` only prints
+	return sub === "uninstall" || (sub === "install" && !rest.some((a) => /^(--path(=|$)|--list$|--help$|-h$)/.test(a)));
+}
+
+/** `go install pkg@version` installs for the user; `go install ./...` builds the project's own commands. */
+function isDangerousGo([sub, ...rest]: string[]): boolean {
+	return sub === "install" && rest.some((a) => /^[^-=\s][^=\s]*@[^/\s]+$/.test(a));
+}
+
+function isDangerousUv(args: string[], inContainer = false): boolean {
+	// `uv pip …`, global flags before `pip` included
+	if (args.includes("pip")) return !inContainer && pipChangesMachine(args.slice(args.indexOf("pip") + 1));
+	const [first, second] = fromSubcommandWords(args, UV_GLOBAL_VALUE_FLAGS);
+	return first === "publish" || (!inContainer && first === "tool" && (second === "install" || second === "uninstall"));
+}
+
+const MAVEN_VALUE_FLAGS = new Set(["-f", "--file", "-pl", "--projects", "-P", "-s", "--settings", "-gs", "-t", "-rf", "-T", "-l", "-D"]);
+
+function runsMavenDeploy(args: string[]): boolean {
+	return fromSubcommandWords(args, MAVEN_VALUE_FLAGS).some((a) => /^deploy(:deploy(-file)?)?$/.test(a));
+}
+
+const GRADLE_VALUE_FLAGS = new Set(["-x", "--exclude-task", "-p", "--project-dir", "--group", "--task", "--tests"]);
+
+/** A task that publishes to a remote; `publishToMavenLocal` does not. */
+function runsGradlePublish(args: string[]): boolean {
+	return fromSubcommandWords(args, GRADLE_VALUE_FLAGS).some((a) =>
+		/(^|:)publish(Plugins|[A-Za-z]*PublicationTo[A-Za-z]*Repository)?$/.test(a),
+	);
+}
+
+/** `exec` options that take a value, long or short. */
+const EXEC_VALUE_FLAGS = new Set(["--env", "--user", "--workdir", "--env-file", "--detach-keys", "--preserve-fds", "--index"]);
+
+/** The words after `exec`'s options and its container or service: the command run inside. */
+function afterExecTarget(args: string[]): string[] {
+	let i = 0;
+	let latest = false;
+	for (; args[i]?.startsWith("-") && args[i] !== "--"; i++) {
+		const a = args[i] as string;
+		// podman's `--latest` names no container
+		if (a === "-l" || a === "--latest") latest = true;
+		// `-u root`, `-itu root`: a value letter at the end of the word takes the next one
+		else if (EXEC_VALUE_FLAGS.has(a) || /^-[a-zA-Z]*[euw]$/.test(a)) i++;
+	}
+	const command = args.slice(latest ? i : i + 1);
+	return command[0] === "--" ? command.slice(1) : command;
+}
+
+/**
+ * The command `docker exec`, `compose exec` or `kubectl exec … --` runs inside a container, or undefined. It is judged
+ * as a command of its own; its paths are not host paths.
+ */
+export function containerCommand(root: string, args: string[]): string[] | undefined {
+	let words: string[];
+	let compose = false;
+	switch (root) {
+		case "kubectl":
+		case "oc": {
+			const at = args.indexOf("exec");
+			const end = at === -1 ? -1 : args.indexOf("--", at);
+			return end === -1 ? undefined : args.slice(end + 1);
+		}
+		case "docker":
+		case "podman":
+			words = fromSubcommand(args, root === "docker" ? DOCKER_GLOBAL_VALUE_FLAGS : PODMAN_GLOBAL_VALUE_FLAGS);
+			if (words[0] === "container") words = words.slice(1);
+			else if (words[0] === "compose") {
+				words = words.slice(1);
+				compose = true;
+			}
+			break;
+		case "docker-compose":
+		case "podman-compose":
+			words = args;
+			compose = true;
+			break;
+		default:
+			return undefined;
+	}
+	if (compose) words = fromSubcommand(words, COMPOSE_VALUE_FLAGS);
+	return words[0] === "exec" ? afterExecTarget(words.slice(1)) : undefined;
 }
 
 /** `pip config set`, or an install outside the environment in use (`--user`, `--break-system-packages`, uv's `--system`). */
 function pipChangesMachine(args: string[]): boolean {
 	if (args[0] === "config") return args[1] === "set" || args[1] === "unset";
+	if (args.includes("uninstall")) return hasAny(args, ["--break-system-packages", "--system"]);
 	return args.includes("install") && hasAny(args, ["--user", "--break-system-packages", "--system"]);
 }
 
@@ -216,10 +569,6 @@ export function pipModuleArgs(root: string, args: string[]): string[] | undefine
 
 function hasAny(args: string[], words: string[]): boolean {
 	return args.some((a) => words.includes(a));
-}
-
-function isGlobalInstall(args: string[]): boolean {
-	return hasAny(args, ["i", "install", "add"]) && hasAny(args, ["-g", "--global"]);
 }
 
 /**
@@ -254,6 +603,8 @@ function onlyUnstages(rest: string[]): boolean {
 	const has = (long: string, letter: string): boolean => flags.some((a) => a === long || shortFlags(a, "s").includes(letter));
 	return has("--staged", "S") && !has("--worktree", "W");
 }
+
+const SUBTREE_VALUE_FLAGS = new Set(["-P", "--prefix", "-m", "--message", "-b", "--branch", "--annotate", "--onto"]);
 
 const COMMIT_VALUE_FLAGS = new Set([
 	"--message",
@@ -299,7 +650,7 @@ function setsRunningConfigOnce({ flag, value = "" }: GitGlobals["options"][numbe
 	return eq !== -1 && !INERT_CONFIG_VALUES.has(value.slice(eq + 1));
 }
 
-function isDangerousGit(args: string[]): boolean {
+function isDangerousGit(args: string[], inContainer = false): boolean {
 	const { at, options } = gitGlobals(args);
 	if (options.some(setsRunningConfigOnce)) return true;
 	const sub = args[at];
@@ -309,6 +660,10 @@ function isDangerousGit(args: string[]): boolean {
 		case "filter-branch":
 		case "filter-repo":
 			return true;
+		case "subtree":
+			return fromSubcommandWords(rest, SUBTREE_VALUE_FLAGS)[0] === "push";
+		case "lfs":
+			return fromSubcommandWords(rest, NO_VALUE_FLAGS)[0] === "push";
 		case "reset":
 			return rest.includes("--hard");
 		case "checkout":
@@ -341,6 +696,8 @@ function isDangerousGit(args: string[]): boolean {
 		case "remote":
 			return rest[0] === "add" || rest[0] === "set-url";
 		case "config":
+			// a container's git config is its own
+			if (inContainer) return false;
 			return (
 				(hasAny(rest, ["--global", "--system"]) && !hasAny(rest, ["--get", "--get-all", "--get-regexp", "--list", "-l"])) ||
 				setsCodeRunningConfig(rest)
@@ -405,9 +762,10 @@ function setsCodeRunningConfig(rest: string[]): boolean {
 }
 
 function isDangerousGh(args: string[]): boolean {
-	const [group, action] = ghWords(args);
+	const [group, action] = fromSubcommandWords(args, GH_VALUE_FLAGS);
 	if (group === "release") return action === "create" || action === "delete" || action === "upload";
 	if (group === "pr") return action === "merge" || (action === "review" && hasAny(args, ["--approve", "-a"]));
+	if (group === "repo" && action === "create") return hasAny(args, ["--push", "--push=true"]);
 	if (group === "repo") return hasAny([action ?? ""], ["delete", "edit", "archive", "rename"]);
 	if (group === "secret" || group === "variable") return action === "set" || action === "delete";
 	if (group === "api") {
