@@ -1,3 +1,4 @@
+import { gitGlobals } from "./git-globals.ts";
 import { spawnSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -270,20 +271,18 @@ function untrackedGitGrep(
 	args: readonly string[],
 	dir: string | undefined,
 ): { roots: Array<string | undefined>; scan: SearchScan; keepsIgnored: boolean } | undefined {
-	const at = args.indexOf("grep");
-	if (at === -1) return undefined;
+	const { at, options } = gitGlobals(args);
+	if (args[at] !== "grep") return undefined;
 	const rest = args.slice(at + 1);
 	const end = rest.indexOf("--");
 	const flags = end === -1 ? rest : rest.slice(0, end);
 	const noIndex = flags.some((a) => /^--no-in/.test(a));
 	if (!noIndex && !flags.some((a) => /^--unt/.test(a))) return undefined;
 	let from = dir;
-	for (let i = 0; i < at; i++) {
-		if (args[i] === "-c") i++;
-		else if (args[i] === "-C") {
-			const target = args[++i] ?? "";
+	for (const { flag, value: target = "" } of options) {
+		if (flag === "-C")
 			from = /[$`]/.test(target) || (from === undefined && !/^[/~]/.test(target)) ? undefined : resolvePath(target, from ?? "/");
-		} else if (/^--(git-dir|work-tree)/.test(args[i] ?? "")) from = undefined;
+		else if (flag === "--git-dir" || flag === "--work-tree") from = undefined;
 	}
 	const scan = scanSearch("grep", rest);
 	// `:(exclude)x` and other pathspec magic: the whole directory

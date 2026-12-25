@@ -1,6 +1,6 @@
 # 0004. Grants, remembered commands and running elsewhere
 
-- **Status:** accepted, 0.2.0
+- **Status:** accepted, 0.2.0; amended 0.3.1
 - **Rules:** RUN-1 to RUN-3, GRANT-1, UI-1, UI-2 ([0001](0001-ground-rules.md))
 
 ## Decision and why
@@ -8,6 +8,12 @@
 - **Running elsewhere asks.** A command that is not read-only, run outside the
   project (`cd`, `pushd`, `git -C`, `make -C`, `npm --prefix`), runs code and can
   write anywhere in that tree. A read grant never covers it: its label says read.
+- **A tool's own directory flag counts like a `cd`:** `npm -C`, `go -C`,
+  `cargo -C`, `uv --directory`, `poetry -C`, `terraform -chdir` (and `tofu`),
+  `gradle -p`, `mvn -f` (the directory of the file it names) and `bun --cwd`.
+  A repository or work tree named by `git --git-dir`, `--work-tree`, `GIT_DIR` or
+  `GIT_WORK_TREE` counts too. Inside the project all of these run, and read-only
+  git stays a read.
 - **Read-only git elsewhere is a read.** `git -C <repo> log`, or git after a `cd`,
   runs where the whole repository may be read: the project's own, temp, scratch, a
   granted folder that holds its root, or all outside reads. Only git: npm, yarn and

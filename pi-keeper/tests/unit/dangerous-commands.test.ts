@@ -91,3 +91,97 @@ test("pip run as a module or through uv is still pip", () => {
 	runs("python3 -m pip install x");
 	runs("uv pip install x");
 });
+
+test("DANGER-1: git's global options don't hide the subcommand", () => {
+	asks([
+		"git --work-tree . push",
+		"git --work-tree=. push",
+		"git --git-dir .git push",
+		"git --git-dir=.git push",
+		"git --namespace x push origin",
+		"git --config-env a=B push",
+		"git --config-env=a=B push",
+		"git --attr-source HEAD push",
+		"git --work-tree . clean -fdx",
+		"git --work-tree . rebase main",
+		"git --no-pager -C . --git-dir .git reset --hard",
+		"rtk git --work-tree . push",
+	]);
+	runs([
+		"git --work-tree . status",
+		"git --git-dir .git log --grep push",
+		"git --namespace push log",
+		"git --attr-source push diff",
+		"git -C push status",
+	]);
+});
+
+test("DANGER-1: the force spellings that throw work away", () => {
+	asks([
+		"git checkout -f",
+		"git checkout --force main",
+		"git checkout -qf main",
+		"git checkout ./",
+		"git switch -f main",
+		"git switch --force main",
+		"git switch --discard-changes main",
+		"git restore ./",
+		"git restore :/",
+		"git restore --worktree .",
+		"git restore --staged --worktree .",
+		"git restore -S -W .",
+		"git restore -SW .",
+		"git branch --delete --force x",
+		"git branch -d --force x",
+		"git branch -df x",
+	]);
+	runs([
+		"git checkout -b fix-f",
+		"git checkout -bfix",
+		"git checkout feature/-f",
+		"git checkout -- -f",
+		"git checkout ./src/a.ts",
+		"git switch f-branch",
+		"git switch -cfix",
+		"git switch -c discard-changes",
+		"git restore --staged .",
+		"git restore -S ./",
+		"git restore --staged --source HEAD~1 .",
+		"git restore -sWIP --staged .",
+		"git restore ./src/a.ts",
+		"git branch --delete x",
+		"git branch -d fix",
+	]);
+});
+
+test("DANGER-1: skipping hooks asks, a message that mentions -n does not", () => {
+	asks([
+		"git commit -n -m x",
+		"git commit -nm x",
+		"git commit -anm x",
+		"git commit -m x -n",
+		"git -c core.hooksPath=/dev/null commit -m x",
+		"git -c core.hookspath= commit -m x",
+		"git --config-env core.hooksPath=HOOKS commit -m x",
+		"git --config-env=core.hooksPath=HOOKS commit -m x",
+		"git -c core.fsmonitor=./watch.sh status",
+		"git -c alias.x='!sh run.sh' x",
+	]);
+	runs([
+		"git commit -m -n",
+		"git commit -mn",
+		"git commit -am 'explain the -n flag'",
+		"git commit --message -n",
+		"git commit -F -n",
+		"git commit -m x -- -n",
+		"git merge -n topic",
+		"git cherry-pick -n abc",
+		"git -c user.name=x commit -m x",
+		"git -c core.pager=cat log",
+		"git -c core.pager=less log",
+		"git --config-env core.pager=PAGER log",
+		"git -c core.editor=true rebase --continue",
+		"git -c core.fsmonitor=false status",
+		"git -c credential.helper= fetch",
+	]);
+});

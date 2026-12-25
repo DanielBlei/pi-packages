@@ -1,5 +1,6 @@
 /** Places auto writes without asking, run directories and destructive commands outside. */
 
+import { gitGlobals } from "./git-globals.ts";
 import { existsSync, lstatSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -29,6 +30,7 @@ import {
 	stepDirs,
 	unitsWithDirs,
 	walkUnits,
+	withoutRepoFlags,
 	type DirState,
 } from "./walk.ts";
 import { segmentBlocker, targetProblem } from "./segment.ts";
@@ -199,18 +201,18 @@ export function outsideRunTargets(command: string, ctx: PathContext): string[] {
 		const at = resolvePath(word, ctx.cwd);
 		if (isDirectory(at) && !isRunnableDir(at, ctx)) found.add(realpathLoose(at));
 	}
-	for (const { unit, dirs, runs } of walkUnits(command, ctx.cwd)) {
+	for (const { unit, dirs, runs, repos } of walkUnits(command, ctx.cwd)) {
 		if (DIR_CHANGERS.has(basename(unit[0] ?? ""))) continue;
 		// a loop header, a closing word and `read` run nothing: the body, and a command in the header, are units of their own
 		if (CLOSING_WORDS.has(unit[0] ?? "") || unit[0] === "read") continue;
 		// `make -C "$X"` goes somewhere unknown from where it starts: starting outside still counts
-		const places = runs.includes(undefined) ? [...new Set([...runs, ...dirs])] : runs;
+		const worked = [...runs, ...repos];
+		const places = new Set(worked.includes(undefined) ? [...worked, ...dirs] : worked);
+		const argv = withoutRepoFlags(unit);
 		for (const at of places) {
 			if (at === undefined || isRunnableDir(at, ctx)) continue;
 			// git is judged as if the repository were granted: a `log` or `status` there stays a read
-			if (
-				segmentBlocker({ argv: [...unit], globs: unit.map(() => false) }, ctx.cwd, scratchOf(ctx), false, at, undefined, [at]) !== undefined
-			)
+			if (segmentBlocker({ argv, globs: argv.map(() => false) }, ctx.cwd, scratchOf(ctx), false, at, undefined, [at]) !== undefined)
 				found.add(realpathLoose(at));
 		}
 	}
@@ -337,18 +339,12 @@ function gitDestructiveDirs(args: readonly string[], dir: string | undefined): A
 	let where = dir;
 	const resolveIn = (value: string, base: string | undefined): string | undefined =>
 		/[$*?[{`]/.test(value) || (base === undefined && !/^[/~]/.test(value)) ? undefined : resolvePath(value, base ?? "/");
-	let i = 0;
-	for (; i < args.length && args[i].startsWith("-"); i++) {
-		const a = args[i];
-		const eq = a.startsWith("--") ? a.indexOf("=") : -1;
-		const flag = eq === -1 ? a : a.slice(0, eq);
-		const takesValue =
-			flag === "-C" || flag === "-c" || flag === "--git-dir" || flag === "--work-tree" || flag === "--namespace" || flag === "--exec-path";
-		const value = eq !== -1 ? a.slice(eq + 1) : takesValue ? args[++i] : undefined;
+	const { at, options } = gitGlobals(args);
+	for (const { flag, value } of options) {
 		if (flag === "-C") where = value === undefined ? undefined : resolveIn(value, where);
 		else if (flag === "--git-dir" || flag === "--work-tree") dirs.push(value === undefined ? undefined : resolveIn(value, where));
 	}
-	if (!isDestructiveGit(args[i], args.slice(i + 1))) return [];
+	if (!isDestructiveGit(args[at], args.slice(at + 1))) return [];
 	return [where, ...dirs];
 }
 

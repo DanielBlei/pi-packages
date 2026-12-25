@@ -1,3 +1,4 @@
+import { gitGlobals } from "./git-globals.ts";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { SHELLS } from "../modes/command-names.ts";
@@ -107,9 +108,6 @@ const LISTING_FILTER_OPTIONS = new Set(["-I", "--hide", "--ignore"]);
 /** Long options whose value is a filter pattern, not a file read (`--exclude-from` and `--ignore-file` do read their file). */
 const FILTER_LONG_OPTIONS = new Set(["exclude", "exclude-dir", "ignore", "ignore-dir", "hide"]);
 
-/** Global git options that take a value as the next word (`git -c k=v show`). */
-const GIT_VALUE_GLOBALS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
-
 /**
  * The texts of one word that may name a file: the word itself, the value after `--flag=` (`--file=.env`),
  * the value after a short flag letter (`-f.env`) and every suffix of a clustered short-flag word from its
@@ -145,7 +143,8 @@ function isFilterOption(longName: string | undefined, shortLetter: string | unde
 /** True for `git show` and `git cat-file`, which read the object a `<rev>:<path>` word names. */
 function isGitObjectRead(unit: string[]): boolean {
 	if (basename(unit[0] ?? "") !== "git") return false;
-	const sub = unit.slice(1).find((a, k, all) => !a.startsWith("-") && !(k > 0 && GIT_VALUE_GLOBALS.has(all[k - 1] ?? "")));
+	const args = unit.slice(1);
+	const sub = args[gitGlobals(args).at];
 	return sub === "show" || sub === "cat-file";
 }
 

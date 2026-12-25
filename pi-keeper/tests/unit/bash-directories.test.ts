@@ -8,6 +8,7 @@ import { isReadOnlyCommand } from "../../extensions/bash/verdict.ts";
 import { isSamePath, isProtectedPath, isOutsideCwd, expandHome } from "../../extensions/bash/paths.ts";
 import { outsideCwdReadPaths } from "../../extensions/bash/outside-reads.ts";
 import { outsideCwdBashWrites } from "../../extensions/bash/write-judge.ts";
+import { outsideRunTargets } from "../../extensions/bash/places.ts";
 import { homedir, userInfo } from "node:os";
 import type { ModeName } from "../../extensions/modes/table.ts";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -144,5 +145,47 @@ test("a directory reached by a conditional `cd` stays possible after more of the
 		const head = `[ -e m ] && cd /etc; ${later.slice(0, count).join("")}`;
 		assert.ok(outsideCwdReadPaths(`${head}cat hostname`, CTX).includes("/etc"), `read, ${count}`);
 		assert.ok(outsideCwdBashWrites(`${head}echo x > o`, CTX).includes("o"), `redirect, ${count}`);
+	}
+});
+
+test("RUN-3: a tool's directory flag moves it, the same words meant for a program do not", () => {
+	const ran = (command: string): string[] => outsideRunTargets(command, CTX);
+	for (const command of [
+		"npm -C /nowhere/o test",
+		"cargo -C/nowhere/o build",
+		"cargo +nightly --config k=v -C /nowhere/o build",
+		"go build -C=/nowhere/o",
+		"go mod tidy -C /nowhere/o",
+		"uv --directory=/nowhere/o run x",
+		"poetry install -C /nowhere/o",
+		"poetry --directory /nowhere/o run x",
+		"tofu -chdir=/nowhere/o apply",
+		"./gradlew --project-dir=/nowhere/o build",
+		"./mvnw --file /nowhere/o/pom.xml package",
+		"bun run --cwd /nowhere/o build",
+		"rtk npm -C /nowhere/o test",
+		"rtk git --git-dir=/nowhere/o/.git commit -m x",
+		"env GIT_DIR=/nowhere/o/.git git commit -m x",
+		"GIT_WORK_TREE=/nowhere/o git add -A",
+	]) {
+		assert.ok(ran(command).includes("/nowhere/o"), command);
+	}
+	for (const command of [
+		"go run . -C /nowhere/o",
+		"go test ./... -C /nowhere/o",
+		"cargo run -- -C /nowhere/o",
+		"cargo rustc -C /nowhere/o",
+		"uv run x --directory /nowhere/o",
+		"poetry run x -C /nowhere/o",
+		"bun run build --cwd /nowhere/o",
+		"bun x.ts --cwd /nowhere/o",
+		"npm test -- -C /nowhere/o",
+		"make -f /nowhere/o/Makefile -n",
+		"git --git-dir=/nowhere/o/.git log",
+		"git --work-tree /nowhere/o status",
+		"GIT_DIR=/nowhere/o/.git git log",
+		"git commit -C HEAD",
+	]) {
+		assert.ok(!ran(command).includes("/nowhere/o"), command);
 	}
 });

@@ -1,10 +1,20 @@
 # 0005. Dangerous actions, cluster and network
 
-- **Status:** accepted, 0.2.0
+- **Status:** accepted, 0.2.0; amended 0.3.1
 - **Rules:** DANGER-1 to DANGER-6, CLUSTER-1, NET-1 ([0001](0001-ground-rules.md))
 
 ## Decision and why
 
+- **git is read past its global options**, in one place, so `git --work-tree .
+  push` is a push. The force spellings count like the short ones (`checkout -f`,
+  `switch --discard-changes`, `restore ./`, `branch --delete --force`).
+- **Unstaging runs.** `git restore --staged .` changes only the index; with
+  `--worktree` it throws work away and asks.
+- **Skipping hooks asks** (disarm): `--no-verify`, `git commit -n`, and a `-c` or
+  `--config-env` that sets, for that one command, a key that runs a program
+  (`core.hooksPath` above all). A value that runs nothing (empty, `true`,
+  `false`, `cat`, `:`) runs, except for `core.hooksPath`, and so does
+  `core.pager`: without a terminal git starts no pager.
 - Dangerous commands ask in default and auto and are **never remembered**: a
   "don't ask again" on `git push` turns a one-time decision into a standing one.
 - They are **denied in plan**: a plan is research, a dangerous step is never

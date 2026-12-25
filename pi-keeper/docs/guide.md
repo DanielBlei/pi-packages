@@ -258,7 +258,10 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
 - **Dangerous commands** (`git push`, `reset --hard`, publishing,
   infrastructure, download-and-run, `git config core.hooksPath`, ...) ask
   whatever your rules say, and are never remembered. In plan mode they are
-  denied: the step goes in the plan.
+  denied: the step goes in the plan. git's global options are read past, so
+  `git --work-tree . push` is a push. Skipping hooks counts too: `--no-verify`,
+  `git commit -n`, and a `git -c` that sets `core.hooksPath` or a program to run.
+  `git restore --staged .` only unstages, so it is not dangerous.
 - **Removals** (`rm`, `git rm`, ...) are never remembered. Commands that run
   other programs (sed's `e`, `tar --to-command`, `git -c`, `find -exec`, ...) are
   never covered by a rule.
@@ -420,6 +423,11 @@ How rules match:
   and a *git in `<repo>/`* grant still lets git rules apply there. An approval
   of one whole command text (*this exact command*, `BashExact(…)`) does not
   look at directories.
+- **A directory flag counts like a `cd`:** `npm -C`, `go -C`, `cargo -C`,
+  `uv --directory`, `poetry -C`, `terraform -chdir`, `gradle -p`, `mvn -f`,
+  `bun --cwd`, and the repository named by `git --git-dir`, `--work-tree`,
+  `GIT_DIR` or `GIT_WORK_TREE`. Outside the project, a command that is not
+  read-only asks.
 - **Writes stay in the project:** a rule for a command that writes files
   (`sed -i`, `cp`, `mkdir`, `tee`, `tar -czf`, `curl -o`, `zip`, `rsync`,
   ...) covers it only while every target is inside the project (or the

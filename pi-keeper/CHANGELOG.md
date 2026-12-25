@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Dangerous git commands are now seen behind git's global options (`git --work-tree . push`, `--git-dir`, `--namespace`, `--config-env`, `--attr-source`).
+- `git checkout -f`, `git switch -f` and `--discard-changes`, `git restore ./` and `git branch --delete --force` now ask, like their other spellings.
+- `git commit -n`, and a `git -c` or `--config-env` that sets `core.hooksPath` or a program to run, now ask.
+- `git restore --staged .` no longer asks: it only unstages.
+- A command that runs outside the project through a tool's own flag now asks: `npm -C`, `go -C`, `cargo -C`, `uv --directory`, `poetry -C`, `terraform -chdir`, `gradle -p`, `mvn -f`, `bun --cwd`, `git --git-dir`, `--work-tree`, `GIT_DIR` and `GIT_WORK_TREE`. A remembered command no longer covers these.
+
 ## 0.3.0 - 2026-12-24
 
 ### Added

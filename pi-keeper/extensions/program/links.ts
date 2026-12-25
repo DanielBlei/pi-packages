@@ -1,5 +1,6 @@
 /** Links, copies and clones a command writes through. */
 
+import { gitGlobals } from "../bash/git-globals.ts";
 import { statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { isInsideScratch, type Scratch } from "../bash/paths.ts";
@@ -38,9 +39,6 @@ function copyDestination(args: readonly string[]): string | undefined {
 	return given ?? (operands.length > 1 ? operands.at(-1) : undefined);
 }
 
-/** git global options that take the next word as their value. */
-const GIT_GLOBAL_VALUES = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
-
 /** `git clone` options that take the next word as their value. */
 const GIT_CLONE_VALUES = new Set([
 	"--depth",
@@ -68,13 +66,11 @@ const GIT_CLONE_VALUES = new Set([
 
 /** Where `git [-C dir] clone [options] <url> [dest]` writes, or undefined when it is not a clone. */
 function cloneDestination(args: readonly string[]): string | undefined {
-	let k = 0;
+	const globals = gitGlobals(args);
+	let k = globals.at;
 	let base = "";
-	for (; k < args.length && args[k]?.startsWith("-"); k++) {
-		const option = args[k] as string;
-		if (!GIT_GLOBAL_VALUES.has(option)) continue;
-		const value = args[++k] ?? "";
-		if (option === "-C") base = value.startsWith("/") || base === "" ? value : `${base}/${value}`;
+	for (const { flag, value = "" } of globals.options) {
+		if (flag === "-C") base = value.startsWith("/") || base === "" ? value : `${base}/${value}`;
 	}
 	if (args[k] !== "clone") return undefined;
 	const operands: string[] = [];

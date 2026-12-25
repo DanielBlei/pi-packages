@@ -1,3 +1,4 @@
+import { gitGlobals, type GitGlobals } from "../bash/git-globals.ts";
 import { READ_ONLY_KUBECTL_PAIRS } from "./read-only-commands.ts";
 
 /** `exec … rm -r/-f` in a container or pod. */
@@ -221,14 +222,88 @@ function isGlobalInstall(args: string[]): boolean {
 	return hasAny(args, ["i", "install", "add"]) && hasAny(args, ["-g", "--global"]);
 }
 
-function isDangerousGit(args: string[]): boolean {
-	let i = 0;
-	while (i < args.length && args[i].startsWith("-")) {
-		if (args[i] === "-C" || args[i] === "-c") i++;
-		i++;
+/**
+ * The letters of a short-option word, up to one that takes the rest of the word as its value (`-nm msg` is `n` and
+ * `m`'s value). Empty for a long option or an operand.
+ */
+function shortFlags(word: string, valueLetters: string): string {
+	const letters = /^-([A-Za-z0-9]+)/.exec(word)?.[1] ?? "";
+	const end = [...letters].findIndex((letter) => valueLetters.includes(letter));
+	return end === -1 ? letters : letters.slice(0, end);
+}
+
+/** The words before `--`: after it they are paths. */
+function beforePaths(rest: string[]): string[] {
+	const end = rest.indexOf("--");
+	return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** A path that stands for everything: `.`, `./` or `:/`. */
+function namesWholeTree(rest: string[]): boolean {
+	return rest.some((a) => a === ":/" || /^\.\/*$/.test(a));
+}
+
+/** `checkout` and `switch` with `-f`, `--force` or `--discard-changes`. */
+function discardsChanges(rest: string[]): boolean {
+	return beforePaths(rest).some((a) => a === "--force" || a === "--discard-changes" || shortFlags(a, "bBcC").includes("f"));
+}
+
+/** `restore --staged` without `--worktree` puts the index back and leaves the files alone. */
+function onlyUnstages(rest: string[]): boolean {
+	const flags = beforePaths(rest);
+	const has = (long: string, letter: string): boolean => flags.some((a) => a === long || shortFlags(a, "s").includes(letter));
+	return has("--staged", "S") && !has("--worktree", "W");
+}
+
+const COMMIT_VALUE_FLAGS = new Set([
+	"--message",
+	"--file",
+	"--reuse-message",
+	"--reedit-message",
+	"--template",
+	"--author",
+	"--date",
+	"--cleanup",
+	"--fixup",
+	"--squash",
+	"--trailer",
+	"--pathspec-from-file",
+]);
+
+/** `git commit -n` skips the hooks; a `-n` that is the value of another option (`-m -n`) is not the flag. */
+function commitSkipsHooks(rest: string[]): boolean {
+	const flags = beforePaths(rest);
+	for (let i = 0; i < flags.length; i++) {
+		const a = flags[i] as string;
+		if (COMMIT_VALUE_FLAGS.has(a)) i++;
+		const letters = shortFlags(a, "mFcCtuS");
+		if (letters.includes("n")) return true;
+		// the value letter ends the word, so the next word is its value
+		if (/^-[A-Za-z]*[mFcCt]$/.test(a) && a.length === letters.length + 2) i++;
 	}
-	const sub = args[i];
-	const rest = args.slice(i + 1);
+	return false;
+}
+
+/** Values that name no program to run. */
+const INERT_CONFIG_VALUES = new Set(["", "true", "false", "cat", ":"]);
+
+/** `-c key=value` or `--config-env key=VAR` that makes this one command run a program, or replaces its hooks. */
+function setsRunningConfigOnce({ flag, value = "" }: GitGlobals["options"][number]): boolean {
+	if (flag !== "-c" && flag !== "--config-env") return false;
+	const eq = value.indexOf("=");
+	const key = (eq === -1 ? value : value.slice(0, eq)).toLowerCase();
+	// git runs no pager without a terminal
+	if (key === "core.pager" || !CODE_RUNNING_CONFIG_KEYS.some((pattern) => pattern.test(key))) return false;
+	// any other hooks path turns the repository's hooks off; a key without `=` means true
+	if (key === "core.hookspath" || flag === "--config-env") return true;
+	return eq !== -1 && !INERT_CONFIG_VALUES.has(value.slice(eq + 1));
+}
+
+function isDangerousGit(args: string[]): boolean {
+	const { at, options } = gitGlobals(args);
+	if (options.some(setsRunningConfigOnce)) return true;
+	const sub = args[at];
+	const rest = args.slice(at + 1);
 	switch (sub) {
 		case "push":
 		case "filter-branch":
@@ -237,9 +312,11 @@ function isDangerousGit(args: string[]): boolean {
 		case "reset":
 			return rest.includes("--hard");
 		case "checkout":
-			return rest.includes(".") || rest.includes(":/");
+			return namesWholeTree(rest) || discardsChanges(rest);
+		case "switch":
+			return discardsChanges(rest);
 		case "restore":
-			return rest.includes(".") || rest.includes(":/");
+			return namesWholeTree(rest) && !onlyUnstages(rest);
 		case "clean":
 			return rest.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a));
 		case "stash":
@@ -256,9 +333,11 @@ function isDangerousGit(args: string[]): boolean {
 		case "update-ref":
 			return hasAny(rest, ["-d", "--delete", "--stdin"]);
 		case "commit":
-			return rest.includes("--amend");
-		case "branch":
-			return rest.some((a) => a === "-D" || (/^-[a-zA-Z]*d/.test(a) && rest.some((b) => b === "-f" || b === "--force")));
+			return rest.includes("--amend") || commitSkipsHooks(rest);
+		case "branch": {
+			const has = (long: string, letter: string): boolean => rest.some((a) => a === long || shortFlags(a, "u").includes(letter));
+			return has("", "D") || (has("--delete", "d") && has("--force", "f"));
+		}
 		case "remote":
 			return rest[0] === "add" || rest[0] === "set-url";
 		case "config":

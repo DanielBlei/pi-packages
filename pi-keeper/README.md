@@ -83,6 +83,8 @@ Use at your own risk. Provided "AS IS", without warranties; see sections 7 and 8
 
 Tested with pi 1.5.2, pi-subagents 0.89.0 and pi-cc-extensions 1.0.20; the automated checks run on pi 1.8.0. pi-cc-extensions can hide the plan row: list `exit_plan_mode` under `excludeRenderers` in its settings, or pi-keeper asks once per session. More in the [guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md#compatibility).
 
+pi's idle cache warmer stops without saying so while pi-keeper runs with its default settings ([pi#10956](https://github.com/earendil-works/pi/issues/10956)). The [ways around it](https://github.com/DanielBlei/pi-packages/tree/main/pi-subagents-cache-warm#when-pis-warmer-stops-silently) are in pi-subagents-cache-warm's README.
+
 ## More
 
 [Guide](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/guide.md) (every mode, dialog, rule and setting) · [Decisions](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/adr/README.md) (the rules, why, and the threat model) · [Architecture](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/architecture.md) · [Changelog](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/CHANGELOG.md) · [Development](https://github.com/DanielBlei/pi-packages/blob/main/pi-keeper/docs/development.md)

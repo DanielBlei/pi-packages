@@ -1,3 +1,4 @@
+import { gitGlobals } from "./git-globals.ts";
 import { tmpdir } from "node:os";
 import { FILE_WRITERS, OUTPUT_WRITERS, type OptionSpec } from "../modes/write-flags.ts";
 import type { Target } from "./git-and-flags.ts";
@@ -385,11 +386,13 @@ function gitNamedTargets(
 	valueOf: (...flags: string[]) => Target[],
 	some: (targets: Target[]) => Target[] | undefined,
 ): Target[] | undefined {
-	let i = 0;
-	while (i < args.length && (args[i] ?? "").startsWith("-")) i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i] ?? "") ? 2 : 1;
+	const { at: i, options } = gitGlobals(args);
 	const sub = args[i];
 	// `git -C d config -f x` writes `d/x`; a `-C` nobody can read leaves the name as typed
-	const moved = args.slice(0, i).reduce((at, a, k) => (args[k - 1] !== "-C" ? at : /^[/~]/.test(a) || at === "" ? a : `${at}/${a}`), "");
+	const moved = options.reduce(
+		(at, { flag, value = "" }) => (flag !== "-C" ? at : /^[/~]/.test(value) || at === "" ? value : `${at}/${value}`),
+		"",
+	);
 	const inMoved = (t: Target): Target =>
 		moved === "" || /^[/~]/.test(t.word) || /[$`*?[{]/.test(moved) ? t : { ...t, word: `${moved}/${t.word}` };
 	const words: Target[] = [];

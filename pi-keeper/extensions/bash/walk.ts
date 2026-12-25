@@ -1,5 +1,6 @@
 /** The directory each unit of a command runs in. */
 
+import { gitGlobals } from "./git-globals.ts";
 import { accessSync, constants as fsConstants, existsSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
@@ -202,38 +203,70 @@ function maybe(state: DirState, dirs = state.dirs): DirState {
 
 /** Runners whose flag moves the directory they work in: `git -C d`, `make -C d`, `tar -C d`, `npm --prefix d`. */
 const DIR_FLAGS: Record<string, readonly string[]> = {
-	git: ["-C"],
 	make: ["-C", "--directory"],
 	env: ["-C", "--chdir"],
 	tar: ["-C", "--directory"],
-	npm: ["--prefix"],
+	npm: ["-C", "--prefix"],
 	pnpm: ["-C", "--dir"],
 	yarn: ["--cwd"],
+	bun: ["--cwd"],
+	go: ["-C"],
+	cargo: ["-C"],
+	uv: ["--directory"],
+	poetry: ["-C", "--directory"],
+	terraform: ["-chdir"],
+	tofu: ["-chdir"],
+	gradle: ["-p", "--project-dir"],
+	gradlew: ["-p", "--project-dir"],
+	mvn: ["-f", "--file"],
+	mvnw: ["-f", "--file"],
 };
 
-/** git's global options that take the next word: `-C` after the subcommand is not a directory (`git commit -C HEAD`). */
-const GIT_DIR_SCAN_VALUES = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+/** Tools whose short `-C` may be attached to its value or clustered (`-xzC dir`). */
+const CLUSTERED_C = new Set(["make", "env", "tar", "pnpm"]);
+
+/** cargo's global options that take the next word. */
+const CARGO_VALUE_FLAGS = new Set(["--config", "-Z", "--color"]);
+
+/** True when `word` ends the words the tool reads itself: what follows belongs to its subcommand or to a program. */
+function endsOwnOptions(name: string, word: string, seen: readonly string[]): boolean {
+	if (word.startsWith("-") || word.startsWith("+")) return false;
+	if (name === "env") return !ASSIGNMENT.test(word);
+	if (name === "cargo" || name === "terraform" || name === "tofu") return true;
+	// `uv run cmd --directory d`: the flag is cmd's
+	if (name === "uv" || name === "poetry" || name === "bun") return seen.includes("run") || (name === "bun" && word.includes("."));
+	return false;
+}
 
 /** The directories a command's own flags name, in the order they apply. */
 function chdirValues(name: string, args: readonly string[]): Array<string | undefined> {
+	if (name === "git") return gitGlobals(args).options.flatMap(({ flag, value }) => (flag === "-C" ? [value] : []));
 	const flags = Object.hasOwn(DIR_FLAGS, name) ? DIR_FLAGS[name] : undefined;
 	if (flags === undefined) return [];
+	// go takes `-C` only as its first flag, before or right after the subcommand words
+	if (name === "go") {
+		const at = args.findIndex((a) => a.startsWith("-"));
+		if (at === -1 || at > 2 || !args.slice(0, at).every((a) => /^[a-z]+$/.test(a))) return [];
+		const flag = args[at] ?? "";
+		return flag === "-C" ? [args[at + 1]] : flag.startsWith("-C=") ? [flag.slice(3)] : [];
+	}
 	const values: Array<string | undefined> = [];
-	const clusters = flags.includes("-C") && name !== "git";
+	const seen: string[] = [];
 	for (let i = 0; i < args.length; i++) {
 		const word = args[i] ?? "";
-		if (word === "--") break;
-		// git takes global options, and env its own, only before the command they run
-		if ((name === "git" || name === "env") && !word.startsWith("-") && !(name === "env" && ASSIGNMENT.test(word))) break;
-		const long = flags.find((f) => word === f || (f.startsWith("--") && word.startsWith(`${f}=`)));
-		if (long !== undefined) values.push(word === long ? args[++i] : word.slice(long.length + 1));
-		else if ((name === "git" && GIT_DIR_SCAN_VALUES.has(word)) || (name === "env" && (word === "-u" || word === "--unset"))) i++;
-		else if (clusters && /^-[A-Za-z]*C/.test(word)) {
+		if (word === "--" || endsOwnOptions(name, word, seen)) break;
+		seen.push(word);
+		const flag = flags.find((f) => word === f || (f.length > 2 && word.startsWith(`${f}=`)));
+		if (flag !== undefined) values.push(word === flag ? args[++i] : word.slice(flag.length + 1));
+		else if ((name === "env" && (word === "-u" || word === "--unset")) || (name === "cargo" && CARGO_VALUE_FLAGS.has(word))) i++;
+		else if (CLUSTERED_C.has(name) && /^-[A-Za-z]*C/.test(word)) {
 			// `-C<dir>` and a cluster (`-xzC dir`)
 			const rest = word.slice(word.indexOf("C") + 1);
 			values.push(rest !== "" ? rest : args[++i]);
-		}
+		} else if ((name === "cargo" || name === "poetry") && word.startsWith("-C")) values.push(word.slice(2));
 	}
+	// `mvn -f` names the project file or its directory
+	if (name === "mvn" || name === "mvnw") return values.map((value) => (value?.endsWith(".xml") === true ? dirname(value) : value));
 	return values;
 }
 
@@ -242,16 +275,54 @@ function movedBy(dirs: readonly Dir[], values: ReadonlyArray<string | undefined>
 	return [...new Set(values.reduce<readonly Dir[]>((from, value) => from.map((dir) => dirFrom(value, dir)), dirs))];
 }
 
-/** Where a command works: where it starts, moved by its own directory flags. */
-function runsIn(unit: readonly string[], dirs: readonly Dir[]): Dir[] {
-	// `rtk make -C d`, `rtk test cargo …`: the flags are those of the command rtk runs
+/** The command itself: `rtk make -C d` and `rtk test cargo …` have the flags of the command rtk runs. */
+function pastRtk(unit: readonly string[]): readonly string[] {
 	let from = 0;
 	while (basename(unit[from] ?? "") === "rtk") {
 		let at = from + 1;
 		while (unit[at]?.startsWith("-") === true) at++;
 		from = unit[at] === "proxy" || RTK_RUNNERS.has(unit[at] ?? "") ? at + 1 : at;
 	}
-	if (from > 0) unit = unit.slice(from);
+	return from > 0 ? unit.slice(from) : unit;
+}
+
+/** A repository or work tree named apart from where the command runs. */
+const REPO_FLAGS = new Set(["--git-dir", "--work-tree"]);
+const REPO_VARIABLE = /^GIT_(?:DIR|WORK_TREE)=(.+)$/;
+
+/** Where the repository and work tree are that a git command names by flag or variable; a `.git` stands for its parent. */
+function namedRepos(unit: readonly string[], prefix: readonly string[], runs: readonly Dir[]): Dir[] {
+	const [root = "", ...args] = pastRtk(unit);
+	if (basename(root) !== "git") return [];
+	const values = [
+		...prefix.flatMap((word) => REPO_VARIABLE.exec(word)?.[1] ?? []),
+		...gitGlobals(args).options.flatMap(({ flag, value }) => (REPO_FLAGS.has(flag) && value !== undefined ? [value] : [])),
+	];
+	return values.flatMap((value) =>
+		runs.map((dir) => {
+			const at = dirFrom(value, dir);
+			return at !== undefined && basename(at) === ".git" ? dirname(at) : at;
+		}),
+	);
+}
+
+/** The command without `--git-dir` and `--work-tree`: what it does, wherever the repository is. */
+export function withoutRepoFlags(unit: readonly string[]): string[] {
+	const git = unit.findIndex((word) => basename(word) === "git");
+	if (git === -1) return [...unit];
+	const end = git + 1 + gitGlobals(unit.slice(git + 1)).at;
+	const out = unit.slice(0, git + 1);
+	for (let i = git + 1; i < end; i++) {
+		const word = unit[i] as string;
+		if (REPO_FLAGS.has(word)) i++;
+		else if (!REPO_FLAGS.has(word.split("=")[0] as string)) out.push(word);
+	}
+	return [...out, ...unit.slice(end)];
+}
+
+/** Where a command works: where it starts, moved by its own directory flags. */
+function runsIn(command: readonly string[], dirs: readonly Dir[]): Dir[] {
+	const unit = pastRtk(command);
 	const name = basename(unit[0] ?? "");
 	// old-style tar flags (`tar czfC out.tgz dir .`) are expanded first
 	const args =
@@ -273,6 +344,8 @@ interface WalkedUnit {
 	dirs: Dir[];
 	/** Where it works: `dirs`, moved by its own `-C`. */
 	runs: Dir[];
+	/** The repository and work tree git is told to use besides. */
+	repos: Dir[];
 }
 
 /** A command's text, an operator between commands, or the commands of a subshell or substitution (a `cd` in there stays there). */
@@ -411,7 +484,7 @@ export function walkUnits(command: string, cwd: Dir): WalkedUnit[] {
 
 /** A unit judged as one of the session cwd, whatever the line around it does. */
 export function flatUnit(unit: string[], cwd: Dir): WalkedUnit {
-	return { unit, shell: [cwd], dirs: [cwd], runs: runsIn(unit, [cwd]) };
+	return { unit, shell: [cwd], dirs: [cwd], runs: runsIn(unit, [cwd]), repos: [] };
 }
 
 /**
@@ -568,7 +641,7 @@ function walkArgv(argv: string[], state: DirState, depth: number, out: WalkedUni
 	const moved = env === -1 ? [] : chdirValues("env", prefix.slice(env + 1));
 	const dirs = movedBy(shell, moved);
 	const runs = runsIn(unit, dirs);
-	out.push({ unit, shell, dirs, runs });
+	out.push({ unit, shell, dirs, runs, repos: namedRepos(unit, prefix, runs) });
 	// `env cd d` and `! cd d` are not plain either: a launcher's `cd` does not move this shell
 	const sure = plain && !prefix.includes("!");
 	plain &&= prefix.every((word) => word === "builtin" || word === "command" || word === "time" || ASSIGNMENT.test(word));
@@ -791,5 +864,7 @@ export function runsAtHome(
 	};
 	// `make -f /etc/Makefile` runs what that file says: the file has to be there too
 	const files = projectFiles(name, argv.slice(1));
-	return runsIn(argv, dirs).every((at) => home(at) && files.every((file) => file === "-" || home(dirFrom(file, at))));
+	const runs = runsIn(argv, dirs);
+	if (!namedRepos(argv, [], runs).every(home)) return false;
+	return runs.every((at) => home(at) && files.every((file) => file === "-" || home(dirFrom(file, at))));
 }
