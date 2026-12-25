@@ -284,8 +284,9 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   - The command after `docker exec <container>` or `kubectl exec <pod> --` is
     judged too, so `docker exec db dropdb x` asks. Installs, `chmod` and
     service changes there only change the container and run.
-  - `npx`, `pnpm dlx` and the like are judged as the command they launch, and
-    `npm publish --dry-run` runs.
+  - `npx`, `pnpm dlx` and the like are judged as the command they launch.
+  - A dry run runs (`npm`, `cargo`, `uv` and `gradle publish`, `wrangler
+    deploy`), and so does `kubectl set … --list` or `--local`.
   - For a command of your own, add a project `ask` rule.
 - **Wiping a repository** asks: `find . -delete` or `-exec rm` from a folder
   that holds `.git`, or above the project, with nothing but `-type f`,

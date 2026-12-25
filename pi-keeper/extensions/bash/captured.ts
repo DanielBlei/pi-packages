@@ -33,7 +33,7 @@ interface Command extends Stage {
 }
 
 /** Shell tracing shows every value, captured or not. */
-const TRACES = /\bxtrace\b|\bset\s+(?:-\S+\s+)*-[a-zA-Z]*x|\b(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-[a-zA-Z]*x/;
+const TRACES = /\bxtrace\b|\b(?:set|(?:ba|z|da|k)?sh)\s+(?:(?:[-+][a-zA-Z]*o\s+\S+|[-+]\S+)\s+)*-[a-zA-Z]*x/;
 
 const ASSIGNS = /^([A-Za-z_]\w*)\+?=/;
 const KEYWORDS = new Set(["then", "do", "else", "if", "elif", "while", "until", "!", "time", "fi", "done"]);

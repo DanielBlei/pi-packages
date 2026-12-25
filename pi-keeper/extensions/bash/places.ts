@@ -326,6 +326,7 @@ function pastPackageRunner(unit: readonly string[]): readonly string[] {
 	};
 	if (head !== "npx" && head !== "bunx") {
 		skipOptions();
+		if (head === "yarn" && unit[k] === "workspace") k += 2;
 		if (!LAUNCH_WORDS[head]?.includes(unit[k] ?? "")) return unit;
 		k++;
 	}

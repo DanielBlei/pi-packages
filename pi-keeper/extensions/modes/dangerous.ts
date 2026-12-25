@@ -15,6 +15,7 @@ function isDangerousContainer(args: string[], valueFlags: Parameters<typeof from
 	const words = fromSubcommand(args, valueFlags);
 	const [first, second] = words;
 	if (hasAny(words.slice(0, 2), ["push"])) return true;
+	if (first === "compose" && fromSubcommand(words.slice(1), COMPOSE_VALUE_FLAGS)[0] === "push") return true;
 	if (second === "prune" || execRemoves(args)) return true;
 	if (first === "volume" && (second === "rm" || second === "remove")) return true;
 	if (buildsAndPushes(words)) return true;
@@ -76,11 +77,11 @@ export const DANGEROUS_COMMANDS: Record<string, (args: string[], inContainer?: b
 	terragrunt: (args) => isDangerousTerraform(args),
 	pulumi: (args) => decidingVerb(args, PULUMI_VERBS) !== undefined,
 	cdk: (args) => decidingVerb(args, CDK_VERBS) !== undefined,
-	firebase: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	firebase: (args) => deploys(args),
 	netlify: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
 	fly: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
 	flyctl: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
-	wrangler: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
+	wrangler: (args) => deploys(args) && !dryRunsDeploy(args),
 	serverless: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
 	sls: (args) => decidingVerb(args, HOSTED_VERBS) !== undefined,
 	vercel: (args) => deploysToVercelProduction(args),
@@ -201,7 +202,7 @@ const CARGO_GLOBAL_VALUE_FLAGS = new Set(["-C", "--config", "-Z", "--color"]);
 
 const GEM_GLOBAL_VALUE_FLAGS = new Set(["-C", "--config-file"]);
 
-const POETRY_GLOBAL_VALUE_FLAGS = new Set(["--directory"]);
+const POETRY_GLOBAL_VALUE_FLAGS = new Set(["-C", "--directory", "-P", "--project"]);
 
 const TWINE_GLOBAL_VALUE_FLAGS = new Set(["--config-file"]);
 
@@ -302,6 +303,9 @@ function writesCluster(args: string[]): boolean {
 	if (found === undefined) return false;
 	const [next, after] = fromSubcommandWords(found.rest, KUBE_VERBS.valueFlags);
 	switch (found.verb) {
+		case "set":
+			// `--list` prints, `--local` edits the file it was given
+			return !hasAny(beforePaths(args), ["--list", "--list=true", "--local", "--local=true"]);
 		case "rollout":
 			return !READ_ONLY_KUBECTL_PAIRS.has(`rollout ${next ?? ""}`);
 		case "certificate":
@@ -373,11 +377,22 @@ const HOSTED_VERBS = verbs(
 	"--debug --json --verbose -y --yes",
 );
 
-const VERCEL_VERBS = verbs("deploy promote", "ls list logs inspect env pull build dev link whoami");
+function deploys(args: string[]): boolean {
+	return decidingVerb(args, HOSTED_VERBS) !== undefined;
+}
+
+/** `wrangler deploy` has `--dry-run`; `wrangler pages deploy` has none. */
+function dryRunsDeploy(args: string[]): boolean {
+	return dryRuns(args) && fromSubcommandWords(args, HOSTED_VERBS.valueFlags)[0] === "deploy";
+}
+
+const VERCEL_VERBS = verbs("deploy promote", "ls list logs inspect env pull build dev link whoami", "--target");
 
 /** `vercel --prod` deploys; `vercel build --prod`, `pull` and the listings don't. */
 function deploysToVercelProduction(args: string[]): boolean {
-	if (!args.includes("--prod")) return false;
+	const production =
+		hasAny(args, ["--prod", "--prod=true", "--target=production"]) || args.some((a, k) => a === "--target" && args[k + 1] === "production");
+	if (!production) return false;
 	if (decidingVerb(args, VERCEL_VERBS) !== undefined) return true;
 	return !args.some((a) => VERCEL_VERBS.read.has(a));
 }
@@ -431,7 +446,7 @@ function isDangerousNodePackage(tool: "npm" | "pnpm" | "yarn", args: string[], i
 	const global =
 		hasAny(args, ["-g", "--global", "--location=global"]) || args.some((a, k) => a === "--location" && args[k + 1] === "global");
 	const found = decidingVerb(
-		args,
+		tool === "yarn" ? pastYarnWorkspace(args) : args,
 		verbs(
 			`publish unpublish deprecate config global ${global ? INSTALLS.join(" ") : ""}`,
 			`${NODE_PACKAGE_READS} ${global ? "" : INSTALLS.join(" ")}`,
@@ -457,6 +472,12 @@ function isDangerousNodePackage(tool: "npm" | "pnpm" | "yarn", args: string[], i
 	}
 }
 
+/** `yarn workspace <name> …`: the name is not a verb, whatever it is called. */
+function pastYarnWorkspace(args: string[]): string[] {
+	const at = args.indexOf("workspace");
+	return at === -1 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
+}
+
 /** A publish dry run. Not a script named publish, which runs, and not yarn classic, which has no dry run. */
 function publishesNothing(tool: string, args: string[]): boolean {
 	if (!dryRuns(args) || hasAny(args, ["run", "exec"])) return false;
@@ -480,7 +501,8 @@ function isDangerousUv(args: string[], inContainer = false): boolean {
 	// `uv pip …`, global flags before `pip` included
 	if (args.includes("pip")) return !inContainer && pipChangesMachine(args.slice(args.indexOf("pip") + 1));
 	const [first, second] = fromSubcommandWords(args, UV_GLOBAL_VALUE_FLAGS);
-	return first === "publish" || (!inContainer && first === "tool" && (second === "install" || second === "uninstall"));
+	if (first === "publish") return !dryRuns(args);
+	return !inContainer && first === "tool" && (second === "install" || second === "uninstall");
 }
 
 const MAVEN_VALUE_FLAGS = new Set(["-f", "--file", "-pl", "--projects", "-P", "-s", "--settings", "-gs", "-t", "-rf", "-T", "-l", "-D"]);
@@ -493,6 +515,7 @@ const GRADLE_VALUE_FLAGS = new Set(["-x", "--exclude-task", "-p", "--project-dir
 
 /** A task that publishes to a remote; `publishToMavenLocal` does not. */
 function runsGradlePublish(args: string[]): boolean {
+	if (hasAny(args, ["-m", "--dry-run"])) return false;
 	return fromSubcommandWords(args, GRADLE_VALUE_FLAGS).some((a) =>
 		/(^|:)publish(Plugins|[A-Za-z]*PublicationTo[A-Za-z]*Repository)?$/.test(a),
 	);

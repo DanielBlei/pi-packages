@@ -20,5 +20,6 @@ export function gitGlobals(args: readonly string[]): GitGlobals {
 		if (eq !== -1) options.push({ flag: word.slice(0, eq), value: word.slice(eq + 1) });
 		else options.push({ flag: word, value: VALUE_FLAGS.has(word) ? args[++at] : undefined });
 	}
-	return { at, options };
+	// a value flag cut off at the end must not put `at` past the words
+	return { at: Math.min(at, args.length), options };
 }

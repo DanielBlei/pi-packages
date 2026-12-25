@@ -178,3 +178,38 @@ test("a long command keeps its start and its end, and proves nothing", () => {
 	assert.ok((record?.command?.length ?? 0) <= RAN_COMMAND_CAP + 1);
 	assert.equal(evidenceSince([record as RanRecord], TESTS), false);
 });
+
+// RB-5
+test("a redirect into a file that mktemp made in temp is no edit", () => {
+	for (const command of [
+		"MSG=$(mktemp); echo x > $MSG",
+		'MSG="$(mktemp)"\necho x > "$MSG"',
+		"export MSG=$(mktemp -t msg.XXXX) && echo x >> ${MSG}",
+		'D=$(mktemp -d); echo x > "$D/msg"',
+		"F=$(mktemp /tmp/a.XXXX); echo x > $F",
+		'F=$(mktemp -p "$TMPDIR" a.XXXX); echo x > $F',
+		"F=$(mktemp --tmpdir=/tmp -q); echo x > $F",
+		"F=$(mktemp); cat > $F <<'EOF'\na -> b\nEOF",
+	])
+		assert.equal(bashEdits(command), false, command);
+	for (const command of [
+		"echo x > $MSG",
+		"echo x > $MSG; MSG=$(mktemp)",
+		"F=src/a.ts; echo x > $F",
+		"F=$(mktemp); F=src/a.ts; echo x > $F",
+		"F=$(mktemp); F=$(echo src/a.ts); echo x > $F",
+		"F=$(mktemp); read F; echo x > $F",
+		"F=$(mktemp) true; echo x > $F",
+		"echo 'F=$(mktemp)'; echo x > $F",
+		'D=$(mktemp -d); echo x > "$D/../a.ts"',
+		"F=$(mktemp); echo x > $FILE",
+		"F=$(mktemp -p src); echo x > $F",
+		"F=$(mktemp --tmpdir=src); echo x > $F",
+		"F=$(mktemp ./x.XXXX); echo x > $F",
+		"F=$(mktemp src/a.XXXX); echo x > $F",
+		"F=$(mktemp a.XXXX); echo x > $F",
+		"F=$(mktemp); echo x > $F; echo y > a.ts",
+	])
+		assert.equal(bashEdits(command), true, command);
+	assert.equal(bashEdits("F=$(mktemp -p /tmp/work/app); echo x > $F", "/tmp/work/app"), true);
+});

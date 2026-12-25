@@ -57,7 +57,7 @@ that you did not run it.
 - `unless-ran` — a command that proves the claim. The rule stays quiet when such
   a command succeeded after the last edit (an `edit` or `write`, a bash redirect
   to a file, `sed -i`, a subagent call), even in an earlier prompt. A redirect into
-  temp (`/tmp`, `$TMPDIR`) outside the project is no edit. A command over
+  temp (`/tmp`, `$TMPDIR`, a `mktemp` file the line made there) outside the project is no edit. A command over
   4 000 characters never counts. It must start its command and
   decide the line's exit code: `npm test | tail`, `npm test || true` and
   `npm test; echo done` do not count. Such a rule fires at most once per prompt.

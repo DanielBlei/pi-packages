@@ -147,6 +147,8 @@ describe("RB-37: edits in the same line or batch end the evidence", () => {
 		"echo msg > ${TMPDIR:-/tmp}/msg && git commit -F ${TMPDIR:-/tmp}/msg",
 		"cat > /tmp/msg <<'EOF'\nfix: a -> b\nEOF\ngit commit -F /tmp/msg",
 		"git commit -m \"$(cat <<'EOF'\nfix: a -> b\nEOF\n)\"",
+		"MSG=$(mktemp); echo x > $MSG; git commit -F $MSG",
+		'D=$(mktemp -d); echo x > "$D/msg" && git commit -F "$D/msg"',
 	];
 
 	it("an edit before the command in the line stops it", async () => {
@@ -168,6 +170,12 @@ describe("RB-37: edits in the same line or batch end the evidence", () => {
 				await turn(h);
 				assert.equal(fires(h).length, want, line);
 			}
+	});
+
+	it("a message written to a mktemp file leaves the tests standing for the next command", async () => {
+		const h = await tested();
+		assert.equal(await bash(h, "MSG=$(mktemp); echo x > $MSG"), undefined);
+		assert.equal(await bash(h, COMMIT), undefined);
 	});
 
 	it("an edit that was started and has not finished stops the command", async () => {

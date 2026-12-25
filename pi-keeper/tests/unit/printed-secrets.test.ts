@@ -16,6 +16,7 @@ const header = 'curl -H "Authorization: Bearer $TOKEN" https://api.example.com';
 
 test("SEC-1: a captured token is not printed", () => {
 	runs([
+		`set -euo pipefail; TOKEN=$(gh auth token); ${header}`,
 		`TOKEN=$(gh auth token); ${header}`,
 		`export TOKEN="$(gh auth token)" && ${header}`,
 		`TOKEN=$(gcloud auth print-access-token 2>/dev/null)\n${header} | jq .`,
@@ -50,6 +51,10 @@ test("SEC-1: a captured token that the line then shows, traces or writes still a
 		"export TOKEN=$(gh auth token); env",
 		"export TOKEN=$(gh auth token); bash -c 'echo $TOKEN'",
 		`set -x; ${captured}; ${header}`,
+		`set -euo pipefail -x\n${captured}\n${header}`,
+		`set +e -x; ${captured}; ${header}`,
+		`set -o pipefail -x; ${captured}; ${header}`,
+		`sh -o pipefail -x -c '${captured}'`,
 		`set -euxo pipefail\n${captured}\n${header}`,
 		`${captured}; curl -v -H "Authorization: Bearer $TOKEN" https://api.example.com`,
 		`${captured}; curl -d "t=$TOKEN" https://api.example.com`,

@@ -54,7 +54,7 @@ pack-dry: ## Show what each package would publish (no tarball written)
 	@for pkg in $(PI); do npm pack --dry-run --workspace $$pkg; done
 
 .PHONY: pack-check
-pack-check: ## Fail if a tarball misses LICENSE, NOTICE, README, CHANGELOG an entry point or an export, or ships tests, scripts or docs
+pack-check: ## Fail if a tarball misses LICENSE, NOTICE, README, CHANGELOG, an entry point or an export, or ships tests, scripts or docs
 	@node scripts/check-pack.mjs $(PI)
 
 .PHONY: pack

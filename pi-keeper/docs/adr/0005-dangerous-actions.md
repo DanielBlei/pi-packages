@@ -33,8 +33,11 @@
   exec`, `pnpm dlx`/`exec` and `yarn dlx`/`exec`, with `wrangler@latest` or
   `firebase-tools` for the command's own name.
 - **A dry run runs**: `--dry-run` with `kubectl`, `oc`, `helm`, and `npm`,
-  `pnpm`, `yarn npm` and `cargo publish`. Yarn classic has none, so its
-  `publish --dry-run` asks.
+  `pnpm`, `yarn npm`, `cargo`, `uv` and `gradle publish` (`-m` too), and `wrangler
+  deploy`. Yarn classic has none, so its `publish --dry-run` asks. So does
+  `firebase deploy --dry-run`: its help says it may enable APIs on the project.
+- **`set --list` and `set --local`** (`kubectl`, `oc`) print or edit a file, and
+  run.
 - Dangerous commands ask in default and auto and are **never remembered**: a
   "don't ask again" on `git push` turns a one-time decision into a standing one.
 - They are **denied in plan**: a plan is research, a dangerous step is never

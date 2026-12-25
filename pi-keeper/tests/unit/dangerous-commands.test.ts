@@ -3,9 +3,10 @@
  * Run: node --test tests/unit/dangerous-commands.test.ts
  */
 import { test } from "node:test";
+import { DANGEROUS_COMMANDS } from "../../extensions/modes/dangerous.ts";
 import { engineSandbox } from "../mocks/engine.ts";
 
-const { asks, runs } = engineSandbox();
+const { asks, runs, bash } = engineSandbox();
 
 test("destructive commands that were missing ask", () => {
 	asks([
@@ -519,5 +520,108 @@ test("DANGER-2: a package launcher is judged as the command it launches", () => 
 		"yarn dlx firebase-tools emulators:start",
 		"npm exec -- eslint .",
 		"npx rimraf dist",
+	]);
+});
+
+test("a directory only the shell can name does not stop the judge", () => {
+	const root = '"$(git rev-parse --show-toplevel)"';
+	runs([
+		`git -C ${root} status`,
+		`git -C ${root} diff | head`,
+		`git -C ${root} commit -m x`,
+		"git -C $(pwd) add a",
+		"git -C",
+		"git -c",
+		"git --git-dir",
+	]);
+	asks([`git -C ${root} push`, "git -C $(pwd) push"]);
+});
+
+test("a command cut off after a flag never stops the judge", () => {
+	const flags =
+		"-C -c --git-dir --work-tree --namespace --config-env --attr-source -n --context --kubeconfig -s --server -v -f --file -p -P -x -e -u -w -H -R -a -l -t -D -gs -rf -pl --env --user --workdir --profile --region --project --directory --filter --prefix --registry --workspace --package --prefix --stage --app --config --target --manifest-path -- --dry-run -m -F".split(
+			" ",
+		);
+	const tools = [
+		...Object.keys(DANGEROUS_COMMANDS),
+		"npx",
+		"bunx",
+		"npm exec",
+		"pnpm dlx",
+		"yarn dlx",
+		"yarn workspace",
+		"docker exec",
+		"docker compose",
+		"docker compose exec",
+		"kubectl exec",
+		"rtk git",
+	];
+	for (const tool of tools) {
+		for (const command of [tool, ...flags.map((flag) => `${tool} ${flag}`)]) bash("auto", command);
+	}
+});
+
+test("DANGER-2: a workspace's name is not the verb", () => {
+	asks([
+		"yarn workspace docs publish",
+		"yarn workspace docs npm publish",
+		"yarn workspace test publish",
+		"yarn workspace docs exec wrangler deploy",
+		"yarn workspaces foreach -A npm publish",
+		"yarn workspaces foreach --include docs npm publish",
+		"pnpm --filter docs publish",
+		"pnpm -F docs exec wrangler deploy",
+		"npm -w docs publish",
+		"npm --workspace=docs publish",
+	]);
+	runs(["yarn workspace docs install", "yarn workspace publish test", "yarn workspaces list", "pnpm --filter publish test"]);
+});
+
+test("DANGER-4: set that only lists or works on a file changes nothing", () => {
+	runs([
+		"kubectl set env deploy/x --list",
+		"oc set env dc/x --list=true",
+		"kubectl set image -f x.yaml a=b --local -o yaml",
+		"oc set resources -f x.yaml --limits=cpu=1 --local=true",
+	]);
+	asks(["kubectl set env deploy/x A=1", "kubectl set image deploy/x a=b --local=false", "oc set env dc/x --list=false A=1"]);
+});
+
+test("DANGER-2: a dry run of a deploy or publish changes nothing", () => {
+	runs([
+		"wrangler deploy --dry-run",
+		"npx wrangler -e prod deploy --dry-run --outdir dist",
+		"uv publish --dry-run",
+		"gradle publish --dry-run",
+		"./gradlew publish -m",
+	]);
+	asks([
+		"wrangler deploy --dry-run=false",
+		"firebase deploy",
+		"firebase deploy --dry-run",
+		"uv publish",
+		"gradle publish -x test",
+		"netlify deploy --dry-run",
+		"wrangler pages deploy dist --dry-run",
+	]);
+});
+
+test("DANGER-2: the other spellings of a production deploy or a publish", () => {
+	asks([
+		"vercel deploy --prod=true",
+		"vercel --target production",
+		"vercel deploy --target=production",
+		"poetry -C x publish",
+		"poetry --project x publish",
+		"docker compose -f a.yml push",
+		"docker compose --project-name p push web",
+	]);
+	runs([
+		"vercel --prod=false",
+		"vercel --target preview",
+		"vercel pull --target production",
+		"vercel build --target=production",
+		"poetry -C publish build",
+		"docker compose -f push up -d",
 	]);
 });
