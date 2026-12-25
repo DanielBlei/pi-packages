@@ -9,7 +9,8 @@
 // the agent's own prompt prefix — and its prompt cache — is untouched.
 //
 // Rules, all enforced by generateAndApply():
-//   - a manual name (`/name`, `--name`, picker rename) always wins;
+//   - a manual name (`/name`, `--name`, picker rename) always wins, also one
+//     typed while a request is in flight;
 //   - the reply is dropped when the session switched while it was in flight;
 //   - failures are silent: an empty title or a 4xx counts toward a cap of two
 //     attempts per session; network errors, timeouts, 429 and 5xx retry on the
@@ -20,7 +21,7 @@
 //   /session-topic     show or change the settings (see CONFIG_HELP)
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
-import type { Api, Model } from "@earendil-works/pi-ai"
+import { isRetryableAssistantError, type Api, type Model } from "@earendil-works/pi-ai"
 import {
 	applyEnv,
 	coerceConfig,
@@ -31,7 +32,15 @@ import {
 	saveConfig,
 	type TopicConfig,
 } from "./config.ts"
-import { assistantText, buildTopicRequest, canAttempt, generateAndApply, skillName, userWords } from "./title.ts"
+import {
+	assistantText,
+	buildTopicRequest,
+	canAttempt,
+	generateAndApply,
+	provisionalTitle,
+	skillName,
+	userWords,
+} from "./title.ts"
 
 /** Upper bound on one title request; it must never outlive a session by much. */
 const REQUEST_TIMEOUT_MS = 20_000
@@ -40,6 +49,8 @@ const TITLE_MAX_TOKENS = 512
 const RETRY_MAX_TOKENS = 2048
 /** Thinking allowance for the lowest effort, where the adapter honours it. */
 const MINIMAL_THINKING_BUDGET = { minimal: 256 }
+/** An error message whose first number is a 5xx status. */
+const SERVER_STATUS = /^\D*5\d\d\b/
 
 interface SessionState {
 	pending: boolean
@@ -47,12 +58,12 @@ interface SessionState {
 	attempts: number
 	/** Transient failures: network, timeout, 429, 5xx. */
 	transientFailures: number
-	/** Title we set from a bare `/skill:name`; the first real prompt may replace it. */
-	provisional?: string
 }
 
 export default function sessionTopic(pi: ExtensionAPI): void {
 	const states = new Map<string, SessionState>()
+	// Aborts requests still running when the session ends.
+	let ending = new AbortController()
 	// Settings are re-read on every session start, so a `/session-topic` change
 	// (or a hand edit) applies without a reload.
 	let config: TopicConfig = applyEnv(loadConfig())
@@ -63,9 +74,13 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 
 	pi.on("session_start", () => {
 		states.clear()
+		ending = new AbortController()
 		reloadConfig()
 	})
-	pi.on("session_shutdown", () => states.clear())
+	pi.on("session_shutdown", () => {
+		ending.abort()
+		states.clear()
+	})
 
 	pi.on("before_agent_start", (event, ctx) => {
 		// Custom-message runs have no prompt; only a user prompt can carry a topic.
@@ -73,30 +88,35 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 		if (typeof outgoing !== "string") return
 		if (!config.enabled) return
 
-		// A bare `/skill:name` carries no user words: title it from the skill name
-		// for now, and let the first prompt with words replace that.
-		const words = userWords(outgoing)
-		const skill = skillName(outgoing)
-		const prompt = words || (skill ? `Run the "${skill}" skill` : "")
-		if (!prompt) return
+		const current = pi.getSessionName()?.trim()
+		if (current && !isProvisional(ctx, current, config.maxCells)) return
+
+		// The first words of the session, not the latest. The branch does not hold
+		// the outgoing prompt yet.
+		const prompt = firstUserText(ctx) ?? userWords(outgoing)
+		if (!prompt) {
+			// A bare `/skill:name` has nothing to summarise: name it without a model call.
+			const skill = skillName(outgoing)
+			if (skill && !current) pi.setSessionName(provisionalTitle(skill, config.maxCells))
+			return
+		}
 
 		const sessionId = ctx.sessionManager.getSessionId()
 		const state = states.get(sessionId) ?? { pending: false, attempts: 0, transientFailures: 0 }
 		states.set(sessionId, state)
-		const current = pi.getSessionName()?.trim()
-		const replaceProvisional = Boolean(current && words && current === state.provisional)
-		if (current && !replaceProvisional) return
 		if (state.pending || !canAttempt(state)) return
 
 		const model = resolveModel(ctx, config.model)
-		if (!model) return
+		if (!model) {
+			debug(config, `skipped: model ${JSON.stringify(config.model ?? "(session)")} does not resolve`)
+			return
+		}
 
 		state.pending = true
 		// The handler must return synchronously: pi awaits it before the run
 		// starts, and the title must not delay the user's work.
-		void nameSession(pi, ctx, sessionId, prompt, model, state, config, { bare: !words, replace: replaceProvisional }).catch((error) =>
-			debug(config, `failed: ${describe(error)}`),
-		)
+		const request = { sessionId, prompt, model, replace: Boolean(current), signal: ending.signal }
+		void nameSession(pi, ctx, state, config, request).catch((error) => debug(config, `failed: ${describe(error)}`))
 	})
 
 	pi.registerCommand("topic", {
@@ -120,13 +140,14 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 				return
 			}
 
+			const { signal } = ending
 			try {
 				const outcome = await generateAndApply(prompt, {
 					sessionId: ctx.sessionManager.getSessionId(),
 					currentSessionId: () => ctx.sessionManager.getSessionId(),
 					getSessionName: () => pi.getSessionName(),
 					setSessionName: (name) => pi.setSessionName(name),
-					completeQuestion: (text) => completeTitle(ctx, model, text, config),
+					completeQuestion: (text) => completeTitle(ctx, model, text, config, signal),
 					maxWidth: config.maxCells,
 					force: true,
 				})
@@ -135,6 +156,7 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 				else ctx.ui.notify(`Session title: ${pi.getSessionName() ?? "(unchanged)"}`, "info")
 				debug(config, `manual outcome=${outcome} name=${JSON.stringify(pi.getSessionName())}`)
 			} catch (error) {
+				if (signal.aborted) return
 				ctx.ui.notify(`Title generation failed: ${describe(error)}`, "error")
 			}
 		},
@@ -158,7 +180,12 @@ export default function sessionTopic(pi: ExtensionAPI): void {
 
 			const stored = patch ? saveConfig(patch) : resetConfig()
 			reloadConfig()
-			ctx.ui.notify(`${patch ? "Saved" : "Reset to defaults"}\n\n${describeConfig(applyEnv(stored))}`, "info")
+			const summary = `${patch ? "Saved" : "Reset to defaults"}\n\n${describeConfig(applyEnv(stored))}`
+			if (patch?.model && !resolveModel(ctx, patch.model)) {
+				ctx.ui.notify(`${summary}\n\nModel "${patch.model}" does not resolve, so no title will be generated with it`, "warning")
+				return
+			}
+			ctx.ui.notify(summary, "info")
 		},
 	})
 }
@@ -197,35 +224,36 @@ function parseSetting(key: string, value: string): Partial<TopicConfig> | string
 async function nameSession(
 	pi: ExtensionAPI,
 	ctx: ExtensionContext,
-	sessionId: string,
-	prompt: string,
-	model: Model<Api>,
 	state: SessionState,
 	config: TopicConfig,
-	mode: { bare: boolean; replace: boolean },
+	request: { sessionId: string; prompt: string; model: Model<Api>; replace: boolean; signal: AbortSignal },
 ): Promise<void> {
+	const { sessionId, prompt, model, replace, signal } = request
 	try {
 		const outcome = await generateAndApply(prompt, {
 			sessionId,
 			currentSessionId: () => ctx.sessionManager.getSessionId(),
 			getSessionName: () => pi.getSessionName(),
 			setSessionName: (name) => pi.setSessionName(name),
-			completeQuestion: (text) => completeTitle(ctx, model, text, config),
+			completeQuestion: (text) => completeTitle(ctx, model, text, config, signal),
 			maxWidth: config.maxCells,
-			force: mode.replace,
+			force: replace,
 		})
-		if (outcome === "applied") state.provisional = mode.bare ? pi.getSessionName() : undefined
 		if (outcome === "empty") state.attempts++
 		debug(config, `auto outcome=${outcome} name=${JSON.stringify(pi.getSessionName())} session=${sessionId}`)
 	} catch (error) {
+		if (signal.aborted) {
+			debug(config, "dropped: session ended while the request was in flight")
+			return
+		}
 		// pi replaces the runtime on /new, /resume, /fork and /reload. A title that
 		// lands after that has no session to name: drop it, do not count a failure.
 		if (isStaleRuntime(error)) {
 			debug(config, "dropped: runtime replaced while the request was in flight")
 			return
 		}
-		// A 4xx is deterministic (wrong model id, rejected prompt) and stops
-		// retrying early; network errors, timeouts, 429 and 5xx retry on the next
+		// A 4xx or an exhausted quota is deterministic (wrong model id, rejected
+		// prompt) and stops retrying early; network errors, timeouts, 429 and 5xx retry on the next
 		// message until the transient cap.
 		if (isDeterministic(error)) state.attempts++
 		else state.transientFailures++
@@ -243,6 +271,7 @@ async function completeTitle(
 	model: Model<Api>,
 	prompt: string,
 	config: TopicConfig,
+	ending: AbortSignal,
 ): Promise<string> {
 	const request = buildTopicRequest(prompt)
 	const ask = async (maxTokens: number) => {
@@ -258,17 +287,21 @@ async function completeTitle(
 				},
 				{
 					maxTokens,
-					temperature: 0.2,
 					maxRetries: 0,
 					...(model.reasoning ? { reasoning: "minimal" as const, thinkingBudgets: MINIMAL_THINKING_BUDGET } : {}),
 					// A title prompt is too small to be worth caching in any direction.
 					cacheRetention: "none",
-					signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+					signal: AbortSignal.any([ending, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
 				},
 			)
 			.result()
 		if (message.stopReason === "error" || message.stopReason === "aborted") {
-			throw new Error(message.errorMessage ?? message.stopReason)
+			const reason = message.errorMessage ?? message.stopReason
+			// Provider failures carry no status field, only text. pi-ai knows the
+			// transient wordings; any 5xx counts as one too. A timeout is "aborted".
+			const deterministic =
+				message.stopReason === "error" && !isRetryableAssistantError(message) && !SERVER_STATUS.test(reason)
+			throw Object.assign(new Error(reason), { deterministic })
 		}
 		const text = assistantText(message)
 		debug(config, `reply stop=${message.stopReason} maxTokens=${maxTokens} chars=${text.length}`)
@@ -293,16 +326,34 @@ function resolveModel(ctx: ExtensionContext, override: string | null): Model<Api
 	return (bare.find((model) => ctx.modelRegistry.hasConfiguredAuth(model)) ?? bare[0]) as Model<Api> | undefined
 }
 
-/** First user message with words of the user's own on the active branch, for `/topic`. */
-function firstUserText(ctx: ExtensionContext): string | undefined {
+function* userTexts(ctx: ExtensionContext): Generator<string> {
 	for (const entry of ctx.sessionManager.getBranch()) {
 		if (entry.type !== "message") continue
 		const message = entry.message as { role?: string; content?: unknown }
-		if (message.role !== "user") continue
-		const text = userWords(messageText(message.content))
-		if (text) return text
+		if (message.role === "user") yield messageText(message.content)
+	}
+}
+
+/** First user message with words of the user's own on the active branch. */
+function firstUserText(ctx: ExtensionContext): string | undefined {
+	for (const text of userTexts(ctx)) {
+		const words = userWords(text)
+		if (words) return words
 	}
 	return undefined
+}
+
+/**
+ * Whether `name` is the one a bare skill start gave this session: such a start
+ * precedes the first words and `name` is the fixed text for its skill.
+ */
+function isProvisional(ctx: ExtensionContext, name: string, maxWidth: number): boolean {
+	for (const text of userTexts(ctx)) {
+		if (userWords(text)) return false
+		const skill = skillName(text)
+		if (skill && provisionalTitle(skill, maxWidth) === name) return true
+	}
+	return false
 }
 
 function messageText(content: unknown): string {
@@ -318,8 +369,7 @@ function messageText(content: unknown): string {
 }
 
 function isDeterministic(error: unknown): boolean {
-	const status = (error as { status?: unknown; statusCode?: unknown })?.status ?? (error as { statusCode?: unknown })?.statusCode
-	return typeof status === "number" && status >= 400 && status < 500 && status !== 429
+	return (error as { deterministic?: unknown })?.deterministic === true
 }
 
 /** pi's wording when a captured `pi` or `ctx` belongs to a replaced runtime. */

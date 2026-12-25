@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Fix: a name set with `/name` while a title request was running could be
+  overwritten, by `/topic` or when a provisional skill title was replaced.
+- Fix: a rejected request (a 4xx or an exhausted quota) was retried like a
+  network error. It now stops after 2 attempts.
+- Fix: the title request no longer sends `temperature`, which some reasoning
+  models reject.
+- Fix: the automatic title now always comes from the first prompt, also in a
+  resumed session or after a failed attempt.
+- A bare `/skill:name` start is now named `Run the "name" skill` without a model
+  call, and that name is still replaced after a reload.
+- Fix: control characters, bidi overrides and `<think>` blocks are removed from
+  generated titles.
+- A title model that does not resolve now gives a warning in
+  `/session-topic model` and a debug line.
+- A title request still running when the session ends is aborted.
+
 ## 0.1.1 - 2026-12-16
 
 - Fix: a session started by a bare `/skill:name` was titled from the skill's own

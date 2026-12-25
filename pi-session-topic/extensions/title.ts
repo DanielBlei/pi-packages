@@ -43,6 +43,14 @@ export function skillName(prompt: string): string | undefined {
 	return /^<skill name="([^"]*)"/.exec(prompt.trim())?.[1] || undefined
 }
 
+/**
+ * The name a bare `/skill:name` start gets. It is fixed text, so a later prompt
+ * can tell it from a name of the user's own, also after a reload.
+ */
+export function provisionalTitle(skill: string, maxWidth = DEFAULT_MAX_WIDTH): string {
+	return normalizeTitle(`Run the "${skill}" skill`, maxWidth)
+}
+
 /** Long first prompts keep their beginning and end; the middle is dropped. */
 const HEAD_CHARS = 600
 const TAIL_CHARS = 2400
@@ -53,6 +61,9 @@ const TRUNCATION_MARK = "\n[... clipped ...]\n"
 // A hyphen counts as a separator only when spaced ("Topic - X"), so a real
 // leading word such as "Topic-based routing" is kept.
 const LABEL_PATTERN = /^(?:session\s+)?(?:title|name|topic|标题|名称|主题)\s*(?:[:：]\s*|\s+-\s+)/i
+
+/** Reasoning that some models put in the reply text; an unclosed block is all reasoning. */
+const THINK_BLOCKS = /^(?:\s*<think>[\s\S]*?(?:<\/think>|$))+/
 
 /** Characters that never survive as real title content. */
 const EDGE_PATTERN = /^[\s"'`*_#>~\-–—•]+|[\s"'`*_#>~\-–—•]+$/g
@@ -108,8 +119,10 @@ export function clipPrompt(prompt: string, head = HEAD_CHARS, tail = TAIL_CHARS)
  */
 export function normalizeTitle(raw: string, maxWidth = DEFAULT_MAX_WIDTH): string {
 	const firstContentLine = raw
+		.replace(THINK_BLOCKS, "")
 		.split("\n")
-		.map((line) => line.trim())
+		// The name is drawn in the terminal, so no escape or bidi override may reach it.
+		.map((line) => line.replace(/\p{Bidi_Control}/gu, "").replace(/\p{Cc}/gu, " ").trim())
 		.find((line) => line.replace(EDGE_PATTERN, "").length > 0)
 	if (!firstContentLine) return ""
 
@@ -194,26 +207,27 @@ export interface ApplyDeps {
 	/** Ask the model for a title; rejects on transport or provider errors. */
 	completeQuestion(firstPrompt: string): Promise<string>
 	maxWidth?: number
-	/** `/topic` regeneration: an existing name may be replaced. */
+	/** An existing name may be replaced: `/topic`, or a provisional skill title. */
 	force?: boolean
 }
 
 /**
- * Generate a title and apply it, unless a name appeared meanwhile. Every check
- * runs again at write time, so a manual `/name`, a session switch, or another
- * request can never be overwritten by a late reply.
+ * Generate a title and apply it, unless the name changed meanwhile. The checks
+ * run at write time, so a manual `/name`, a session switch, or another request
+ * can never be overwritten by a late reply.
  *
- * `force` is for `/topic`: the user asked for regeneration, so an existing name
- * is replaced. The session-switch check still applies.
+ * `force` replaces the name that was there when the request started, and no
+ * other. The session-switch check still applies.
  */
 export async function generateAndApply(firstPrompt: string, deps: ApplyDeps): Promise<ApplyOutcome> {
-	if (!deps.force && deps.getSessionName()?.trim()) return "kept-manual"
+	const before = deps.getSessionName()?.trim()
+	if (before && !deps.force) return "kept-manual"
 
 	const raw = await deps.completeQuestion(firstPrompt)
 	const title = normalizeTitle(raw, deps.maxWidth ?? DEFAULT_MAX_WIDTH)
 
 	if (deps.currentSessionId() !== deps.sessionId) return "switched"
-	if (!deps.force && deps.getSessionName()?.trim()) return "kept-manual"
+	if (deps.getSessionName()?.trim() !== before) return "kept-manual"
 	if (!title) return "empty"
 
 	deps.setSessionName(title)

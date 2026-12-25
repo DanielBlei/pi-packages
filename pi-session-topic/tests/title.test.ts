@@ -220,3 +220,22 @@ test("skillName: reads the skill of an expanded prompt, nothing for plain text",
 	assert.equal(skillName('<skill name="review" location="/s">\nBody\n</skill>'), "review")
 	assert.equal(skillName("fix the CI pipeline"), undefined)
 })
+
+test("T6: control and bidi characters never reach the title", () => {
+	assert.equal(normalizeTitle("Fix\u001b]0;pwn\u0007 CI"), "Fix ]0;pwn CI")
+	assert.equal(normalizeTitle("Fix \u202Eevil\u2066 CI\u200F"), "Fix evil CI")
+	assert.equal(normalizeTitle("\u001b\n\u202E\nFix CI"), "Fix CI")
+})
+
+test("T6: emoji and non-Latin scripts stay intact", () => {
+	for (const title of ["Ship 👨‍👩‍👧 family view", "إصلاح خط الأنابيب", "תיקון הצינור", "修复登录模块"]) {
+		assert.equal(normalizeTitle(title), title)
+	}
+})
+
+test("T6: a leading think block is not the title", () => {
+	assert.equal(normalizeTitle("<think>\nThe user wants CI fixed.\n</think>\nFix CI"), "Fix CI")
+	assert.equal(normalizeTitle("<think>short</think> Fix CI"), "Fix CI")
+	assert.equal(normalizeTitle("<think>\nran out of budget"), "")
+	assert.equal(normalizeTitle("Strip <think> blocks from titles"), "Strip <think> blocks from titles")
+})
