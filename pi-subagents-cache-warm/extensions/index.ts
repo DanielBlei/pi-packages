@@ -27,6 +27,7 @@ import {
 	applyEnv,
 	CONFIG_HELP,
 	configPath,
+	configProblem,
 	describeCap,
 	envOverrides,
 	loadConfig,
@@ -136,6 +137,8 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	let silenceTimer: ReturnType<typeof setTimeout> | undefined
 	/** When pi last asked for a warming decision; undefined before the first. */
 	let lastDecisionAt: number | undefined
+	/** pi asked while idle since the last request, so its warmer outlived that turn and any silence after is pi's choice. */
+	let askedWhileIdle = false
 	/** Context entries whose re-projection kills pi's warmer, set while the risk stands. */
 	let atRiskCount: number | undefined
 	let silentSinceAt: number | undefined
@@ -243,7 +246,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	 */
 	const armDeadWarmerWatch = (ctx: ExtensionContext | undefined) => {
 		if (!ctx || config.mode === "off" || silenceTimer !== undefined || atRiskCount !== undefined) return
-		if (warmerHealthy) return
+		if (warmerHealthy || askedWhileIdle) return
 		const piMode = piSettings().mode
 		if (piMode === "off" || piMode === "streaming") return
 		const ability = warmability(ctx)
@@ -405,6 +408,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		lastRequestAt = undefined
 		lastMissCost = undefined
 		lastDecisionAt = undefined
+		askedWhileIdle = false
 		atRiskCount = undefined
 		silentSinceAt = undefined
 		idleRisk = false
@@ -421,6 +425,10 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 			onJobsChanged: () => scheduleJobsRefresh(),
 		})
 		setStatus(ctx, undefined)
+		const problem = configProblem()
+		if (problem) {
+			notify(ctx, `pi-subagents-cache-warm: ${problem}. Using the defaults (mode ${config.mode}), and saving is refused until it is fixed or deleted.`, "warning")
+		}
 		// Probe the RPC once so status can say whether pi-subagents answers.
 		void tracker.active()
 	}
@@ -505,6 +513,10 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 		// The new request restarts pi's warmer; the risk state stays until this
 		// turn's message_end has checked for a cache miss it would explain.
 		clearSilenceTimer()
+		// A long response can outlast the last warm's watchdog; the next decision arms it again.
+		if (watchdog) clearTimeout(watchdog)
+		watchdog = undefined
+		askedWhileIdle = false
 		// Count the last warms now: once this turn's assistant entry exists they
 		// are no longer "since the last request".
 		// A warm still in flight is aborted by this request, so its missing entry
@@ -560,6 +572,7 @@ export default function cacheWarm(pi: ExtensionAPI): void {
 	pi.on("cache_warming_decision", async (event, ctx) => {
 		lastDecisionAt = Date.now()
 		lastCtx = ctx
+		if (ctx.isIdle()) askedWhileIdle = true
 		// A decision at all means pi's warmer is alive. When a fix for pi#10956
 		// ships, this is what silences every dead-warmer diagnostic for good.
 		if (idleRisk) {

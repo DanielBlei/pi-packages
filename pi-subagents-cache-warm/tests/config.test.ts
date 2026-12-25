@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { applyEnv, coerceConfig, CONFIG_FILE, DEFAULT_CONFIG, envOverrides, loadConfig, parseCap, parseNotices, saveConfig } from "../extensions/config.ts"
+import { applyEnv, coerceConfig, CONFIG_FILE, configProblem, DEFAULT_CONFIG, envOverrides, loadConfig, parseCap, parseNotices, saveConfig } from "../extensions/config.ts"
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "pi-subagents-cache-warm-"))
@@ -53,6 +53,25 @@ test("missing or broken file loads the defaults", () => {
 		assert.deepEqual(loadConfig(dir), DEFAULT_CONFIG)
 		writeFileSync(join(dir, CONFIG_FILE), "{not json")
 		assert.deepEqual(loadConfig(dir), DEFAULT_CONFIG)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("a broken file is named and never saved over; a missing one is fine", () => {
+	const dir = tempDir()
+	const path = join(dir, CONFIG_FILE)
+	try {
+		assert.equal(configProblem(dir), undefined)
+		for (const broken of ["{not json", "", '{ "mode": "off", }', "[]", '"off"', "null"]) {
+			writeFileSync(path, broken)
+			assert.match(configProblem(dir) ?? "", /is not (valid JSON|a JSON object)/, broken)
+			assert.throws(() => saveConfig({ mode: "on" }, dir), /fix or delete it/, broken)
+			assert.equal(readFileSync(path, "utf8"), broken)
+		}
+		writeFileSync(path, '{ "mode": "loud" }')
+		assert.equal(configProblem(dir), undefined, "a bad field is not a broken file")
+		assert.equal(saveConfig({ capMinutes: 5 }, dir).capMinutes, 5)
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}

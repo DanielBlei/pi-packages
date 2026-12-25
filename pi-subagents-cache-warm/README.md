@@ -4,7 +4,7 @@ A compatibility layer between [pi-subagents](https://www.npmjs.com/package/pi-su
 
 It is an unofficial companion to pi-subagents, not part of it or a general keep-alive. In the default `subagents` mode it does nothing unless pi-subagents is loaded in the same pi process and one of this session's async runs is active. It reads pi-subagents' public bus events and `status` RPC only, and needs no changes to pi-subagents. Tested against pi-subagents 0.90.0. For warming during any idle time without subagents, `on` mode exists, but other packages focus on that.
 
-> **Upstream issue:** pi's idle warmer stops silently once any extension handles `turn_end` and the context holds a custom or compaction message ([pi#10956](https://github.com/earendil-works/pi/issues/10956), still open at the time of writing). pi-subagents meets both conditions, so from its first wake-up on this extension can only detect the silence, name the cause and give you the fix: see [When pi's warmer stops silently](#when-pis-warmer-stops-silently).
+> **Upstream issue:** pi's idle warmer stops silently once any extension handles `turn_end` and the context holds a custom or compaction message ([pi#10956](https://github.com/earendil-works/pi/issues/10956), still open at the time of writing). pi-subagents meets both conditions, and so can [pi-keeper and pi-rulebook](#when-pis-warmer-stops-silently) without it. From then on this extension can only detect the silence, name the cause and give you the fix: see [When pi's warmer stops silently](#when-pis-warmer-stops-silently).
 
 ## Install
 
@@ -32,7 +32,7 @@ This extension answers pi's `cache_warming_decision` event with "warm" while a s
 - `/subagents-cache-warm` shows the status: settings, pi's own warming setting, the model, running subagents, and spend while forcing.
 - `/subagents-cache-warm <args>` changes settings from the command line.
 
-Settings are saved in `<agent dir>/pi-subagents-cache-warm.json`.
+Settings are saved in `<agent dir>/pi-subagents-cache-warm.json`. If that file exists but cannot be read or is not a JSON object, you are warned at session start, the defaults apply (mode `subagents`, so forced warming is on; environment overrides still win), and saving is refused until you fix or delete the file. It is never overwritten.
 
 | Setting | Values | Default | Env override |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Warnings are shown whatever the notices setting: a smart-saving stop, a cache th
 - **After each forced warm:** `Cache warmed for 2 subagents: $0.004, read 99% (3 warms, $0.012 so far)`. This line is skipped when pi's own `notices.cacheWarming` is on, because pi then prints `Cache warmed (extension override): $…` itself.
 - **At the wake-up turn:** `Cache kept warm: 3 warms $0.012, read 97% from cache, avoided ≈ $0.620 miss`. If the turn still missed, the line says so. After a smart-saving stop the line is dropped on a miss, because that miss was expected and already announced.
 - **When forcing stops early** (cap, pi's limit, unconfirmed, off; not with `notices off`): `Cache warming stopped: …, spent $…`.
-- **When pi's warmer stays silent** through the time its first refresh was due (see below): `pi's cache warmer went silent …` naming what the context holds. The status shows `at risk` from the run end on. After a miss that the silence explains, one line follows pi's own `Cache miss after …` notice.
+- **When pi's warmer stays silent** through the time its first refresh was due (see below): `pi's cache warmer went silent …` naming what the context holds. With no custom message, compaction or branch summary there, it names no cause. A subagent that starts after pi was asked and stopped warming is not reported. The status shows `at risk` from the run end on. After a miss that the silence explains, one line follows pi's own `Cache miss after …` notice.
 
 All of these use `ctx.ui.notify` and `setStatus`. A custom message would enter the LLM context and break the very cache this extension keeps.
 
@@ -69,7 +69,14 @@ pi's idle warmer stops without telling anyone ([earendil-works/pi#10956](https:/
 1. any loaded extension handles `turn_end` — pi-subagents always does, its watchdog registers one at load, feature on or off;
 2. the context holds a custom message, a compaction or a branch summary — pi-subagents puts a `subagent-notify` message into the context at the first wake-up, so this holds from the first wait on.
 
-pi rebuilds the context after every turn when a `turn_end` handler exists, the rebuilt custom messages are new objects, and pi's warmer compares message objects by identity. The comparison fails, the warmer stops, and it stops before the event this extension answers — so no answer can revive it. On such a release, idle warming while subagents wait works only for the first wait of a session. This extension detects that, names the cause, and tells you the fixes; it cannot restore warming.
+pi rebuilds the context after every turn when a `turn_end` handler exists, the rebuilt custom messages are new objects, and pi's warmer compares message objects by identity. The comparison fails, the warmer stops, and it stops before the event this extension answers — so no answer can revive it. On such a release, idle warming while subagents wait works only for the first wait of a session.
+
+Other extensions can meet both conditions without pi-subagents. Two from this repository do, checked on pi 1.8.0:
+
+- **pi-keeper** handles `turn_end` and, with its default settings, puts its mode message into the context at the first prompt. pi's idle warmer then stops from the first turn, so not even the first wait is warmed.
+- **pi-rulebook** handles `turn_end`, and its correction is a custom message. The warmer works until a rule's correction (or a compaction) is in the context, then stops.
+
+This extension detects that, names the cause, and tells you the fixes; it cannot restore warming.
 
 The fixes, in order:
 

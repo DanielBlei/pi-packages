@@ -5,7 +5,7 @@
 // and `/subagents-cache-warm-config`. Environment variables are one-off overrides and
 // win over the file.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { getAgentDir } from "@earendil-works/pi-coding-agent"
 import { PI_IDLE_LIMIT_MINUTES } from "./policy.ts"
@@ -51,15 +51,32 @@ export function configPath(agentDir: string = getAgentDir()): string {
 	return join(agentDir, CONFIG_FILE)
 }
 
+/** The file's settings object, or why it cannot be used. A missing file is neither. */
+function readStored(path: string): { value?: unknown; problem?: string } {
+	let text: string
+	try {
+		text = readFileSync(path, "utf8")
+	} catch (error) {
+		const { code } = error as NodeJS.ErrnoException
+		return code === "ENOENT" ? {} : { problem: `${path} cannot be read (${code})` }
+	}
+	let value: unknown
+	try {
+		value = JSON.parse(text)
+	} catch {
+		return { problem: `${path} is not valid JSON` }
+	}
+	return value && typeof value === "object" && !Array.isArray(value) ? { value } : { problem: `${path} is not a JSON object` }
+}
+
+/** Why the settings file is unusable, if it is: the defaults apply and it must not be saved over. */
+export function configProblem(agentDir: string = getAgentDir()): string | undefined {
+	return readStored(configPath(agentDir)).problem
+}
+
 /** Read the file, keeping only valid fields; a missing or broken file is the default. */
 export function loadConfig(agentDir: string = getAgentDir()): WarmConfig {
-	const path = configPath(agentDir)
-	if (!existsSync(path)) return { ...DEFAULT_CONFIG }
-	try {
-		return coerceConfig(JSON.parse(readFileSync(path, "utf8")))
-	} catch {
-		return { ...DEFAULT_CONFIG }
-	}
+	return coerceConfig(readStored(configPath(agentDir)).value)
 }
 
 /** Field-by-field validation: one bad value must not discard the rest. */
@@ -123,8 +140,10 @@ function envCap(value: string | undefined): number | undefined {
 	return value?.trim() ? storedCap(value.trim().toLowerCase()) : undefined
 }
 
-/** Merge a patch into the stored config and write it back atomically. */
+/** Merge a patch into the stored config and write it back atomically. Throws rather than replace a broken file. */
 export function saveConfig(patch: Partial<WarmConfig>, agentDir: string = getAgentDir()): WarmConfig {
+	const problem = configProblem(agentDir)
+	if (problem) throw new Error(`${problem}; fix or delete it first`)
 	const next = coerceConfig({ ...loadConfig(agentDir), ...patch })
 	const path = configPath(agentDir)
 	mkdirSync(dirname(path), { recursive: true })

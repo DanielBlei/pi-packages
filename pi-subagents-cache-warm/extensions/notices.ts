@@ -103,8 +103,11 @@ const DEAD_WARMER_FIXES = [
 
 /** Watchdog confirmation: pi's warmer stayed silent through the time its first refresh was due. */
 export function formatWarmerDead(entries: readonly ContextCustomEntry[], modelKey: string | undefined): string {
+	const silent = `pi-subagents-cache-warm: pi's cache warmer went silent on ${modelKey ?? "this model"}`
+	// Without custom entries pi#10956 cannot be the cause, so neither it nor its fixes are named.
+	if (entries.length === 0) return `${silent}: no further warming decision arrived.`
 	return [
-		`pi-subagents-cache-warm: pi's cache warmer went silent on ${modelKey ?? "this model"}: no warming decision since the last turn.`,
+		`${silent}: no warming decision since the last turn.`,
 		`The context holds ${customList(entries)} — likely pi#10956: any turn_end handler plus a custom message in context stops pi's warmer.`,
 		DEAD_WARMER_FIXES,
 	].join("\n")

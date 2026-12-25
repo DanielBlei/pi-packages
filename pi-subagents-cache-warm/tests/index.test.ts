@@ -3,7 +3,7 @@
 // wake-up turn.
 
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
@@ -491,6 +491,143 @@ test("a decision that answers after an errored turn does not revive forcing", as
 	await h.fire("message_end", { message: { role: "assistant", stopReason: "error", usage: { input: 0, cacheRead: 0, cacheWrite: 0 } } })
 	assert.equal(await pending, undefined, "its forcing belongs to the request that failed")
 	assert.equal(h.status, undefined, "and no status line comes back")
+})
+
+/** Past one 300s cache lifetime plus the watchdog's grace. */
+const PAST_WATCHDOG_MS = 331_000
+const NOTIFY_ENTRY = { type: "custom_message", id: "c1", customType: "subagent-notify" }
+
+async function forcedThenStreaming(t: any, entries: any[]): Promise<Harness> {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 })
+	const h = new Harness()
+	h.entries.push(...entries)
+	answerStatus(h.bus, () => [{ id: "r1", state: "running" }])
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	t.mock.timers.tick(270_000)
+	assert.deepEqual(await h.decision(), { action: "warm" })
+	h.warmEntry(20_150)
+	t.mock.timers.tick(200_000)
+	h.idle = false
+	await h.fire("turn_start")
+	return h
+}
+
+test("a turn that outlasts the watchdog of the last forced warm raises no false alarm", async (t) => {
+	const h = await forcedThenStreaming(t, [NOTIFY_ENTRY])
+	t.mock.timers.tick(140_000)
+	assert.equal(h.messages().filter((m) => /went silent|stopped warming/.test(m)).length, 0, h.messages().join("\n"))
+})
+
+test("the decision after a long turn arms the watchdog again, so a dead warmer is still reported", async (t) => {
+	const h = await forcedThenStreaming(t, [NOTIFY_ENTRY])
+	t.mock.timers.tick(140_000)
+	await h.fire("message_end", { message: { role: "assistant", usage: { input: 300, cacheRead: 20_200, cacheWrite: 300 } } })
+	h.idle = true
+	assert.deepEqual(await h.decision(), { action: "warm" })
+	t.mock.timers.tick(PAST_WATCHDOG_MS)
+	assert.ok(h.messages().some((m) => /went silent[\s\S]*likely pi#10956/.test(m)), h.messages().join("\n"))
+})
+
+test("a dead warmer with no custom message in context is reported without naming pi#10956", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 })
+	const h = new Harness()
+	answerStatus(h.bus, () => [{ id: "r1", state: "running" }])
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	assert.deepEqual(await h.decision(), { action: "warm" })
+	t.mock.timers.tick(PAST_WATCHDOG_MS)
+	const dead = h.messages().find((m) => /went silent/.test(m))
+	assert.ok(dead, h.messages().join("\n"))
+	assert.doesNotMatch(dead, /10956|PI_CACHE_RETENTION|The context holds/)
+})
+
+/** A turn, then the run ends with no subagent: the warmer watch has nothing to guard yet. */
+async function settledWithoutSubagents(t: any): Promise<Harness> {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 })
+	const h = new Harness()
+	h.entries.push(NOTIFY_ENTRY)
+	answerStatus(h.bus, () => [])
+	await h.fire("session_start")
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	await h.fire("agent_end")
+	return h
+}
+
+function startLater(t: any, h: Harness): string[] {
+	t.mock.timers.tick(600_000)
+	h.bus.emit("subagent:async-started", { id: "r1", sessionId: "s1" })
+	t.mock.timers.tick(1)
+	return h.messages().filter((m) => /went silent/.test(m))
+}
+
+test("a subagent that starts after pi stopped warming is not a dead warmer", async (t) => {
+	const h = await settledWithoutSubagents(t)
+	t.mock.timers.tick(270_000)
+	assert.equal(await h.decision(), undefined)
+	assert.deepEqual(startLater(t, h), [])
+})
+
+test("a subagent that starts after a turn pi never asked about still reports the silent warmer", async (t) => {
+	const h = await settledWithoutSubagents(t)
+	assert.equal(startLater(t, h).length, 1, h.messages().join("\n"))
+})
+
+test("an idle decision before the last turn says nothing about the warmer after it", async (t) => {
+	const h = await settledWithoutSubagents(t)
+	t.mock.timers.tick(270_000)
+	await h.decision()
+	await h.realTurn({ input: 300, cacheRead: 20_200, cacheWrite: 300 })
+	assert.equal(startLater(t, h).length, 1, h.messages().join("\n"))
+})
+
+test("a decision while the turn still streams does not prove the warmer survived it", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 })
+	const h = new Harness()
+	h.entries.push(NOTIFY_ENTRY)
+	answerStatus(h.bus, () => [{ id: "r1", state: "running" }])
+	await h.fire("session_start")
+	h.idle = false
+	await h.fire("turn_start")
+	t.mock.timers.tick(270_000)
+	assert.equal(await h.decision(), undefined)
+	h.idle = true
+	h.bus.emit("subagent:async-started", { id: "r1", sessionId: "s1" })
+	await h.fire("agent_end")
+	t.mock.timers.tick(PAST_WATCHDOG_MS)
+	assert.equal(h.messages().filter((m) => /went silent/.test(m)).length, 1, h.messages().join("\n"))
+})
+
+const SETTINGS = () => join(agentDir, "pi-subagents-cache-warm.json")
+
+test("a broken settings file is warned about once and never overwritten", async () => {
+	const h = new Harness()
+	const broken = '{ "mode": "off", }'
+	writeFileSync(SETTINGS(), broken)
+	await h.fire("session_start")
+	const warnings = h.notices.filter((n) => n.type === "warning").map((n) => n.message)
+	assert.equal(warnings.length, 1, h.messages().join("\n"))
+	assert.match(warnings[0], /pi-subagents-cache-warm\.json is not valid JSON.*defaults \(mode subagents\)/)
+
+	await h.commands.get("subagents-cache-warm")!.handler("notices off", h.ctx)
+	assert.match(h.messages().at(-1) ?? "", /^Could not save .*is not valid JSON; fix or delete it/)
+	assert.equal(readFileSync(SETTINGS(), "utf8"), broken)
+	await h.realTurn({ input: 200, cacheRead: 0, cacheWrite: 20_000 })
+	assert.equal(h.messages().filter((m) => /is not valid JSON/.test(m)).length, 2, "the warning and the refused save")
+
+	// Fixed by hand: saving works again in the same session.
+	writeFileSync(SETTINGS(), '{ "mode": "off" }')
+	await h.commands.get("subagents-cache-warm")!.handler("notices off", h.ctx)
+	assert.equal(JSON.parse(readFileSync(SETTINGS(), "utf8")).notices, "off")
+})
+
+test("a missing or valid settings file starts without a warning", async () => {
+	for (const content of [undefined, "{}", '{ "mode": "off" }']) {
+		const h = new Harness()
+		if (content !== undefined) writeFileSync(SETTINGS(), content)
+		await h.fire("session_start")
+		assert.deepEqual(h.notices, [], String(content))
+	}
 })
 
 test("parseArgs", () => {

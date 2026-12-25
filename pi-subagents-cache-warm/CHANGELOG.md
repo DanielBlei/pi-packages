@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A long response no longer triggers a false "warming stopped" and "cache warmer
+  went silent" warning; pi#10956 and its fixes are named only when the context
+  holds a custom message, compaction or branch summary.
+- A subagent that starts after pi already decided not to warm is no longer
+  reported as a silent warmer.
+- A broken settings file is warned about at session start and is no longer
+  overwritten: saving is refused until it is fixed or deleted. The defaults
+  apply meanwhile, as before.
+
+### Documentation
+
+- pi-keeper and pi-rulebook can trigger pi#10956 without pi-subagents.
+
 ## 0.1.1 - 2026-12-01
 
 ### Added
