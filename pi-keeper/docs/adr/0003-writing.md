@@ -1,6 +1,6 @@
 # 0003. Writing
 
-- **Status:** accepted, 0.2.0
+- **Status:** accepted, 0.2.0; amended 0.3.1
 - **Rules:** WRITE-1 to WRITE-3, TEMP-1, TEMP-2, OUT-1, PROT-1 ([0001](0001-ground-rules.md))
 
 ## Decision and why
@@ -20,6 +20,11 @@
   and writing to one by name is rare.
 - **Protected paths.** Hooks, `.git/config`, `.pi/` and shell rc files change how
   later commands behave, so they ask even inside a handed-over folder.
+- **Wiping a repository** takes `.git` with it, history and hooks included, so
+  `find . -delete` and `find . -exec rm … +` ask. Only when nothing narrows the
+  find (`-type f`, `-mindepth`, `-depth`, `-xdev`, `-mount` and `-print` do not)
+  and a start path holds a `.git` or lies above the project. `find build -delete`
+  and `find . -name '*.pyc' -delete` run.
 - **Plan mode** writes only the plan file and scratch: it is research.
 - **Links.** A path is not judged by its text alone when the kernel would go
   elsewhere: a `..` that cancels a symlink, a dangling link, or a write through a

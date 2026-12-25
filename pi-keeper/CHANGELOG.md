@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- A token that is only captured (`T=$(gh auth token)`), sent in a `curl` or `wget` header, or piped into a `… login --password-stdin` no longer asks. It still asks when the line also shows, traces or writes it.
+- Reading a secret store now asks: `oc extract secret/… --to=-`, `declare -p` of a secret-named variable, `aws secretsmanager get-secret-value`, `aws ssm get-parameter --with-decryption`, `az account get-access-token`, `az keyvault secret show`, `vault kv get`/`read`, `pass show`, `op read`/`item get`, `secret-tool lookup`/`search` and `gpg --export-secret-keys`.
+- `find . -delete` and `find . -exec rm …` from a repository root, which would take `.git` with it, now ask. A narrowed find (`-name`, `-type d`, `-maxdepth`, …) still runs.
+- A literal argv in python's `os.exec*`, `os.spawn*` and `pty.spawn` is now judged as that command.
 - Dangerous git commands are now seen behind git's global options (`git --work-tree . push`, `--git-dir`, `--namespace`, `--config-env`, `--attr-source`).
 - `git checkout -f`, `git switch -f` and `--discard-changes`, `git restore ./` and `git branch --delete --force` now ask, like their other spellings.
 - `git commit -n`, and a `git -c` or `--config-env` that sets `core.hooksPath` or a program to run, now ask.

@@ -22,7 +22,7 @@ import {
 import { DOTDOT, climbsThroughLink, feedScripts, joinContinuations, looseUnits, substitutionScripts, tokenize } from "./tokenizer.ts";
 import { ASSIGNMENT, extractStdinFeeds, shellScript, stripPrefixes } from "./prefix.ts";
 import { rtkInnerUnits, runnerInner, scanUnits, shellWord, type PathContext } from "./scan.ts";
-import { findRoots, lexLine } from "./lexer.ts";
+import { FIND_EXEC, findRoots, lexLine } from "./lexer.ts";
 import { expandOldTar } from "./option-targets.ts";
 import { inGrantedRepo, projectFiles } from "./git-repos.ts";
 
@@ -767,6 +767,39 @@ export function isDangerousFindDelete(args: string[], projectCwd: string, cwd: s
 		const resolved = resolvePath(p, cwd ?? "/");
 		return isCriticalPath(resolved) || !isInside(resolved, resolve(projectCwd));
 	});
+}
+
+/** `find` words that leave every file in place to be deleted; `-mindepth` also takes a number. */
+const FIND_UNNARROWING = new Set(["-depth", "-xdev", "-mount", "-print", "-delete"]);
+
+/**
+ * `find . -delete` or `-exec rm` with nothing that narrows it, from a repository root or above the project:
+ * it takes `.git` with it (ADR 0003). Any other test or action means it is not known to.
+ */
+export function wipesRepository(args: string[], projectCwd: string, cwd: string | undefined): boolean {
+	let k = 0;
+	while (/^-([HLP]|D|O\d*)$/.test(args[k] ?? "")) k += args[k] === "-D" ? 2 : 1;
+	while (k < args.length && !/^[-(!]/.test(args[k] ?? "")) k++;
+	let removes = false;
+	for (; k < args.length; k++) {
+		const word = args[k] ?? "";
+		if (word === "-delete") removes = true;
+		else if (FIND_EXEC.has(word) && basename(args[k + 1] ?? "") === "rm") {
+			removes = true;
+			while (k < args.length && args[k] !== ";" && args[k] !== "+") k++;
+		} else if (word === "-mindepth" || (word === "-type" && args[k + 1] === "f")) k++;
+		else if (!FIND_UNNARROWING.has(word)) return false;
+	}
+	const project = resolve(projectCwd);
+	return (
+		removes &&
+		findRoots(args).some((root) => {
+			if (cwd === undefined && !/^[/~]/.test(root)) return false;
+			const resolved = resolvePath(root, cwd ?? "/");
+			// a worktree's `.git` is a file
+			return existsSync(resolve(resolved, ".git")) || (resolved !== project && isInside(project, resolved));
+		})
+	);
 }
 
 /** Word that names a path, for protected-path detection in bash. */

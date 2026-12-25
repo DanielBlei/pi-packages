@@ -294,6 +294,26 @@ class Scan:
         if line is not None:
             self.emit(line)
 
+    # a literal argv of os.exec*, os.spawn* and pty.spawn is judged as that command
+    def launch(self, name, node):
+        if name == "pty.spawn":
+            argv = self.arg(node, 0, "argv")
+            if isinstance(argv, (ast.List, ast.Tuple)):
+                return self.command(argv)
+            program = None if argv is None else self.literal(argv)
+            return self.run(None if program is None else argument(program))
+        kind = name[len("os.exec"):] if name.startswith("os.exec") else name[len("os.spawn"):]
+        args = node.args[1 if name.startswith("os.spawn") else 0:]
+        if len(args) < 2:
+            return
+        if kind.startswith("l"):
+            rest = args[2:-1] if kind.endswith("e") else args[2:]
+        elif isinstance(args[1], (ast.List, ast.Tuple)):
+            rest = args[1].elts[1:]
+        else:
+            return
+        self.command(ast.List(elts=[args[0], *rest]))
+
     def command(self, node):
         if node is None:
             return self.run(None)
@@ -371,6 +391,8 @@ class Scan:
             self.moves.append(self.path(first) or UNKNOWN)
         elif name == "os.fchdir":
             self.moves.append(UNKNOWN)
+        elif name is not None and (name == "pty.spawn" or name.startswith("os.exec") or name.startswith("os.spawn")):
+            self.launch(name, node)
         elif name is not None and (name.startswith("os.exec") or name.startswith("os.spawn") or name.startswith("os.posix_spawn") or name in ("pty.spawn", "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell")):
             self.run(None)
         elif name in ("eval", "exec", "compile", "builtins.eval", "builtins.exec"):

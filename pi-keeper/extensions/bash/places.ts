@@ -23,6 +23,7 @@ import { fileWriterTargets } from "./option-targets.ts";
 import {
 	DIR_CHANGERS,
 	isDangerousFindDelete,
+	wipesRepository,
 	isDangerousRm,
 	isDirectory,
 	isInTempDir,
@@ -77,6 +78,7 @@ export function isDangerousUnit(unit: string[], ctx: PathContext, cwd: string | 
 		if (targets.length > 0 && targets.every((target) => ownTempWord(target, ctx, cwd) || inRunDir(target, ctx, cwd ?? null))) return false;
 		return isDangerousRm(args, ctx.cwd, cwd, ctx.scratchDir);
 	}
+	if (root === "find" && wipesRepository(args, ctx.cwd, cwd)) return true;
 	if (root === "find" && args.includes("-delete")) return isDangerousFindDelete(args, ctx.cwd, cwd);
 	if (isCatalogued(root, args)) return true;
 	// rtk proxies the command after it (`rtk kubectl apply`, `rtk git push`)

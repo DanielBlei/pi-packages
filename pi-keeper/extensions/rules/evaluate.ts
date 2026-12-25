@@ -3,6 +3,7 @@ import { resolvePath, scratchOf } from "../bash/paths.ts";
 import { hasSubstitution } from "../bash/tokenizer.ts";
 import { commandUnits, type PathContext } from "../bash/scan.ts";
 import { unitsWithDirs } from "../bash/walk.ts";
+import { hideCaptured } from "../bash/secrets.ts";
 import { isCoveredByPrefixes } from "../bash/prefix-grants.ts";
 import { isDangerousCommand, provenRead } from "../bash/write-judge.ts";
 import { ANY_TOOL } from "../modes/tool-names.ts";
@@ -167,6 +168,8 @@ export function effectLines(command: string, ctx: EvalContext, expanded?: string
 interface Seam {
 	/** The call with `P` as its command; undefined when the tool is not bash or `P` is the command itself. */
 	expanded(): ToolCall | undefined;
+	/** The expansion the secret check reads: captured credential printers are taken out before the line is expanded. */
+	secretExpanded(): ToolCall | undefined;
 	/** `P` changed the command, no allow of the rule list holds as typed, and one holds on `P`. */
 	viaP(): boolean;
 	/** The call the hazard checks read besides the typed one: expanded with redirects kept; undefined when unchanged. */
@@ -219,6 +222,15 @@ function makeSeam(call: ToolCall, ctx: EvalContext, rules: readonly Rule[], ever
 			}
 			return expanded;
 		},
+		secretExpanded() {
+			if (call.toolName !== "bash") return undefined;
+			// expansion turns `x=$(gh auth token)` back into a bare printer
+			const typed = commandOf(call.input);
+			const shown = hideCaptured(typed, ctx);
+			if (shown === typed) return seam.hazard()?.call;
+			const program = programOf(shown, ctx, true);
+			return program.changed ? { toolName: call.toolName, input: { ...(call.input as object), command: program.text } } : undefined;
+		},
 		viaP() {
 			if (via !== undefined) return via;
 			via = false;
@@ -258,11 +270,12 @@ function matches(matcher: Matcher, call: ToolCall, ctx: EvalContext, seam: Seam)
 			const reads = matcher === "dangerousBash" ? seam.expanded() : undefined;
 			if (reads !== undefined && provenRead(commandOf(reads.input), ctx)) return isDangerousCommand(commandOf(call.input), ctx, true);
 			if (body(matcher, call, ctx)) return true;
+			const expansion = matcher === "secretBash" ? seam.secretExpanded() : p?.call;
 			// secrets and project denies hold in every mode; the rest where the expansion is what would be allowed
 			return (
-				p !== undefined &&
+				expansion !== undefined &&
 				(seam.everywhere || SECRET_SCANNERS.has(matcher) || matcher === "projectDeny" || seam.viaP()) &&
-				body(matcher, p.call, ctx)
+				body(matcher, expansion, ctx)
 			);
 		}
 		case "verbatim":

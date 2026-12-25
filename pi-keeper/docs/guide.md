@@ -235,7 +235,14 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   a file tool it reads, say, *Yes, and allow write on this file this session* and
   covers every later call of that tool on that file, whatever the content. A secret named by a flag
   (`-o jsonpath-file=.env`) counts as reading it, and printing a token or an
-  OAuth object counts too. A token sent in a request header does not ask.
+  OAuth object counts too, and so does reading a secret store (`vault kv get`,
+  `pass show`, `op read`, cloud secret values, `gpg --export-secret-keys`,
+  `declare -p` of a secret-named variable); listing names does not. A token sent
+  in a request header does not ask.
+- **Captured is not printed.** `T=$(gh auth token)`, a header of `curl` or `wget`,
+  and `… | docker login --password-stdin` run. The line still asks when it also
+  shows, traces or writes the value (`echo $T`, `| tee`, `> file`, `set -x`,
+  `curl -v`), or holds a heredoc or a subshell, which this does not read.
 - **Secrets:** `.env`, private keys, credential stores (`~/.ssh`, `~/.aws`,
   `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials`, container and agent-tool
   login files, ...). Not caught: another tool call running at the same moment
@@ -280,6 +287,10 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   - `npx`, `pnpm dlx` and the like are judged as the command they launch, and
     `npm publish --dry-run` runs.
   - For a command of your own, add a project `ask` rule.
+- **Wiping a repository** asks: `find . -delete` or `-exec rm` from a folder
+  that holds `.git`, or above the project, with nothing but `-type f`,
+  `-mindepth`, `-depth`, `-xdev`, `-mount` or `-print`. `find build -delete` and
+  `find . -name '*.pyc' -delete` run.
 - **Removals** (`rm`, `git rm`, ...) are never remembered. Commands that run
   other programs (sed's `e`, `tar --to-command`, `git -c`, `find -exec`, ...) are
   never covered by a rule.
@@ -906,7 +917,8 @@ and subagent report folders are writable too.
 **Inline code.** For `python3 -c`, `node -e`, `perl`, `ruby` and `deno`
 one-liners, pi-keeper reads the script (it never runs it) and gives what it
 visibly does the same answer as the shell command: a write or delete outside, a
-dangerous command, a secret or outside read, an environment dump. Extracting a
+dangerous command, a secret or outside read, an environment dump. A literal
+argv given to `os.exec*`, `os.spawn*` or `pty.spawn` is judged as that command. Extracting a
 zip or tar archive in python counts as a write to the target directory (the
 member names are not seen). After `os.chdir` to a computed path, a secret file
 name still asks. After a `cd` it cannot follow (`cd "$X"`), a delete or move

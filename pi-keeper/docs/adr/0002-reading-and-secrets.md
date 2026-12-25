@@ -1,6 +1,6 @@
 # 0002. Reading and secrets
 
-- **Status:** accepted, 0.2.0
+- **Status:** accepted, 0.2.0; amended 0.3.1
 - **Rules:** READ-1, READ-2, SEC-1, PATH-1 ([0001](0001-ground-rules.md))
 
 ## Decision and why
@@ -16,6 +16,13 @@
 - `git grep` reads only tracked files, so it runs. With `--untracked` or
   `--no-index` it is a recursive search, less what it skips through `.gitignore`.
 - Printing a credential is the same harm as reading the file that holds it.
+  Secret stores count (`vault kv get`, `pass show`, `op read`, cloud secret
+  values, `gpg --export-secret-keys`); listing names and metadata does not.
+- **Captured is not printed.** `T=$(gh auth token)`, a request header, and a pipe
+  into `… login --password-stdin` keep the token out of the model's context, so
+  they run. The exemption is narrow and only covers what is read with certainty:
+  any other use of the variable in the line (`echo`, `| cat`, a file, `set -x`,
+  a verbose `curl`), a heredoc or a subshell keeps the ask.
 - A session "yes" for a secret covers that same file, or that command in that
   directory, only. In another mode it lifts the secret warning alone: an answer
   given in default does not let plan mode run what it would otherwise refuse.

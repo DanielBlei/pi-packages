@@ -1,6 +1,7 @@
 import { gitGlobals } from "./git-globals.ts";
 import { homedir } from "node:os";
 import { basename } from "node:path";
+import { withoutCaptured } from "./captured.ts";
 import { SHELLS } from "../modes/command-names.ts";
 import { expandHome, type SecretContext } from "./paths.ts";
 import { PIPE_TO_SHELL, isShellRead, restOfLine } from "./tokenizer.ts";
@@ -20,6 +21,7 @@ export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 	const wideGlobs = widensGlobs(command);
 	// a quoted or escaped member (`.en[v\]]`) is lost when quotes are removed, so such a bracket may match anything
 	const units = scanUnits(command);
+	const shown = hideCaptured(command, ctx);
 	const oddBracket =
 		hidesBracketMember(command) ||
 		units.some(([root = "", ...args]) => (root === "eval" || SHELLS.has(basename(root))) && args.some((a) => hidesBracketMember(a)));
@@ -56,10 +58,15 @@ export function isSecretCommand(command: string, ctx?: SecretContext): boolean {
 				});
 			});
 		}) ||
-		printsSecretVariable(command) ||
+		printsSecretVariable(shown) ||
 		dumpsEnvironment(command) ||
-		printsCredentials(command, ctx)
+		printsCredentials(shown, ctx)
 	);
+}
+
+/** `command` as far as it can print a credential: captured printers taken out (see captured.ts). */
+export function hideCaptured(command: string, ctx?: SecretContext): string {
+	return withoutCaptured(command, (script) => printsCredentials(script, ctx));
 }
 
 /**
@@ -197,6 +204,9 @@ function dumpsEnvironment(command: string): boolean {
 		// `env` with no command after its options and NAME=value words prints the environment
 		if (name === "env") return args.every((a) => a.startsWith("-") || ASSIGNMENT.test(a));
 		if (name === "printenv") return args.every((a) => a.startsWith("-")) || args.some((a) => !a.startsWith("-") && isSecretPrintName(a));
+		// `declare -p NAME` shows the value, like `echo $NAME`
+		if (/^(declare|typeset|export|readonly|local)$/.test(name) && args.some((a) => /^-[a-zA-Z]*p/.test(a)))
+			if (args.some((a) => !a.startsWith("-") && !a.includes("=") && isSecretPrintName(a))) return true;
 		// bare set, export -p / export, declare and typeset with -p or -x (no name): the variables and their values
 		if (name === "set") return args.length === 0;
 		if (name === "export") return args.every((a) => a === "-p");
@@ -218,6 +228,7 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 		const words = args.filter((a) => !a.startsWith("-"));
 		const has = (...flags: string[]): boolean => args.some((a) => flags.includes(a.split("=")[0] ?? a));
 		const pair = (first: string, second: string): boolean => words.some((word, k) => word === first && words[k + 1] === second);
+		if (printsStoredSecret(name, args)) return true;
 		if (name === "gh") return pair("auth", "token") || (pair("auth", "status") && has("--show-token", "-t"));
 		if (name === "oc" && words.includes("whoami") && has("-t", "--show-token")) return true;
 		if (name === "oc" || name === "kubectl") {
@@ -237,6 +248,8 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 					/^(-o|--output=?)?(yaml|json|jsonpath|go-template|template)/.test(a.replace(/^-o=?/, "")) &&
 					(a.startsWith("-") || args[k - 1] === "-o" || args[k - 1] === "--output"),
 			);
+			const toOutput = args.some((a, k) => a === "--to=-" || (a === "--to" && args[k + 1] === "-"));
+			if (words.includes("extract") && secrets && toOutput) return true;
 			return words.includes("get") && secrets && printsValues;
 		}
 		if (name === "gcloud")
@@ -247,6 +260,9 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 			);
 		if (name === "aws") {
 			if (pair("configure", "export-credentials") || pair("sts", "get-session-token")) return true;
+			if (pair("secretsmanager", "get-secret-value") || pair("secretsmanager", "batch-get-secret-value")) return true;
+			if (has("--with-decryption") && ["get-parameter", "get-parameters", "get-parameters-by-path"].some((verb) => pair("ssm", verb)))
+				return true;
 			return pair("configure", "get") && words.some((word) => /secret|token/i.test(word));
 		}
 		if (name === "git") return pair("credential", "fill");
@@ -262,6 +278,29 @@ function printsCredentials(command: string, ctx?: SecretContext): boolean {
 			);
 		return false;
 	});
+}
+
+/** `pass` subcommands that show no secret; any other first word is an entry to show. */
+const PASS_QUIET = new Set(
+	"ls list find search insert add edit generate rm remove delete mv rename cp copy git init help version".split(" "),
+);
+const OP_VALUE_FLAGS = new Set(["--account", "--config", "--format", "--session", "--encoding"]);
+
+/** Secret stores and key exports, matched by the tool's verb: listings and metadata run. */
+function printsStoredSecret(name: string, args: readonly string[]): boolean {
+	const words = args.filter((a, k) => !a.startsWith("-") && !(name === "op" && OP_VALUE_FLAGS.has(args[k - 1] ?? "")));
+	const [verb = "", second = ""] = words;
+	const follows = (...path: string[]): boolean => words.some((_, at) => path.every((word, k) => words[at + k] === word));
+	if (name === "az") return follows("account", "get-access-token") || follows("keyvault", "secret", "show");
+	if (name === "vault") return verb === "read" || (verb === "kv" && (second === "get" || second === "read"));
+	if (name === "pass") {
+		// `-c` puts it on the clipboard, not on the output
+		if (verb === "" || args.some((a) => /^(-[a-zA-Z]*c|--clip)/.test(a))) return false;
+		return !PASS_QUIET.has(verb);
+	}
+	if (name === "op") return verb === "read" || (verb === "item" && second === "get");
+	if (name === "secret-tool") return verb === "lookup" || verb === "search";
+	return (name === "gpg" || name === "gpg2") && args.some((a) => a === "--export-secret-keys" || a === "--export-secret-subkeys");
 }
 
 /** A quoted path in a one-liner that is a secret file. */

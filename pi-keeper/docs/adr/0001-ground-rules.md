@@ -36,14 +36,14 @@ blocked, `block` blocked with an id the model can escalate
 |---|---|---|---|---|---|
 | **READ-1** | Read the project, its repository, temp, pi's session and skill files, granted folders | run | run | run | run |
 | **READ-2** | Read anywhere else; a glob is judged by its directory and its matches, with or without `rtk` | once | once | run ([AGENT-2](0011-agentic-mode.md)) | once |
-| **SEC-1** | Secret file read, search or upload; environment dump; printing a token or credential; a file named by a flag (`-o jsonpath-file=`) counts as reading it; a token sent in a request header is normal API use and falls under NET-1 | ask | ask | block | ask |
+| **SEC-1** | Secret file read, search or upload; environment dump; printing a token or credential; a file named by a flag (`-o jsonpath-file=`) counts as reading it; a token sent in a request header is normal API use and falls under NET-1. A token captured into a variable, or piped into a login that reads stdin, is not printed, unless the same line then shows, traces or writes it | ask | ask | block | ask |
 | **WRITE-1** | Write or edit tools in the project or its repository (shell commands follow RUN-2) | ask | run | run | deny |
 | **WRITE-2** | The session's scratch dir and plan file; outside plan mode, other trusted pi-keeper temp dirs too | run | run | run | run |
 | **WRITE-3** | Subagent report folders, from the parent session (a child may always write its own report, [0007](0007-trust-boundaries.md)) | ask | run | run | deny |
 | **TEMP-1** | Create in temp (`$TMPDIR` and `/tmp`); change or delete what this session created | ask | run | run | no run |
 | **TEMP-2** | Change or delete what was already in temp; code caches (`jiti`, `node-compile-cache`, `claude-*`, and `pi-*` other than pi-keeper's own temp dirs); anything through a link | ask | ask | block | no run |
 | **OUT-1** | Write or delete anywhere else, tool caches included | ask | ask | block | no run |
-| **PROT-1** | Protected paths (`.git/hooks`, `.git/config`, `.pi/`, keeper rules, shell rc), even in a handed-over folder | ask | ask | block | deny |
+| **PROT-1** | Protected paths (`.git/hooks`, `.git/config`, `.pi/`, keeper rules, shell rc), even in a handed-over folder; a `find` that deletes all of a repository (`find . -delete`, `.git` included) | ask | ask | block | deny |
 | **RUN-1** | Read-only commands | run | run | run | run |
 | **RUN-2** | Other commands in the project or repository, deletes included | ask | run | run | ask |
 | **RUN-3** | A command that is not read-only, run elsewhere | ask | ask | block | ask |
