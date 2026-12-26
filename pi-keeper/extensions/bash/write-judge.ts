@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { SHELLS } from "../modes/command-names.ts";
-import { DANGEROUS_RAW_PATTERNS } from "../modes/dangerous.ts";
+import { DANGEROUS_RAW_PATTERNS, DOWNLOAD_SUBSTITUTION } from "../modes/dangerous.ts";
+import { onlyHoldsDownloads } from "./held-downloads.ts";
 import { WRITE_INDICATORS } from "../modes/protected-paths.ts";
 import {
 	MAX_COMMAND_LENGTH,
@@ -62,6 +63,7 @@ export function isDangerousCommand(command: string, ctx: PathContext, readsOnly 
 	if (feedScripts(feeds).some((script) => isDangerousCommand(script, ctx))) return true;
 	const joined = joinContinuations(text);
 	if (DANGEROUS_RAW_PATTERNS.some((pattern) => pattern.test(text) || pattern.test(joined))) return true;
+	if ((DOWNLOAD_SUBSTITUTION.test(text) || DOWNLOAD_SUBSTITUTION.test(joined)) && !onlyHoldsDownloads(command)) return true;
 	for (const { unit, runs } of walkUnits(command, ctx.cwd)) {
 		if (!DIR_CHANGERS.has(basename(unit[0] ?? "")) && runs.some((cwd) => isDangerousUnit(unit, ctx, cwd))) return true;
 	}

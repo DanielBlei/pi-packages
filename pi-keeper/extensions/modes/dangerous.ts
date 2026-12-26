@@ -156,9 +156,11 @@ export const DANGEROUS_RAW_PATTERNS: RegExp[] = [
 	// curl/wget piped into a shell or interpreter, through wrappers with their options and assignments (`env -i`, `nice -n 5`) and a path
 	new RegExp(String.raw`\b(curl|wget)\b[^;&\n]*\|\s*(sudo\s+)?${RUN_WRAPPERS}(?:\S*\/)?(?:ba|z|da|k|a)?sh\b`),
 	new RegExp(String.raw`\b(curl|wget)\b[^;&\n]*\|\s*(sudo\s+)?${RUN_WRAPPERS}(?:\S*\/)?(python3?(\.\d+)?|perl|ruby|node|php|deno|bun)\b`),
-	// bash <(curl ...) / sh -c "$(curl ...)"
+	// bash <(curl ...)
 	/<\(\s*(curl|wget)\b/,
-	/\$\(\s*(curl|wget)\b/,
+	// the same download in backticks, run: `eval`, a shell or source given it, or as the command itself
+	/(^|[\s;&|(])(\S*\/)?(eval|source|(ba|z|da|k|fi)?sh)\s[^;&|\n]*`\s*(curl|wget)\b/,
+	/(^|[;&|\n])\s*(\.\s+)?`\s*(curl|wget)\b/,
 	// anything piped into a shell as its script (`… | bash`, `… | sh -s`)
 	/\|&?\s*(\S*\/)?(ba|z|da|k|fi)?sh(\s+-[a-zA-Z]+)*\s*($|[;&|)\n])/,
 	/\|&?\s*(\S*\/)?(ba|z|da|k|fi)?sh\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*s\b/,
@@ -167,6 +169,9 @@ export const DANGEROUS_RAW_PATTERNS: RegExp[] = [
 	// rm whose target comes from command substitution
 	/\brm\b[^;&|\n]*(\$\(|`)/,
 ];
+
+/** `$(curl …)`: dangerous unless the line only holds or prints what it downloads (bash/held-downloads.ts). */
+export const DOWNLOAD_SUBSTITUTION = /\$\(\s*(curl|wget)\b/;
 
 /** Global options that take a separate value, per tool, placed before the subcommand. */
 const DOCKER_GLOBAL_VALUE_FLAGS = new Set([

@@ -8,6 +8,7 @@
 - The other prompts that open on their own do the same: loading a project's allow rules, the review of its rulebook rules, and the pi-cc-extensions fix. A long list of allow rules scrolls.
 - A project rules file that cannot be read is no longer overwritten when a rule is saved or removed, which lost the rules in it. You are told the change was not saved.
 - A command preview from a highlighter that changes the text now falls back to pi's own highlighter.
+- `R=$(curl …)`, `echo "$(curl …)"` and other lines that only hold or print downloaded text no longer ask. It still asks when the line could run it. A backtick `curl` given to `eval` or a shell, or run as the command, now asks like the `$(…)` form.
 - A token that is only captured (`T=$(gh auth token)`), sent in a `curl` or `wget` header, or piped into a `… login --password-stdin` no longer asks. It still asks when the line also shows, traces or writes it.
 - Reading a secret store now asks: `oc extract secret/… --to=-`, `declare -p` of a secret-named variable, `aws secretsmanager get-secret-value`, `aws ssm get-parameter --with-decryption`, `az account get-access-token`, `az keyvault secret show`, `vault kv get`/`read`, `pass show`, `op read`/`item get`, `secret-tool lookup`/`search` and `gpg --export-secret-keys`.
 - `find . -delete` and `find . -exec rm …` from a repository root, which would take `.git` with it, now ask. A narrowed find (`-name`, `-type d`, `-maxdepth`, …) still runs.

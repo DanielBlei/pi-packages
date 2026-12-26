@@ -23,7 +23,7 @@ const PRINTERS = new Set(["echo", "printf"]);
 const TEXT_READERS = new Set(["head", "tail", "wc", "sort", "uniq", "grep", "cut", "tr", "cat", "jq", "column", "nl", "rev", "fold"]);
 const TOPLEVEL = /^git rev-parse --show-toplevel(?: 2>\s*\/dev\/null)?$/;
 
-interface Span {
+export interface Span {
 	start: number;
 	end: number;
 	/** The commands inside, or the expression of `$((…))`. */
@@ -31,8 +31,11 @@ interface Span {
 	arithmetic: boolean;
 }
 
-/** The top-level substitutions of `text`; undefined when its quoting is not read with confidence. */
-function spansOf(text: string): Span[] | undefined {
+/**
+ * The top-level substitutions of `text`; undefined when its quoting is not read with confidence, and at a
+ * comment unless `comments` says to read past it.
+ */
+export function spansOf(text: string, comments = false): Span[] | undefined {
 	const spans: Span[] = [];
 	let quoted = false;
 	for (let i = 0; i < text.length; i++) {
@@ -42,8 +45,10 @@ function spansOf(text: string): Span[] | undefined {
 		else if (ch === "'" && !quoted) {
 			i = text.indexOf("'", i + 1);
 			if (i === -1) return undefined;
-		} else if (ch === "#" && !quoted && /^[\s;&|(]?$/.test(text[i - 1] ?? "")) return undefined;
-		else if (ch === "`") {
+		} else if (ch === "#" && !quoted && /^[\s;&|(]?$/.test(text[i - 1] ?? "")) {
+			if (!comments) return undefined;
+			while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+		} else if (ch === "`") {
 			const end = text.indexOf("`", i + 1);
 			const body = text.slice(i + 1, end);
 			// in backticks a backslash, and inside quotes a quote, mean something else than they do outside

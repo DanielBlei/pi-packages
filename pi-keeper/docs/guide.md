@@ -288,6 +288,13 @@ shell, an interpreter, `tee`, `tar` or any other command asks. So do
   - A dry run runs (`npm`, `cargo`, `uv` and `gradle publish`, `wrangler
     deploy`), and so does `kubectl set … --list` or `--local`.
   - For a command of your own, add a project `ask` rule.
+- **Downloaded text** may be held: `R=$(curl …)`, `echo "$(curl …)"`, `[ "$(curl
+  …)" = ok ]` and `V=$(curl …); curl -LO https://…/$V.tgz` run. It asks when the
+  line could run the text: it has a shell, an interpreter, `eval`, `source`,
+  `xargs`, `env`, `make` or the like, runs a command named by a variable or a
+  path, sets `PATH` or `LD_PRELOAD` from it, passes `$(curl …)` straight to
+  another command (`kill $(curl …)`), or holds a heredoc or a subshell. `curl …
+  | sh` and `<(curl …)` always ask.
 - **Wiping a repository** asks: `find . -delete` or `-exec rm` from a folder
   that holds `.git`, or above the project, with nothing but `-type f`,
   `-mindepth`, `-depth`, `-xdev`, `-mount` or `-print`. `find build -delete` and
@@ -494,6 +501,11 @@ Arrows, PgUp/PgDn, Home/End, Esc and the mode shortcut don't delay it; j and k
 move but count as typing. Control
 characters in the previewed content are shown as symbols.
 
+The other prompts that open on their own guard Enter the same way: the allow
+rules review, each page of the rulebook review and the pi-cc-extensions fix. A
+long list of allow rules scrolls like a preview. Esc ignores the rules for this
+session, and on the pi-cc-extensions fix means not now.
+
 Representative cases (the exact option lists are pinned by
 `tests/integration/dialogs.test.ts`):
 
@@ -501,11 +513,6 @@ Representative cases (the exact option lists are pinned by
   More…. Commands no prefix can cover (interpreters running a file, anything with a
   program-running flag or an outside write target) offer *this exact command
   this session* instead (Yes · exact · No · More…), plus *always allow this
-The other prompts that open on their own guard Enter the same way: the allow
-rules review, each page of the rulebook review and the pi-cc-extensions fix. A
-long list of allow rules scrolls like a preview. Esc ignores the rules for this
-session, and on the pi-cc-extensions fix means not now.
-
   exact command in this project* when the `project-exact-commands` setting is on
   (the default). Dangerous commands show just Yes · No · No, and tell pi what to
   do instead. Plan mode offers the session option only.

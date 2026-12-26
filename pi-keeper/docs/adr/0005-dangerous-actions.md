@@ -32,6 +32,14 @@
 - **A package launcher is judged as what it launches**: `npx`, `bunx`, `npm
   exec`, `pnpm dlx`/`exec` and `yarn dlx`/`exec`, with `wrangler@latest` or
   `firebase-tools` for the command's own name.
+- **Downloaded text may be held, not run.** `R=$(curl …)`, `export V=$(curl … |
+  jq -r .v)` and `echo "$(curl …)"` run: the harm is executing the text. It asks
+  when the line could: a shell, interpreter, `eval`, `source` or a command runner
+  anywhere in it, a command named by a variable or a path, a variable that makes
+  programs run code (`PATH`, `LD_PRELOAD`, `GIT_SSH_COMMAND`), a substitution
+  given to anything but `echo`, `printf`, `test` or `[`, and any line not read
+  with certainty. There is no data flow analysis. Backticks ask only when
+  `eval`, a shell or `source` gets them, or they are the command itself.
 - **A dry run runs**: `--dry-run` with `kubectl`, `oc`, `helm`, and `npm`,
   `pnpm`, `yarn npm`, `cargo`, `uv` and `gradle publish` (`-m` too), and `wrangler
   deploy`. Yarn classic has none, so its `publish --dry-run` asks. So does
