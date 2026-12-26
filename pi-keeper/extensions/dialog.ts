@@ -12,8 +12,8 @@
  * shell blocks (paintShellLines). A diff preview keeps its added/removed colors: there they carry meaning.
  *
  * Enter is ignored for a moment after the dialog opens and after typing (ADR 0001, UI-5): the dialog can
- * open while the user writes a message, and that message's Enter must not answer it. The other prompts that
- * open on their own use it too (guardedSelect).
+ * open while the user writes a message, and that message's Enter must not answer it. Both project
+ * reviews and the pi-cc-extensions fix use it too (guardedSelect).
  *
  * A mode-switch shortcut (onModeShortcut) is consumed without closing the
  * dialog: the answer still governs the pending call, and the next call

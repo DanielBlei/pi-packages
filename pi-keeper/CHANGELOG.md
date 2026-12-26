@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.3.1 - 2026-12-25
+## 0.3.1 - 2026-12-26
 
 ### Fixed
 
 - The permission dialog ignores Enter for half a second after it opens and after you type into it, so the Enter of a message you were writing no longer approves a call. It says when it ignored one; press Enter again. Arrows, page keys, Esc and the mode shortcut work at once.
-- The other prompts that open on their own do the same: loading a project's allow rules, the review of its rulebook rules, and the pi-cc-extensions fix. A long list of allow rules scrolls.
+- Three prompts that open on their own do the same: loading a project's allow rules, the review of its rulebook rules, and the pi-cc-extensions fix. A long list of allow rules scrolls.
 - A project rules file that cannot be read is no longer overwritten when a rule is saved or removed, which lost the rules in it. You are told the change was not saved.
 - A command preview from a highlighter that changes the text now falls back to pi's own highlighter.
 - `R=$(curl …)`, `echo "$(curl …)"` and other lines that only hold or print downloaded text no longer ask. It still asks when the line could run it. A backtick `curl` given to `eval` or a shell, or run as the command, now asks like the `$(…)` form.

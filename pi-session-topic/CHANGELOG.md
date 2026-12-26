@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 - 2026-12-25
+## 0.1.2 - 2026-12-26
 
 - Fix: a name set with `/name` while a title request was running could be
   overwritten, by `/topic` or when a provisional skill title was replaced.

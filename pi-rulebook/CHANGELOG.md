@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 - 2026-12-25
+## 0.1.1 - 2026-12-26
 
 Rules written for 0.1.0 work unchanged, and so do its sessions, statistics and approvals.
 

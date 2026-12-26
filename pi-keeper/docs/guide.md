@@ -501,7 +501,7 @@ Arrows, PgUp/PgDn, Home/End, Esc and the mode shortcut don't delay it; j and k
 move but count as typing. Control
 characters in the previewed content are shown as symbols.
 
-The other prompts that open on their own guard Enter the same way: the allow
+Three prompts that open on their own guard Enter the same way: the allow
 rules review, each page of the rulebook review and the pi-cc-extensions fix. A
 long list of allow rules scrolls like a preview. Esc ignores the rules for this
 session, and on the pi-cc-extensions fix means not now.
