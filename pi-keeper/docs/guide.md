@@ -501,6 +501,11 @@ Representative cases (the exact option lists are pinned by
   More…. Commands no prefix can cover (interpreters running a file, anything with a
   program-running flag or an outside write target) offer *this exact command
   this session* instead (Yes · exact · No · More…), plus *always allow this
+The other prompts that open on their own guard Enter the same way: the allow
+rules review, each page of the rulebook review and the pi-cc-extensions fix. A
+long list of allow rules scrolls like a preview. Esc ignores the rules for this
+session, and on the pi-cc-extensions fix means not now.
+
   exact command in this project* when the `project-exact-commands` setting is on
   (the default). Dangerous commands show just Yes · No · No, and tell pi what to
   do instead. Plan mode offers the session option only.

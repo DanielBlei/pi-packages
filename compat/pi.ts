@@ -1,5 +1,5 @@
 /** The real pi with a scripted model, for the suite in this folder: sessions, extensions and dialogs are pi's own. */
-import { after } from "node:test";
+import { after, mock } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -73,6 +73,31 @@ export interface PiOptions {
 	readonly select?: (title: string, options: string[]) => string | undefined;
 }
 
+interface Component {
+	render(width: number): string[];
+	handleInput(data: string): void;
+}
+
+/** Picks an option of a dialog drawn by an extension, as `select` picks one of pi's. */
+function answer(component: Component, select: NonNullable<PiOptions["select"]>): void {
+	const rows = (): string[] => component.render(240);
+	const wanted = select(rows().join("\n"), []);
+	if (wanted === undefined) return;
+	for (let i = 0; i < 10; i++) {
+		if (rows().some((row) => row.startsWith(`> ${wanted}`))) {
+			// past the Enter guard, which reads this clock
+			const later = performance.now() + 1000;
+			const clock = mock.method(performance, "now", () => later);
+			try {
+				return component.handleInput("\r");
+			} finally {
+				clock.mock.restore();
+			}
+		}
+		component.handleInput("\x1b[B");
+	}
+}
+
 export type Pi = Awaited<ReturnType<typeof openPi>>;
 
 export async function openPi(at: Home, options: PiOptions) {
@@ -104,10 +129,14 @@ export async function openPi(at: Home, options: PiOptions) {
 			if (answer !== undefined) return Promise.resolve(choices.find((choice) => choice.startsWith(answer)));
 			return new Promise((resolve) => opts?.signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
 		},
-		// stays open, as when nobody answers
-		custom: () => {
+		// stays open, as when nobody answers, unless `select` answers it
+		custom: (factory: (...args: unknown[]) => Component) => {
 			dialogs.push("custom");
-			return new Promise((resolve) => open.push(resolve));
+			return new Promise((resolve) => {
+				open.push(resolve);
+				if (options.select !== undefined)
+					answer(factory({ requestRender() {}, terminal: { rows: 60 } }, ui.theme, {}, resolve), options.select);
+			});
 		},
 		getEditorText: () => "",
 		theme: { fg: (_: string, text: string) => text, bold: (text: string) => text, bg: (_: string, text: string) => text },

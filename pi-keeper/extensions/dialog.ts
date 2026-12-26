@@ -12,7 +12,8 @@
  * shell blocks (paintShellLines). A diff preview keeps its added/removed colors: there they carry meaning.
  *
  * Enter is ignored for a moment after the dialog opens and after typing (ADR 0001, UI-5): the dialog can
- * open while the user writes a message, and that message's Enter must not answer it.
+ * open while the user writes a message, and that message's Enter must not answer it. The other prompts that
+ * open on their own use it too (guardedSelect).
  *
  * A mode-switch shortcut (onModeShortcut) is consumed without closing the
  * dialog: the answer still governs the pending call, and the next call
@@ -28,9 +29,9 @@ import { Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from
 import { effectiveCommandColors, type PreviewTextColor } from "./config.ts";
 import { withDialogLock } from "./dialog-lock.ts";
 import { ALLOW_ONCE } from "./options.ts";
-import type { Preview } from "./preview.ts";
+import { sanitizeForTerminal, type Preview } from "./preview.ts";
 import { commandHighlighter, type CommandStyle } from "./shell-highlight-bridge.ts";
-import type { DialogTitle, TitleLine, TitleSegment } from "./title.ts";
+import { blankLine, dialogTitle, seg, type DialogTitle, type TitleLine, type TitleSegment } from "./title.ts";
 
 /** The configured full-command color (undefined: unset), set at load, on session_start and by /keeper; resolved against the highlighter at each use. */
 let commandColors: PreviewTextColor | undefined;
@@ -96,7 +97,8 @@ export function paintShellLines(theme: Pick<Theme, "fg">, text: string, lang: st
  * callbacks and stays a pure function of text and style. Either way a language nothing
  * knows comes back uncolored rather than failing.
  */
-function paintCommand(theme: Pick<Theme, "fg">, preview: { text: string; lang?: string }): string {
+function paintCommand(theme: Pick<Theme, "fg">, preview: { text: string; lang?: string; label?: string }): string {
+	if (preview.label !== undefined) return preview.text;
 	const lang = preview.lang ?? "bash";
 	const color = resolvedCommandColors();
 	if (color === "shell-highlight") return paintShellLines(theme, preview.text, lang).join("\n");
@@ -209,7 +211,7 @@ async function openPermissionDialog(
 					? ""
 					: (preview.kind === "diff" ? renderDiff(preview.diff) : paintCommand(theme, preview)).replace(/\t/g, "    ");
 			let bodyLines: string[] = body === "" ? [] : body.split("\n");
-			const summary = preview !== undefined && preview.kind === "diff" ? preview.summary : "full command";
+			const summary = preview?.kind === "diff" ? preview.summary : (preview?.label ?? "full command");
 
 			let selected = 0;
 			// no timer: the time is read when Enter arrives, so a closed or aborted dialog leaves nothing behind
@@ -322,6 +324,29 @@ async function openPermissionDialog(
 	} finally {
 		if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
 	}
+}
+
+/**
+ * A prompt that opens on its own, with the Enter guard (UI-5): `ctx.ui.select` outside the TUI, the dialog in it.
+ * Call it inside the dialog lock. `list` scrolls under `heading` in the TUI.
+ */
+export function guardedSelect(
+	ctx: ExtensionContext,
+	heading: string,
+	options: string[],
+	escLabel: string,
+	list?: { label: string; text: string },
+): Promise<string | undefined> {
+	const head = sanitizeForTerminal(heading);
+	const text = list === undefined ? undefined : sanitizeForTerminal(list.text);
+	if (ctx.mode !== "tui") {
+		const title = text === undefined ? head : `${head}\n\n${text}`;
+		return ctx.ui.select(title, options, ctx.signal === undefined ? undefined : { signal: ctx.signal });
+	}
+	const lines = head.replace(/\t/g, "    ").split("\n");
+	const title = dialogTitle(lines.map((line) => (line === "" ? blankLine() : [seg(line)])));
+	const preview: Preview | undefined = list === undefined ? undefined : { kind: "text", text: text ?? "", label: list.label };
+	return openPermissionDialog(ctx, title, preview, options, escLabel);
 }
 
 /** Uncolored preview for non-TUI dialogs, capped at PLAIN_PREVIEW_LINES. */

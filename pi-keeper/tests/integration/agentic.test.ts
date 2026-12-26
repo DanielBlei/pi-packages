@@ -66,7 +66,7 @@ function sandboxed(files: Record<string, string> = {}, config?: Record<string, u
 async function agentic(sandbox: Sandbox, options: Partial<Parameters<typeof startPi>[0]> = {}): Promise<Harness> {
 	const h = await startPi({ sandbox, ...options });
 	started.push(h);
-	h.answer(/^Load /, "Load them");
+	h.answer(/^ Load /m, "Load them");
 	await h.session();
 	h.clearAnswers();
 	await h.command("mode", "agentic");

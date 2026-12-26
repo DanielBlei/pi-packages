@@ -37,7 +37,8 @@ rules that run silently. Hence the gate (`extensions/project-rules/`,
   silently drops your rules.
 - `allow` rules load only when the hash matches; otherwise a review dialog
   lists them (*Load them* / *Ignore for this session*), checked at session
-  start and before every prompt. Without a UI they are ignored.
+  start and before every prompt; its Enter is guarded (UI-5 in
+  [0001](0001-ground-rules.md)). Without a UI they are ignored.
 - The file is re-checked on every decision, so a mid-run change (by the model
   or anything else) leaves new allow rules inactive until reviewed.
 - Our own writes record the new hash only if the content they replace was

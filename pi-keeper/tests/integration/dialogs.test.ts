@@ -313,7 +313,7 @@ const CATALOGUE: Row[] = [
 		session: false,
 		trigger: (h) => h.session(),
 		script: [[/Load 1 allow rule/, "Ignore for this session"]],
-		expect: { title: /^Load 1 allow rule from \.pi\/settings\.local\.json\?/, options: ["Load them", "Ignore for this session"] },
+		expect: { title: /^ Load 1 allow rule from \.pi\/settings\.local\.json\?/m, options: ["Load them", "Ignore for this session"] },
 	},
 ];
 

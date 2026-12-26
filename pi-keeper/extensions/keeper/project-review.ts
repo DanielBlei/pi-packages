@@ -6,6 +6,7 @@ import { type LoadedRules, loadProjectRules } from "../project-rules/store.ts";
 import { rulesPath, fileSignature } from "../project-rules/files.ts";
 import { recordTrust } from "../project-rules/trust.ts";
 import { countWork } from "../perf.ts";
+import { guardedSelect } from "../dialog.ts";
 import { withDialogLock } from "../dialog-lock.ts";
 import { logRulesReview } from "../telemetry.ts";
 import { sanitizeForTerminal } from "../preview.ts";
@@ -69,12 +70,12 @@ export function createProjectReview({ pi, projectRulesState, whileWaiting }: Pro
 			withDialogLock(
 				ctx,
 				() =>
-					ctx.ui.select(
-						sanitizeForTerminal(
-							`Load ${allow.length} allow rule${allow.length === 1 ? "" : "s"} from ${RULES_FILE}?\n(The file was not written by pi-keeper or changed since; allowed commands, reads, fetches and tool calls run without asking.)\n\n${shown.join("\n")}`,
-						),
+					guardedSelect(
+						ctx,
+						`Load ${allow.length} allow rule${allow.length === 1 ? "" : "s"} from ${RULES_FILE}?\n(The file was not written by pi-keeper or changed since; allowed commands, reads, fetches and tool calls run without asking.)`,
 						[LOAD_RULES, IGNORE_RULES],
-						ctx.signal === undefined ? undefined : { signal: ctx.signal },
+						"ignore for this session",
+						{ label: "allow rules", text: shown.join("\n") },
 					),
 				ctx.signal,
 			),

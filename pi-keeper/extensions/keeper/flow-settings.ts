@@ -4,7 +4,7 @@ import { getAgentDir, type ExtensionContext, type ExtensionAPI } from "@earendil
 import type { ChildMode } from "../modes/prompts.ts";
 import { SUBAGENT_THINKING_MODES, type SubagentThinkingMode } from "../thinking.ts";
 import { withDialogLock } from "../dialog-lock.ts";
-import { setPreviewTextColor } from "../dialog.ts";
+import { guardedSelect, setPreviewTextColor } from "../dialog.ts";
 import {
 	type CcExtensionsStatus,
 	ccExtensionsLoaded,
@@ -119,10 +119,11 @@ export function createFlowSettings({
 		const picked = await withDialogLock(
 			ctx,
 			() =>
-				ctx.ui.select(
+				guardedSelect(
+					ctx,
 					`pi-cc-extensions hides pi-keeper's plan approval\npi-cc-extensions restyles tool rows, so the plan in plan mode's approval dialog is not shown. Adding exit_plan_mode to excludeRenderers in ${path} fixes it.`,
 					[APPLY, EDITOR, LATER, NEVER],
-					ctx.signal === undefined ? undefined : { signal: ctx.signal },
+					"not now",
 				),
 			ctx.signal,
 		);

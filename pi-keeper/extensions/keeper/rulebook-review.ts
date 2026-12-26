@@ -8,6 +8,7 @@ import { trustedHash, recordTrust } from "../project-rules/trust.ts";
 import { type LoadedRulebook, loadRulebook } from "../rulebook/rulebook.ts";
 import { judgeWarnings } from "../rulebook/verdict.ts";
 import { countWork } from "../perf.ts";
+import { guardedSelect } from "../dialog.ts";
 import { withDialogLock } from "../dialog-lock.ts";
 import { sanitizeForTerminal } from "../preview.ts";
 import { LOAD_RULES, IGNORE_RULES } from "./shared.ts";
@@ -75,12 +76,12 @@ export function createRulebookReview({ off, rulebookState, whileWaiting, judgeMo
 					for (const [at, page] of pages.entries()) {
 						const last = at === pages.length - 1;
 						const next = `Next page (${at + 2} of ${pages.length})`;
-						const picked = await ctx.ui.select(
-							sanitizeForTerminal(
-								`Load ${what} from this project?${pages.length > 1 ? ` Page ${at + 1} of ${pages.length}` : ""}\n(A project file can change how the model works. Nothing here was written by pi-keeper, or it changed since you last said yes.)\n\n${page}`,
-							),
+						// in the heading, not a scrolled list: a page is read whole before it can be approved
+						const picked = await guardedSelect(
+							ctx,
+							`Load ${what} from this project?${pages.length > 1 ? ` Page ${at + 1} of ${pages.length}` : ""}\n(A project file can change how the model works. Nothing here was written by pi-keeper, or it changed since you last said yes.)\n\n${page}`,
 							[last ? LOAD_RULES : next, IGNORE_RULES],
-							ctx.signal === undefined ? undefined : { signal: ctx.signal },
+							"ignore for this session",
 						);
 						if (last || picked !== next) return picked;
 					}

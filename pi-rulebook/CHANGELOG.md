@@ -25,6 +25,7 @@ Rules written for 0.1.0 work unchanged, and so do its sessions, statistics and a
 
 ### Fixed
 
+- The review of a project's rules ignores Enter for half a second after it opens and after you type into it, so the Enter of a message you were writing no longer loads them. It says when it ignored one; press Enter again. Arrows and Esc work at once.
 - A blocking rule with `unless-ran` no longer lets a command through after an edit made earlier in the same line, or by another call of the same batch.
 - A redirect into temp, such as writing a commit message to `/tmp` or to a `mktemp` file, no longer counts as an edit.
 - A request is used up also when the command it asked for sits in a line over 4 000 characters.

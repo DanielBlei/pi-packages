@@ -3,6 +3,7 @@
 import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
 import { withDialogLock } from "./dialog-lock.ts";
+import { guardedSelect } from "./guarded-select.ts";
 import { findProjectRoot } from "./project.ts";
 import { reviewPages } from "./review-pages.ts";
 import { type LoadedRulebook, loadRulebook } from "./rulebook.ts";
@@ -54,12 +55,14 @@ export function createReview(session: Session) {
 				for (const [at, page] of pages.entries()) {
 					const last = at === pages.length - 1;
 					const next = `Next page (${at + 2} of ${pages.length})`;
-					const picked = await ctx.ui.select(
+					const picked = await guardedSelect(
+						ctx,
 						sanitizeForTerminal(
 							`Load ${what} from this project?${pages.length > 1 ? ` Page ${at + 1} of ${pages.length}` : ""}\n(A project file can change how the model works. pi-rulebook did not write it, or it changed since you last said yes.)\n\n${page}`,
 						),
 						[last ? LOAD_RULES : next, IGNORE_RULES],
-						{ signal },
+						"ignore for this session",
+						signal,
 					);
 					if (last || picked !== next) return picked;
 				}

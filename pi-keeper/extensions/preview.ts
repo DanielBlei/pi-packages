@@ -40,8 +40,11 @@ const SKIPPED_DIFF_LINES = 300;
 
 export type Preview =
 	| { kind: "diff"; diff: string; summary: string }
-	/** `lang` is the highlighter language of the text (`bash` for bash, `powershell`), when it is a command. */
-	| { kind: "text"; text: string; lang?: string };
+	/**
+	 * `lang` is the highlighter language of the text (`bash` for bash, `powershell`), when it is a command.
+	 * `label` marks text that is not a command: it heads the text, which is then not highlighted.
+	 */
+	| { kind: "text"; text: string; lang?: string; label?: string };
 
 /** Preview for a tool call, or undefined when there is nothing to show. */
 export async function previewFor(call: ToolCall, cwd: string): Promise<Preview | undefined> {

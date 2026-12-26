@@ -2,6 +2,7 @@
  * A fake pi with one session of this extension: scripted dialogs, a scripted model, and the session's entries applied
  * the way pi applies them. The root `compat/` suite runs the same package on the real pi.
  */
+import { mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,6 +73,18 @@ interface DialogComponent {
 	render(width: number): string[];
 	handleInput(data: string): void;
 	invalidate?(): void;
+}
+
+/** A key from a person who read the dialog first: Enter arrives past the review's Enter guard (ADR 0004, TRUST-7). */
+function press(component: DialogComponent, key: string): void {
+	if (key !== KEYS.enter) return component.handleInput(key);
+	const later = performance.now() + 1000;
+	const clock = mock.method(performance, "now", () => later);
+	try {
+		component.handleInput(key);
+	} finally {
+		clock.mock.restore();
+	}
 }
 
 export interface SessionEntry {
@@ -272,12 +285,12 @@ export async function startPi(options: StartOptions) {
 					if ("keys" in choice) {
 						// keys start where the dialog opened
 						walkTo(start);
-						for (const key of choice.keys) component.handleInput(key);
+						for (const key of choice.keys) press(component, key);
 						return;
 					}
 				}
 				walkTo(pick(choice, labels, title));
-				component.handleInput(KEYS.enter);
+				press(component, KEYS.enter);
 			});
 		},
 		notify(message: string, type?: string): void {

@@ -104,7 +104,7 @@ async function runCase(c: Case, mode: Mode | "agentic"): Promise<Seen> {
 		mkdirSync(cwd, { recursive: true });
 		const h = await startPi({ sandbox: { ...sandbox, cwd }, ...(c.noUi === true ? { ui: "none" as const } : {}) });
 		// a hand-written allow rule opens a review dialog at session start
-		h.answer(/^Load /, "Load them");
+		h.answer(/^ Load /m, "Load them");
 		await h.session();
 		h.clearAnswers();
 		// plan mode names its plan file after a prompt; the scratch dir is in the same message

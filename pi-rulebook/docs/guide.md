@@ -215,6 +215,9 @@ and several of them put every file in it into the prompt.
 A project rule instructs your model, so it loads only after you reviewed it. The review
 shows the whole text of every file; a long one takes more pages, and only the last page
 can load them.
+The review can open while you type, so Enter does nothing for half a second after a
+page opens, and after you type into it; the last line then says it was ignored, and a
+second Enter after a pause confirms. Arrows and Esc work at once.
 A changed file is reviewed again, unless you changed it in `/rules`. Without a UI
 there is no review, and an unreviewed rule stays out.
 
