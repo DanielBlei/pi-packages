@@ -63,8 +63,6 @@ export function createProjectReview({ pi, projectRulesState, whileWaiting }: Pro
 			...loaded.rules.allowTools,
 		];
 		if (allow.length === 0 || allowActive(loaded) || projectRulesState.ignoredKey === key || !ctx.hasUI) return;
-		const shown = allow.slice(0, 20).map((r) => `  ${r.text}`);
-		if (allow.length > 20) shown.push(`  …and ${allow.length - 20} more`);
 		attention(ctx, "pi: rules need review");
 		const choice = await whileWaiting(ctx, () =>
 			withDialogLock(
@@ -75,7 +73,7 @@ export function createProjectReview({ pi, projectRulesState, whileWaiting }: Pro
 						`Load ${allow.length} allow rule${allow.length === 1 ? "" : "s"} from ${RULES_FILE}?\n(The file was not written by pi-keeper or changed since; allowed commands, reads, fetches and tool calls run without asking.)`,
 						[LOAD_RULES, IGNORE_RULES],
 						"ignore for this session",
-						{ label: "allow rules", text: shown.join("\n") },
+						{ label: "allow rules", text: allow.map((r) => `  ${r.text}`).join("\n") },
 					),
 				ctx.signal,
 			),

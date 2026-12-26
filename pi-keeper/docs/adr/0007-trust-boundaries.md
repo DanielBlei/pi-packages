@@ -36,7 +36,7 @@ rules that run silently. Hence the gate (`extensions/project-rules/`,
   command ask, in every mode, until the file is fixed, so a broken file never
   silently drops your rules.
 - `allow` rules load only when the hash matches; otherwise a review dialog
-  lists them (*Load them* / *Ignore for this session*), checked at session
+  lists every one of them (*Load them* / *Ignore for this session*), checked at session
   start and before every prompt; its Enter is guarded (UI-5 in
   [0001](0001-ground-rules.md)). Without a UI they are ignored.
 - The file is re-checked on every decision, so a mid-run change (by the model

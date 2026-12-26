@@ -1,6 +1,6 @@
 # 0008. Plan mode and the frozen prompt prefix
 
-- **Status:** accepted, 0.2.0. PLAN-1 to PLAN-4 since 0.2.4.
+- **Status:** accepted, 0.2.0. PLAN-1 to PLAN-4 since 0.2.4; PLAN-3 amended 0.3.1.
 
 ## Plan mode
 
@@ -18,7 +18,7 @@ Putting the plan to the user, in plan mode only:
 |---|---|
 | **PLAN-1** | `exit_plan_mode` opens the review. A run that ends without it opens the same review when the run is over (settled, nothing queued, no background subagent running), the plan is complete (an open step and a verification or test heading, outside code fences) and the user has not decided on it (ticked boxes are no change). A plan sent back with a note is undecided until the next answer |
 | **PLAN-2** | It does not open by itself after an aborted, failed or cut-off run, after a rejected call, while the prompt editor holds text, without a UI, or in a subagent. One notice says why and names `/plan review` |
-| **PLAN-3** | A review pi-keeper opens shows the plan: a transcript row in the TUI, the dialog text elsewhere. It starts on the note field, so a stray Enter approves nothing |
+| **PLAN-3** | A review pi-keeper opens shows the plan: a transcript row in the TUI, the dialog text elsewhere. It starts on the note field, so a stray Enter approves nothing. The review `exit_plan_mode` opens starts on the first Yes row, where Enter is guarded (UI-5) |
 | **PLAN-4** | `/plan review` opens the review for any plan while no run is active |
 
 ## Why the prefix is frozen

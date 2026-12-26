@@ -113,9 +113,10 @@ test("UI-5: Esc ignores the project rules at once; a long list scrolls instead o
 	const done = reviewProject(ctx);
 	const open = await dialog();
 	assert.ok(open.render(100).length <= 24);
-	assert.doesNotMatch(text(open), /and 10 more/);
+	assert.match(text(open), /Load 30 allow rules[\s\S]*lines 1–\d+ of 30/);
+	assert.doesNotMatch(text(open), /make target29/);
 	open.handleInput(KEYS.end);
-	assert.match(text(open), /and 10 more/);
+	assert.match(text(open), /make target29/);
 	open.handleInput(KEYS.escape);
 	await done;
 	assert.ok(state.ignoredKey);

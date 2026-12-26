@@ -26,7 +26,7 @@ import {
 	type MarkdownTheme,
 } from "@earendil-works/pi-tui";
 import { withDialogLock } from "./dialog-lock.ts";
-import { paintShellLines, styleTitleLine, wantsShellHighlight } from "./dialog.ts";
+import { ENTER_IGNORED, EnterGuard, paintShellLines, styleTitleLine, wantsShellHighlight } from "./dialog.ts";
 import { MODES } from "./modes/table.ts";
 import { sanitizeForTerminal } from "./preview.ts";
 import { blankLine, dialogTitle, seg, type TitleSegment } from "./title.ts";
@@ -213,7 +213,7 @@ export interface PlanSelectorOptions {
  * Asks what to do with the plan: Yes rows, or feedback in the inline field.
  * Keys: ↑↓ and ctrl+n/ctrl+p move everywhere; j/k and the
  * digits only off the field row (on it they type); Enter on a Yes row
- * approves, on the field sends the feedback (an empty field does nothing);
+ * approves, unless it comes just after opening or typing (UI-5), on the field sends the feedback (an empty field does nothing);
  * shift+tab approves with the feedback; ctrl+g edits the plan; Esc rejects.
  * The mode-switch shortcut (isModeShortcut) is checked first, so it works
  * even on the field row, and finishes with a `mode-switch` choice that
@@ -243,6 +243,7 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 
 			const fieldRow = options.length;
 			let selected = Math.max(0, Math.min(selector.initialRow ?? 0, fieldRow));
+			const guard = new EnterGuard();
 			let cachedWidth: number | undefined;
 			let cachedLines: string[] | undefined;
 
@@ -277,10 +278,15 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 				if (matchesKey(data, Key.escape)) return done({ kind: "reject" });
 				// pi's ctrl+c handler belongs to the editor this selector replaces
 				if (matchesKey(data, "ctrl+c")) return done({ kind: "abort" });
+				if (matchesKey(data, Key.enter) && selected < fieldRow)
+					return guard.accepts() ? done({ kind: "approve", row: selected }) : refresh();
+				if (guard.ignored) {
+					guard.ignored = false;
+					refresh();
+				}
 				if (matchesKey(data, Key.up) || matchesKey(data, "ctrl+p")) return select(selected - 1);
 				if (matchesKey(data, Key.down) || matchesKey(data, "ctrl+n")) return select(selected + 1);
 				if (matchesKey(data, Key.enter)) {
-					if (selected < fieldRow) return done({ kind: "approve", row: selected });
 					// an empty field does nothing: only Esc rejects outright
 					if (feedback() !== "") done({ kind: "feedback", text: feedback() });
 					return;
@@ -291,6 +297,8 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 					return done({ kind: "approve", row: MANUAL_ROW, ...(text === "" ? {} : { feedback: text }) });
 				}
 				if (keybindings.matches(data, "app.editor.external")) return done({ kind: "edit", feedback: input.getValue(), row: selected });
+				// everything else is typing; j, k and the digits move too, but they are also characters of a message
+				guard.typed();
 				if (selected === fieldRow) {
 					input.handleInput(data);
 					return refresh();
@@ -334,8 +342,10 @@ async function openPlanSelector(ctx: ExtensionContext, selector: PlanSelectorOpt
 							: "shift+tab: approve (approving each edit) with this note · enter: send as feedback";
 					lines.push(truncateToWidth(`     ${theme.fg("dim", hint)}`, w));
 				}
-				const hints = " ↑↓ select · enter confirm · shift+tab approve with note · ctrl+g edit plan · esc reject";
-				lines.push("", theme.fg("dim", truncateToWidth(hints, w)), border);
+				const hints = guard.ignored
+					? ` ${ENTER_IGNORED} · esc reject`
+					: " ↑↓ select · enter confirm · shift+tab approve with note · ctrl+g edit plan · esc reject";
+				lines.push("", theme.fg(guard.ignored ? "warning" : "dim", truncateToWidth(hints, w)), border);
 
 				cachedWidth = width;
 				cachedLines = lines;

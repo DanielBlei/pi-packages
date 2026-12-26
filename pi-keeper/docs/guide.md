@@ -501,9 +501,10 @@ Arrows, PgUp/PgDn, Home/End, Esc and the mode shortcut don't delay it; j and k
 move but count as typing. Control
 characters in the previewed content are shown as symbols.
 
-Three prompts that open on their own guard Enter the same way: the allow
-rules review, each page of the rulebook review and the pi-cc-extensions fix. A
-long list of allow rules scrolls like a preview. Esc ignores the rules for this
+The other prompts that open on their own guard Enter the same way: the allow
+rules review, each page of the rulebook review, the pi-cc-extensions fix and the
+Yes rows of the [plan approval](#plan-mode). The allow rules review lists every
+rule and scrolls like a preview. Esc ignores the rules for this
 session, and on the pi-cc-extensions fix means not now.
 
 Representative cases (the exact option lists are pinned by
@@ -860,7 +861,9 @@ only tools whose annotations say read-only, as before. Auto mode is unchanged.
      again, so the review still ends with a decision. Nothing is lost by
      asking — the turn ends only when you approve, decline or cancel.
 5. Keys: ↑↓ or ctrl+n/ctrl+p move; j/k and 1-9 move too, except on the field
-   row; Enter confirms. **shift+tab** approves with manual approval and your
+   row; Enter confirms. On a Yes row it does nothing for half a second after the
+   review opens or a key that is not navigation (1-9, j and k included), so
+   "2, Enter" needs a short pause; the last line says when one was ignored. **shift+tab** approves with manual approval and your
    typed note ("yes, but don't commit"): type it into the field, then
    shift+tab instead of Enter (Enter sends it as feedback and keeps
    planning). The hint under the field says so. **ctrl+g** edits the plan in your editor (your edits

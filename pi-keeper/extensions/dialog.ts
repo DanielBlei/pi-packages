@@ -13,7 +13,7 @@
  *
  * Enter is ignored for a moment after the dialog opens and after typing (ADR 0001, UI-5): the dialog can
  * open while the user writes a message, and that message's Enter must not answer it. Both project
- * reviews and the pi-cc-extensions fix use it too (guardedSelect).
+ * reviews and the pi-cc-extensions fix use it too (guardedSelect), and so does the plan approval (EnterGuard).
  *
  * A mode-switch shortcut (onModeShortcut) is consumed without closing the
  * dialog: the answer still governs the pending call, and the next call
@@ -107,6 +107,30 @@ function paintCommand(theme: Pick<Theme, "fg">, preview: { text: string; lang?: 
 }
 
 const ENTER_GUARD_MS = 500;
+
+/**
+ * Whether an Enter is a deliberate answer: not just after the dialog opened or after typing (UI-5).
+ * No timer: the clock is read when Enter arrives, so a closed dialog leaves nothing behind.
+ */
+export class EnterGuard {
+	/** An Enter was ignored and no other key followed. */
+	ignored = false;
+	private from = performance.now() + ENTER_GUARD_MS;
+
+	typed(): void {
+		this.from = performance.now() + ENTER_GUARD_MS;
+	}
+
+	accepts(): boolean {
+		if (performance.now() >= this.from) return true;
+		// an ignored Enter counts as typing too: a held or repeated Enter never gets through
+		this.typed();
+		this.ignored = true;
+		return false;
+	}
+}
+
+export const ENTER_IGNORED = "enter ignored, too soon after opening or typing · press it again";
 
 /** Preview lines kept in the plain-text fallback (RPC select title). */
 const PLAIN_PREVIEW_LINES = 200;
@@ -214,9 +238,7 @@ async function openPermissionDialog(
 			const summary = preview?.kind === "diff" ? preview.summary : (preview?.label ?? "full command");
 
 			let selected = 0;
-			// no timer: the time is read when Enter arrives, so a closed or aborted dialog leaves nothing behind
-			let enterFrom = performance.now() + ENTER_GUARD_MS;
-			let enterIgnored = false;
+			const guard = new EnterGuard();
 			let scroll = 0;
 			let viewport = MIN_VIEWPORT;
 			let cachedWidth: number | undefined;
@@ -235,22 +257,15 @@ async function openPermissionDialog(
 				selected = Math.max(0, Math.min(options.length - 1, index));
 				refresh();
 			};
-			const holdEnter = (): void => {
-				enterFrom = performance.now() + ENTER_GUARD_MS;
-			};
 
 			function handleInput(data: string): void {
 				if (onModeShortcut?.(data)) return;
 				if (matchesKey(data, Key.escape)) return done(undefined);
 				if (matchesKey(data, Key.enter)) {
-					if (performance.now() >= enterFrom) return done(options[selected]);
-					// an ignored Enter counts as typing too: a held or repeated Enter never gets through
-					holdEnter();
-					enterIgnored = true;
-					return refresh();
+					return guard.accepts() ? done(options[selected]) : refresh();
 				}
-				if (enterIgnored) {
-					enterIgnored = false;
+				if (guard.ignored) {
+					guard.ignored = false;
 					refresh();
 				}
 				if (matchesKey(data, Key.shift("up"))) return scrollBy(-1);
@@ -262,7 +277,7 @@ async function openPermissionDialog(
 				if (matchesKey(data, Key.up)) return select(selected - 1);
 				if (matchesKey(data, Key.down)) return select(selected + 1);
 				// everything else is typing; j and k move too, but they are also letters of a message
-				holdEnter();
+				guard.typed();
 				if (data === "k") return select(selected - 1);
 				if (data === "j") return select(selected + 1);
 			}
@@ -283,9 +298,7 @@ async function openPermissionDialog(
 					const label = theme.fg(i === selected ? "accent" : "text", option);
 					return wrapTextWithAnsi(`${prefix}${label}`, w);
 				});
-				const hints = enterIgnored
-					? ` enter ignored, too soon after opening or typing · press it again · esc ${escLabel}`
-					: ` ↑↓ select · enter confirm · esc ${escLabel}`;
+				const hints = guard.ignored ? ` ${ENTER_IGNORED} · esc ${escLabel}` : ` ↑↓ select · enter confirm · esc ${escLabel}`;
 
 				// border, header, blank, [summary, viewport, indicator, blank], options, blank, hints, border
 				const fixed = hasPreview ? 2 + header.length + 2 + 1 + 1 + optionLines.length + 2 : 2 + header.length + 1 + optionLines.length + 2;
@@ -306,7 +319,7 @@ async function openPermissionDialog(
 						);
 					}
 				}
-				lines.push("", ...optionLines, "", theme.fg(enterIgnored ? "warning" : "dim", truncateToWidth(hints, w)), border);
+				lines.push("", ...optionLines, "", theme.fg(guard.ignored ? "warning" : "dim", truncateToWidth(hints, w)), border);
 
 				cachedWidth = width;
 				cachedLines = lines;

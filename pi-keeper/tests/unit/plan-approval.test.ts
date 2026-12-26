@@ -2,7 +2,7 @@
  * Tests for the plan view (the exit_plan_mode tool row) and the plan-approval selector (fake TUI).
  * Run: npm test
  */
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { initTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
@@ -46,6 +46,11 @@ const theme = {
 	bold: (text: string) => text,
 	bg: (_color: string, text: string) => `[bg]${text}[/bg]`,
 };
+
+let now = 0;
+mock.method(performance, "now", () => now);
+/** Past the Enter guard (ADR 0001, UI-5). */
+const pause = (): void => void (now += 500);
 
 /** Opens the selector in a fake TUI. */
 async function open(
@@ -205,11 +210,13 @@ test("PlanView colors a shell fenced block with the shell highlighter when the c
 test("Enter on a Yes row approves it; digits, j/k and ctrl+n/ctrl+p move off the field", async () => {
 	const first = await open();
 	assert.ok(first.rows().some((l) => l.includes("> 1. Yes, in auto mode")));
+	pause();
 	first.component.handleInput(KEYS.enter);
 	assert.deepEqual(await first.result, { kind: "approve", row: 0 });
 
 	const second = await open();
 	second.type("j");
+	pause();
 	second.component.handleInput(KEYS.enter);
 	assert.deepEqual(await second.result, { kind: "approve", row: 1 });
 
@@ -218,8 +225,48 @@ test("Enter on a Yes row approves it; digits, j/k and ctrl+n/ctrl+p move off the
 	third.component.handleInput(KEYS.ctrlN);
 	third.component.handleInput(KEYS.ctrlP);
 	third.type("2");
+	pause();
 	third.component.handleInput(KEYS.enter);
 	assert.deepEqual(await third.result, { kind: "approve", row: 1 });
+});
+
+test("UI-5: a Yes row ignores Enter just after opening or typing and says so; arrows and Esc work at once", async () => {
+	const { component, result, rows, type } = await open();
+	now += 499;
+	component.handleInput(KEYS.enter);
+	assert.equal(await state(result), "pending");
+	assert.ok(rows().some((l) => l.includes("enter ignored")));
+	// the ignored Enter counts as typing, so a held one never gets through
+	now += 499;
+	component.handleInput(KEYS.enter);
+	assert.equal(await state(result), "pending");
+	pause();
+	for (const key of ["j", "2", "x"]) {
+		type(key);
+		component.handleInput(KEYS.enter);
+		assert.equal(await state(result), "pending", key);
+		pause();
+	}
+	component.handleInput(KEYS.up);
+	assert.ok(!rows().some((l) => l.includes("enter ignored")));
+	component.handleInput(KEYS.enter);
+	assert.deepEqual(await result, { kind: "approve", row: 0 });
+
+	const rejected = await open();
+	rejected.component.handleInput(KEYS.escape);
+	assert.deepEqual(await rejected.result, { kind: "reject" });
+});
+
+test("UI-5: text typed into the note does not approve when the selection moves to a Yes row; the note itself sends at once", async () => {
+	const moved = await open({ initialRow: 2 });
+	pause();
+	moved.type("fix");
+	moved.component.handleInput(KEYS.up);
+	moved.component.handleInput(KEYS.enter);
+	assert.equal(await state(moved.result), "pending");
+	moved.component.handleInput(KEYS.down);
+	moved.component.handleInput(KEYS.enter);
+	assert.deepEqual(await moved.result, { kind: "feedback", text: "fix" });
 });
 
 test("an empty Enter on the field does nothing; typed feedback is sent; Esc rejects", async () => {
